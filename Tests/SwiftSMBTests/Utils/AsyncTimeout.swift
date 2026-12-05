@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// AsyncTimeout.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 
 /// Thrown by ``withTimeout(seconds:_:)`` when the operation does not finish in time.

@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Protected.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 import Synchronization
 

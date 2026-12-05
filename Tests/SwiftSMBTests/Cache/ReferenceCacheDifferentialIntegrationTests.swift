@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// ReferenceCacheDifferentialIntegrationTests.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 @testable import SwiftSMB
 import Foundation
 import Testing
@@ -30,7 +22,7 @@ private struct OperationGenerator: RandomNumberGenerator {
     }
 
     mutating func int(_ range: ClosedRange<Int>) -> Int {
-        Int.random(in: range, using: &self)
+        .random(in: range, using: &self)
     }
 
     mutating func chance(_ probability: Double) -> Bool {

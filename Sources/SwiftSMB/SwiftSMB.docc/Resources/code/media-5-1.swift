@@ -11,7 +11,8 @@ struct PlayerScreen: View {
         Group {
             if let player {
                 VideoPlayer(player: player)
-            } else {
+            }
+            else {
                 ProgressView("Connecting…")
             }
         }
@@ -55,8 +56,8 @@ func extensionlessItem(on connection: SMB.Connection) -> AVPlayerItem {
     connection.makePlayerItem(at: "Videos/holiday", contentType: .mpeg4Movie)
 }
 
-/// Problems such as a missing file show up the way AVFoundation reports any loading failure.
-/// Keep the returned observation alive for as long as you need it.
+/// Problems such as a missing file show up the way AVFoundation reports any loading failure. Keep the returned
+/// observation alive for as long as you need it.
 func observeFailure(of item: AVPlayerItem) -> NSKeyValueObservation {
     item.observe(\.status) { item, _ in
         guard item.status == .failed, let error = item.error as NSError? else {

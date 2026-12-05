@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// ProtectedHandle.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 /// Wraps an optional bridge handle that can be read, replaced, or taken (e.g. on close) from any thread.
 final class ProtectedHandle<Handle>: @unchecked Sendable {
     private let protected: Protected<Handle?>

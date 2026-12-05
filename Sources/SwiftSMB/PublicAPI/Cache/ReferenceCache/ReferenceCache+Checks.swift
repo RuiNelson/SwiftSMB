@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// ReferenceCache+Checks.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 
 // MARK: Checks against the server
@@ -192,7 +184,7 @@ extension SMB.ReferenceCache {
     /// holds whole, with their contents, in `scan` order from where the previous check stopped.
     func sampleBlocks(of entry: FileEntry, count: Int, scan: SMB.FileCompareScan) -> SampleSet {
         guard let size = entry.knownSize else {
-            return SampleSet(blocks: [], cursor: 0)
+            return .init(blocks: [], cursor: 0)
         }
 
         let plan = Self.samplePlan(
@@ -211,7 +203,7 @@ extension SMB.ReferenceCache {
             }
             return (block.lowerBound, bytes)
         }
-        return SampleSet(blocks: blocks, cursor: plan.cursor)
+        return .init(blocks: blocks, cursor: plan.cursor)
     }
 
     /// Up to `count` blocks of the grid of a file of `size` bytes, with blocks of at most ``sampleLength`` bytes, that

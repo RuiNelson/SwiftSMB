@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Connection-Conv.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 #if canImport(Android)
     import Android
 #endif
@@ -222,8 +214,8 @@ public extension SMB.Connection {
 
     /// Copies a file on the share using server-side copy, reporting progress through a synchronous closure.
     ///
-    /// Behaves like ``copyFile(from:to:overwrite:continuation:)-(_,_,_,SMB.Connection.AsyncFileProgress)``; Swift selects this method
-    /// when the progress closure doesn't use `await`.
+    /// Behaves like ``copyFile(from:to:overwrite:continuation:)-(_,_,_,SMB.Connection.AsyncFileProgress)``; Swift
+    /// selects this method when the progress closure doesn't use `await`.
     ///
     /// - Parameters:
     ///   - sourcePath: The source file path, relative to the share root.

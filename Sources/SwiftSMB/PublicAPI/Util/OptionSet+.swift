@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// OptionSet+.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 extension OptionSet where Self == Self.Element {
     /// Returns a debug description listing the names of the flags present in this set, or `[]` when empty.
     ///

@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// StalledConnection+Cache.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 @testable import SwiftSMB
 import Foundation
 import Testing
@@ -29,7 +21,7 @@ private struct Stall {
         let locking = Task { try await stalledFile.lock(.exclusive, nonBlocking: false) }
         // Long enough for the request to reach the server and wait there, holding the connection's queue.
         try await Task.sleep(for: .milliseconds(500))
-        return Stall(ownerFile: ownerFile, stalledFile: stalledFile, locking: locking)
+        return .init(ownerFile: ownerFile, stalledFile: stalledFile, locking: locking)
     }
 
     /// Releases the owner's lock, so the stalled lock is granted and the connection goes on.

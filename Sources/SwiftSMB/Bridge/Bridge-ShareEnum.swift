@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Bridge-ShareEnum.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 import SMB2
 import SMB2.Raw

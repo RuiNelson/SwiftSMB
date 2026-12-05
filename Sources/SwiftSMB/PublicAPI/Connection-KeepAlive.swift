@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Connection-KeepAlive.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 
 /// The connection's keep-alive: its task, and which start it belongs to.
@@ -104,7 +96,8 @@ public extension SMB.Connection {
     ///
     /// That timeout applies to every operation on the connection: a single request that takes longer, such as a large
     /// block on a slow link, fails with ``SMB/SMBStatus/ioTimeout``, and a blocking
-    /// ``SMB/File/lock(_:nonBlocking:range:)-(_,_,Range<Int64>?)`` that used to wait indefinitely gives up with ``SMB/SMBStatus/ioTimeout``
+    /// ``SMB/File/lock(_:nonBlocking:range:)-(_,_,Range<Int64>?)`` that used to wait indefinitely gives up with
+    /// ``SMB/SMBStatus/ioTimeout``
     /// once it expires (1 s with the default configuration). On slow connections, or to wait for locks, set a command
     /// timeout of your own, greater than zero and long enough, before starting the keep-alive, or use non-blocking
     /// locks; the keep-alive leaves such a timeout alone. ``fork()`` does not inherit the imposed timeout: the new

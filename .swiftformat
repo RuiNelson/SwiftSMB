@@ -38,7 +38,7 @@
 --group-blank-lines false
 --grouped-extension "MARK: %c"
 --guard-else same-line
---header "\nPart of SwiftSMB\n{file}\n\nLicensed under Apache License v2.0\nCopyright its respective authors\n"
+--header strip
 --hex-grouping 4,8
 --hex-literal-case uppercase
 --ifdef indent
@@ -126,7 +126,5 @@
 --xctest-symbols
 --yoda-swap always
 --disable docComments,environmentEntry,noForceTryInTests,noForceUnwrapInTests,preferForLoop,redundantAsync,redundantEquatable,redundantMemberwiseInit,redundantSelf,redundantThrows,swiftTestingTestCaseNames,unusedArguments,wrapMultilineStatementBraces
---enable acronyms,blockComments,wrapEnumCases
-
-# The tutorials' listings are shown to readers as they are written, not in the style of the library.
---exclude Sources/*/*.docc
+--enable acronyms,blockComments,reflowComments,wrapEnumCases
+--reflow-comments line,doc

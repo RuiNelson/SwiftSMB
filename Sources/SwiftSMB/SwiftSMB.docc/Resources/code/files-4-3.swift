@@ -47,7 +47,8 @@ print("\(info.size) bytes, last written \(info.modificationTime)")
 try await connection.changeAttributes(at: "Tutorial/Notes/todo.txt") { attributes in
     attributes.union(.hidden)
 }
-print(try await connection.attributes(at: "Tutorial/Notes/todo.txt").contains(.hidden))
+
+try await print(connection.attributes(at: "Tutorial/Notes/todo.txt").contains(.hidden))
 
 // A handle gives you control over where, and how much, you read and write.
 let file = try await connection.openFile(
@@ -75,4 +76,4 @@ print(String(decoding: first, as: UTF8.self), String(decoding: second, as: UTF8.
 // Cut the file back to the first 12 bytes, then flush what was written to the server's storage.
 try await file.truncate(toLength: 12)
 try await file.sync()
-print("log.txt is now \(try await file.stat().size) bytes")
+try await print("log.txt is now \(file.stat().size) bytes")

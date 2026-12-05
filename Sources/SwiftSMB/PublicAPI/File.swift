@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// File.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 #if canImport(Android)
     import Android
 #endif
@@ -123,7 +115,7 @@ public extension SMB {
             }
 
             public var debugDescription: String {
-                String(reflecting: self)
+                .init(reflecting: self)
             }
         }
 
@@ -705,7 +697,7 @@ public extension SMB {
 
             /// The bridge representation for this lease state.
             var bridgeValue: Bridge.LeaseState {
-                Bridge.LeaseState(rawValue: rawValue)
+                .init(rawValue: rawValue)
             }
         }
 

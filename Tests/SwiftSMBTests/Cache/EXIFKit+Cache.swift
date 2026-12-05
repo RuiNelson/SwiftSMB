@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// EXIFKit+Cache.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 #if canImport(EXIFKit)
     import Foundation
     import SwiftSMB
@@ -35,8 +27,12 @@
 
                 // The image moves to a backup, the temporary file takes its place, and the backup is removed.
                 let renames = events.compactMap { event -> (from: String, to: String)? in
-                    guard case let .didRename(from, to) = event else { return nil }
-                    return (from, to)
+                    switch event {
+                    case let .didRename(from, to):
+                        (from, to)
+                    default:
+                        nil
+                    }
                 }
                 #expect(renames.count == 2)
                 let backup = try #require(renames.first?.to)
@@ -45,10 +41,12 @@
                 #expect(renames.last?.to == path)
                 #expect(events.contains(.invalidate(path: temporary)))
                 #expect(events.contains { event in
-                    if case let .storeBlock(written, _, _, source) = event {
-                        return written == temporary && source == .upload
+                    switch event {
+                    case let .storeBlock(written, _, _, source):
+                        written == temporary && source == .upload
+                    default:
+                        false
                     }
-                    return false
                 })
                 #expect(events.last == .invalidate(path: backup))
                 #expect(await cache.requestContractViolations() == [])

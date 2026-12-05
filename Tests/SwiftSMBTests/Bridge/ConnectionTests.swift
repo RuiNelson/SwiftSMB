@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// ConnectionTests.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 @testable import SwiftSMB
 import SMB2
 import Testing

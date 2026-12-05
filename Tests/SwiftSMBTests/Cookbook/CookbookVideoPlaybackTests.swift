@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// CookbookVideoPlaybackTests.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 #if canImport(AVFoundation) && !os(watchOS)
     import AVFoundation
     import Foundation

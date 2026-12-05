@@ -11,7 +11,7 @@ let localFolder = FileManager.default.temporaryDirectory.appendingPathComponent(
 try FileManager.default.createDirectory(at: localFolder, withIntermediateDirectories: true)
 
 let sourceURL = localFolder.appendingPathComponent("archive.bin")
-try Data((0..<8 * 1024 * 1024).map { UInt8(truncatingIfNeeded: $0) }).write(to: sourceURL)
+try Data((0 ..< 8 * 1024 * 1024).map { UInt8(truncatingIfNeeded: $0) }).write(to: sourceURL)
 
 // The last two arguments are the speed of the latest block and the average speed, in bytes per second.
 try await connection.uploadFile(
@@ -39,4 +39,5 @@ try await connection.downloadFile(
     print("Downloaded \(completed * 100 / max(total, 1))%")
     return true
 }
-print(try Data(contentsOf: downloadURL) == Data(contentsOf: sourceURL))
+
+try print(Data(contentsOf: downloadURL) == Data(contentsOf: sourceURL))

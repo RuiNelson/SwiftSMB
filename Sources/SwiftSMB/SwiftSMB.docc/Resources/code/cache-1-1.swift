@@ -12,7 +12,7 @@ try await connection.dumpToFile(Data(repeating: 0x2A, count: 4 * 1024 * 1024), t
 
 let clock = ContinuousClock()
 
-for attempt in 1...2 {
+for attempt in 1 ... 2 {
     let elapsed = try await clock.measure {
         _ = try await connection.loadFile(at: "Tutorial/cache-demo.bin")
     }

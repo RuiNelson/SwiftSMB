@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Bridge.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 #if canImport(Android)
     import Android
 #endif
@@ -224,7 +216,7 @@ class Bridge {
     static func libraryVersion() -> LibraryVersion {
         var version = smb2_libversion()
         smb2_get_libsmb2Version(&version)
-        return LibraryVersion(version)
+        return .init(version)
     }
 
     /// Sets the dialects a context offers when it negotiates.
@@ -235,7 +227,7 @@ class Bridge {
     }
 
     private static func _dialect(context: Context) -> DialectRevision {
-        DialectRevision(rawValue: smb2_get_dialect(context.raw))
+        .init(rawValue: smb2_get_dialect(context.raw))
     }
 
     /// Returns the dialect a context negotiated.
@@ -1182,7 +1174,7 @@ class Bridge {
         ) { pointer, callback, data in
             path.withCString { smb2_statvfs_async(context.raw, $0, pointer, callback, data) }
         }
-        return VFSStat(statvfs)
+        return .init(statvfs)
     }
 
     /// Returns filesystem statistics for a path.

@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Directory.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 public extension SMB {
     /// An open directory handle on an SMB share.
     final class Directory: CustomDebugStringConvertible, Sendable {

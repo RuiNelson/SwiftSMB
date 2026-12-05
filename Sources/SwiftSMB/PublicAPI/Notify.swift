@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Notify.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 
 public extension SMB {
@@ -68,8 +60,10 @@ public extension SMB {
         public static let creation = NotifyFilter(rawValue: Bridge.NotifyChangeFilter.creation.rawValue)
 
         /// Extended attribute changes.
-        public static let extendedAttributes = NotifyFilter(rawValue: Bridge.NotifyChangeFilter.extendedAttributes
-            .rawValue)
+        public static let extendedAttributes = NotifyFilter(
+            rawValue: Bridge.NotifyChangeFilter.extendedAttributes
+                .rawValue
+        )
 
         /// Security descriptor changes.
         public static let security = NotifyFilter(rawValue: Bridge.NotifyChangeFilter.security.rawValue)
@@ -95,7 +89,7 @@ public extension SMB {
 
         /// The bridge representation for this filter.
         var bridgeValue: Bridge.NotifyChangeFilter {
-            Bridge.NotifyChangeFilter(rawValue: rawValue)
+            .init(rawValue: rawValue)
         }
 
         /// A debug description of the enabled notification filters.
@@ -283,7 +277,7 @@ public extension SMB {
 
         /// Returns an iterator over the change batches reported by the server.
         public func makeAsyncIterator() -> AsyncIterator {
-            AsyncIterator(watcher: self, base: stream.makeAsyncIterator())
+            .init(watcher: self, base: stream.makeAsyncIterator())
         }
 
         /// Cancels the watcher.

@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// OpenFileRegistryTests.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 @testable import SwiftSMB
 import Testing
 

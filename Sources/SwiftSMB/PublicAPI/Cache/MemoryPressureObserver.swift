@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// MemoryPressureObserver.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 #if canImport(Darwin)
     import Dispatch
 

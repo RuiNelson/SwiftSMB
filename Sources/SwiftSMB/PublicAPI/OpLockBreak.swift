@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// OpLockBreak.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 
 public extension SMB.File {
@@ -104,7 +96,7 @@ public extension SMB.File {
 
         /// Returns an iterator, and starts listening for breaks.
         public func makeAsyncIterator() -> AsyncIterator {
-            AsyncIterator(breaks: self, listener: file.opLockBreakState.map(SMBOpLockBreakListener.init))
+            .init(breaks: self, listener: file.opLockBreakState.map(SMBOpLockBreakListener.init))
         }
     }
 
@@ -113,7 +105,7 @@ public extension SMB.File {
         if let opLockBreakState {
             return OpLockBreaks(file: self, stream: opLockBreakState.stream)
         }
-        return OpLockBreaks(file: self, stream: AsyncThrowingStream { $0.finish() })
+        return .init(file: self, stream: AsyncThrowingStream { $0.finish() })
     }
 
     /// Acknowledges the lease break that ``OpLockBreak/requiresAcknowledgement``.
@@ -411,10 +403,10 @@ final class SMBOpLockBreakRouter: Sendable {
             defer { state.loop = nil }
             return state.routes.values.compactMap(\.value)
         }
-        let isClosed = if case .operationRequestedAfterConnectionClosed? = error as? SMB.Error {
+        let isClosed = switch error as? SMB.Error {
+        case .operationRequestedAfterConnectionClosed?:
             true
-        }
-        else {
+        default:
             false
         }
         for breakState in states {

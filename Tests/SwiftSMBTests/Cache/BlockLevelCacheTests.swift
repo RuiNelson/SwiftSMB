@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// BlockLevelCacheTests.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 import SwiftSMB
 import Testing
@@ -469,8 +461,12 @@ struct BlockLevelCacheTests {
 
             // The atomic upload writes a temporary file, then renames it to the destination.
             let renames = uploadEvents.compactMap { event -> (String, String)? in
-                guard case let .didRename(from, to) = event else { return nil }
-                return (from, to)
+                switch event {
+                case let .didRename(from, to):
+                    (from, to)
+                default:
+                    nil
+                }
             }
             let temporary = try #require(renames.last?.0)
             #expect(renames.last?.1 == remote)
@@ -483,10 +479,10 @@ struct BlockLevelCacheTests {
             #expect(uploadEvents.contains(.storeStat(path: temporary, size: UInt64(content.count))))
             #expect(downloadEvents.contains(.retrieveBlock(path: remote, offset: 0, upTo: content.count)))
             #expect(!downloadEvents.contains {
-                if case .storeBlock = $0 {
+                switch $0 {
+                case .storeBlock:
                     true
-                }
-                else {
+                default:
                     false
                 }
             })
@@ -518,9 +514,11 @@ struct BlockLevelCacheTests {
 extension Result {
     /// The error, or `nil` on success.
     var error: Failure? {
-        if case let .failure(error) = self {
-            return error
+        switch self {
+        case let .failure(error):
+            error
+        default:
+            nil
         }
-        return nil
     }
 }

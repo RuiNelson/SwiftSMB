@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// CacheBlockSource.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 public extension SMB {
     /// Where bytes handed to an ``SMB/BlockLevelReadCache`` came from, so the cache can decide whether and how to keep
     /// them.

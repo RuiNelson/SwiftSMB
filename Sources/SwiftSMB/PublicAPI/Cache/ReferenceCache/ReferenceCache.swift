@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// ReferenceCache.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 
 public extension SMB {
@@ -1008,7 +1000,7 @@ extension SMB.ReferenceCache {
         case .caseInsensitive:
             CachePath.caseInsensitiveKey(path)
         }
-        return Location(path: path, key: key, equivalenceKey: CachePath.equivalenceKey(path))
+        return .init(path: path, key: key, equivalenceKey: CachePath.equivalenceKey(path))
     }
 
     static func uptime() -> TimeInterval {

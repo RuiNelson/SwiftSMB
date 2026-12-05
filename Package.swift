@@ -9,7 +9,7 @@ var testTargets: [Target] = [
     .testTarget(
         name: "SwiftSMBUnitTests",
         dependencies: ["SwiftSMB"],
-        path: "Tests/SwiftSMBUnitTests",
+        path: "Tests/SwiftSMBUnitTests"
     ),
 ]
 
@@ -18,19 +18,19 @@ if includeIntegrationTests {
         .testTarget(
             name: "SwiftSMBTests",
             dependencies: ["SwiftSMB", "SwiftSMBAVFoundation", "SwiftSMBEXIFKit"],
-            path: "Tests/SwiftSMBTests",
+            path: "Tests/SwiftSMBTests"
         )
     )
 }
 
-// The DocC plugin is a dependency only when SWIFTSMB_DOCS is set (Scripts/build-docs.sh and the documentation
-// workflow set it), so packages that depend on SwiftSMB never resolve or fetch it.
+// The DocC plugin is a dependency only when SWIFTSMB_DOCS is set (Scripts/build-docs.sh and the documentation workflow
+// set it), so packages that depend on SwiftSMB never resolve or fetch it.
 let docsDependencies: [Package.Dependency] = Context.environment["SWIFTSMB_DOCS"] == nil
     ? []
     : [.package(url: "https://github.com/swiftlang/swift-docc-plugin.git", from: "1.4.0")]
 
-// Opt-in trait for the EXIFKit integration. While it is disabled, SwiftPM neither resolves nor fetches EXIFKit, and
-// the SwiftSMBEXIFKit module is empty.
+// Opt-in trait for the EXIFKit integration. While it is disabled, SwiftPM neither resolves nor fetches EXIFKit, and the
+// SwiftSMBEXIFKit module is empty.
 let exifKitTrait = "EXIFKit"
 
 let package = Package(
@@ -47,26 +47,26 @@ let package = Package(
     products: [
         .library(
             name: "SwiftSMB",
-            targets: ["SwiftSMB"],
+            targets: ["SwiftSMB"]
         ),
         .library(
             name: "SwiftSMBAVFoundation",
-            targets: ["SwiftSMBAVFoundation"],
+            targets: ["SwiftSMBAVFoundation"]
         ),
         .library(
             name: "SwiftSMBEXIFKit",
-            targets: ["SwiftSMBEXIFKit"],
+            targets: ["SwiftSMBEXIFKit"]
         ),
         .library(
             name: "libsmb2",
             type: .dynamic,
-            targets: ["libsmb2"],
+            targets: ["libsmb2"]
         ),
     ],
     traits: [
         .trait(
             name: exifKitTrait,
-            description: "Adds EXIF metadata access over SMB to the SwiftSMBEXIFKit product, through EXIFKit.",
+            description: "Adds EXIF metadata access over SMB to the SwiftSMBEXIFKit product, through EXIFKit."
         ),
         // Disabled by default, so consumers of the core products never resolve EXIFKit.
         .default(enabledTraits: []),
@@ -78,8 +78,8 @@ let package = Package(
     targets: [
         .target(
             name: "libsmb2",
-            // libsmb2 is our fork, RuiNelson/libsmb2-SwiftSMB, in Vendored/libsmb2-SwiftSMB (its MODS.md lists what
-            // it changes). The SwiftPM glue (configuration selector, module map, header forwarders) lives in
+            // libsmb2 is our fork, RuiNelson/libsmb2-SwiftSMB, in Vendored/libsmb2-SwiftSMB (its MODS.md lists what it
+            // changes). The SwiftPM glue (configuration selector, module map, header forwarders) lives in
             // Sources/libsmb2, so the target spans the package root, as SwiftSFTP's libssh2 target does.
             path: ".",
             exclude: [
@@ -116,8 +116,8 @@ let package = Package(
                 // AES-128-GCM and AES-256-GCM without OpenSSL (the fork's MODS.md M4). On the command line rather than
                 // in config.h, because the BearSSL wrappers must not include config.h.
                 .define("HAVE_BUILTIN_AES_GCM", to: "1"),
-                // On Linux, the system's OpenSSL, loaded with dlopen, seals GCM before BearSSL does (the fork's
-                // MODS.md M6). Not on Android, whose system libcrypto is not available to applications.
+                // On Linux, the system's OpenSSL, loaded with dlopen, seals GCM before BearSSL does (the fork's MODS.md
+                // M6). Not on Android, whose system libcrypto is not available to applications.
                 .define("SMB2_GCM_DLOPEN_OPENSSL", to: "1", .when(platforms: [.linux])),
                 .disableWarning("conversion"),
                 // libsmb2 keys its Windows code on _WINDOWS, which only MSVC project files define. The configuration
@@ -137,21 +137,21 @@ let package = Package(
                 .linkedLibrary("dl", .when(platforms: [.linux])),
                 .linkedLibrary("ws2_32", .when(platforms: [.windows])),
                 .linkedLibrary("bcrypt", .when(platforms: [.windows])),
-            ],
+            ]
         ),
         .target(
             name: "SwiftSMB",
             dependencies: [
                 "libsmb2",
                 .product(name: "PathWorks", package: "PathWorks"),
-            ],
+            ]
         ),
         .target(
             name: "SwiftSMBAVFoundation",
             dependencies: [
                 "SwiftSMB",
                 .product(name: "PathWorks", package: "PathWorks"),
-            ],
+            ]
         ),
         .target(
             name: "SwiftSMBEXIFKit",
@@ -159,7 +159,7 @@ let package = Package(
                 "SwiftSMB",
                 .product(name: "EXIFKit", package: "EXIFKit", condition: .when(traits: [exifKitTrait])),
                 .product(name: "PathWorks", package: "PathWorks"),
-            ],
+            ]
         ),
-    ] + testTargets,
+    ] + testTargets
 )

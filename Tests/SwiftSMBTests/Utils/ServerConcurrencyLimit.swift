@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// ServerConcurrencyLimit.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 import Testing
 

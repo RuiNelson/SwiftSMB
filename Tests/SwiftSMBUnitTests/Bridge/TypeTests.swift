@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// TypeTests.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 @testable import SwiftSMB
 import Foundation
 import SMB2
@@ -134,10 +126,10 @@ struct SMB2NodeTypeTests {
 
     @Test("unknown from unrecognized raw value") func unknownFromUnrecognizedRawValue() {
         let raw: UInt32 = 99
-        if case let .unknown(value) = Bridge.NodeType(rawValue: raw) {
+        switch Bridge.NodeType(rawValue: raw) {
+        case let .unknown(value):
             #expect(value == raw)
-        }
-        else {
+        default:
             Issue.record("Expected .unknown for raw value \(raw)")
         }
     }
@@ -854,7 +846,7 @@ struct SMBFilesystemStatTests {
         raw.f_frsize = blockSize
         raw.f_bfree = freeBlocks
         raw.f_bavail = availableBlocks
-        return SMB.FilesystemStat(Bridge.VFSStat(raw))
+        return .init(Bridge.VFSStat(raw))
     }
 
     @Test("byte counts multiply blocks by block size") func byteCountsMultiplyBlocksByBlockSize() {
@@ -879,7 +871,7 @@ struct StatAttributesTests {
         var raw = smb2_stat_64()
         raw.smb2_attributes = attributes
         raw.smb2_reparse_tag = reparseTag
-        return SMB.Stat(Bridge.Stat(raw))
+        return .init(Bridge.Stat(raw))
     }
 
     @Test("attributes are copied from the raw stat") func attributesAreCopied() {

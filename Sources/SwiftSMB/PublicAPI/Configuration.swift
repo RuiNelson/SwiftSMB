@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Configuration.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import SMB2
 
 public extension SMB {
@@ -435,7 +427,7 @@ public extension SMB {
 
         /// The bridge representation for this security mode.
         var bridgeValue: Bridge.SecurityMode {
-            Bridge.SecurityMode(rawValue: rawValue)
+            .init(rawValue: rawValue)
         }
     }
 }
@@ -497,14 +489,14 @@ extension SMB.Server: CustomStringConvertible {
     /// let corporate = SMB.Server("CORP;files.example.test")
     /// ```
     ///
-    /// The host is `host`, `[ipv6]`, or a bare IPv6 address (which has more than one colon and so cannot carry a
-    /// port; bracket it to add one). The domain, when there is one, comes first and ends at the first `;`. In it
+    /// The host is `host`, `[ipv6]`, or a bare IPv6 address (which has more than one colon and so cannot carry a port;
+    /// bracket it to add one). The domain, when there is one, comes first and ends at the first `;`. In it
     /// `%`, `;`, `:` and `/` are written `%25`, `%3B`, `%3A` and `%2F`. A trailing `;` with nothing before it gives
     /// an empty domain, which is not the same as no domain.
     ///
     /// - Parameter string: The string to parse.
-    /// - Returns: `nil` when the host is empty, contains white space or `;`, or when the port is not a number from 1
-    ///   to 65535.
+    /// - Returns: `nil` when the host is empty, contains white space or `;`, or when the port is not a number from 1 to
+    /// 65535.
     public init?(_ string: String) {
         var domain: String?
         var address = string[...]

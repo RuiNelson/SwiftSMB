@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// FileBlocks.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 
 /// The stored bytes of one file: sorted runs that neither overlap nor touch.

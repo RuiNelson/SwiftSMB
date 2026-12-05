@@ -15,8 +15,8 @@ try await connection.writeImageMetadata(metadata, at: "2026/IMG_0001.JPG", to: "
 let edited = try await connection.imageMetadata(at: "2026/IMG_0001-edited.JPG")
 print("Artist: \(edited.artist ?? "none")")
 
-// Removes the EXIF, GPS, and interoperability structures that the format allows, and keeps the image readable.
-// Use it before sharing a photo, to drop where it was taken.
+// Removes the EXIF, GPS, and interoperability structures that the format allows, and keeps the image readable. Use it
+// before sharing a photo, to drop where it was taken.
 try await connection.removeImageMetadata(at: "2026/IMG_0001.JPG", to: "2026/IMG_0001-shared.JPG")
 
 let original = try await connection.stat(at: "2026/IMG_0001.JPG").size

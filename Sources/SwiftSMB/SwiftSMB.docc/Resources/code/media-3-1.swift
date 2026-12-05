@@ -11,7 +11,8 @@ struct PlayerScreen: View {
         Group {
             if let player {
                 VideoPlayer(player: player)
-            } else {
+            }
+            else {
                 ProgressView("Connecting…")
             }
         }

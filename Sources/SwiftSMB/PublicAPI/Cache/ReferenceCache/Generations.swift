@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Generations.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 /// Generations of paths, which tell answers fetched before a change from answers fetched after it.
 ///
 /// One clock counts every change. A path's generation is the clock value of the last change at the path or at a

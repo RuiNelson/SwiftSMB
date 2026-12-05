@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Bridge-Notifications.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 #if canImport(Android)
     import Android
 #endif
@@ -64,7 +56,7 @@ extension Bridge {
         rawPDU.pointee.timeout = 0
         smb2_queue_pdu(context.raw, rawPDU)
 
-        return PendingRequest(state: state, messageID: smb2_get_pdu_message_id(context.raw, rawPDU))
+        return .init(state: state, messageID: smb2_get_pdu_message_id(context.raw, rawPDU))
     }
 
     /// Starts a one-shot cancellable change notification request for an open directory file handle.

@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// CachePath.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 import PathWorks
 
@@ -94,7 +86,7 @@ enum CachePath {
                 index += 1
             }
         }
-        return String(decoding: decoded, as: UTF8.self)
+        return .init(decoding: decoded, as: UTF8.self)
     }
 
     // MARK: Arithmetic
@@ -125,7 +117,7 @@ enum CachePath {
         guard let slash = path.utf8.lastIndex(of: UInt8(ascii: "/")) else {
             return root
         }
-        return String(path[..<slash])
+        return .init(path[..<slash])
     }
 
     /// The directories holding `path`, nearest first, down to the share root.
@@ -163,7 +155,7 @@ enum CachePath {
                 result.append(scalar)
             }
         }
-        return String(result)
+        return .init(result)
     }
 
     /// `path` with every byte outside ASCII, and `%`, written as `%XX`.
@@ -184,7 +176,7 @@ enum CachePath {
                 escaped.append(byte)
             }
         }
-        return String(decoding: escaped, as: UTF8.self)
+        return .init(decoding: escaped, as: UTF8.self)
     }
 
     private static func hexValue(_ digit: UInt8) -> UInt8? {

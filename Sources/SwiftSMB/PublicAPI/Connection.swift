@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Connection.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 #if canImport(Android)
     import Android
 #endif
@@ -111,8 +103,8 @@ public extension SMB {
 
         /// The GUID that uniquely identifies the connected SMB server.
         ///
-        /// The value is returned as Foundation's native `UUID` type. SMB wire byte order is normalized before the
-        /// UUID is constructed.
+        /// The value is returned as Foundation's native `UUID` type. SMB wire byte order is normalized before the UUID
+        /// is constructed.
         ///
         /// - Throws: ``SMB/Error`` if the connection is already closed.
         public var serverGUID: UUID {
@@ -325,8 +317,8 @@ public extension SMB {
         /// until the operating system gives up on the TCP connection. A later ``startKeepAlive(_:)`` imposes a timeout
         /// again over that `0`.
         ///
-        /// The command timeout is also how long a blocking ``File/lock(_:nonBlocking:range:)-(_,_,Range<Int64>?)`` waits; `0` lets it wait
-        /// indefinitely.
+        /// The command timeout is also how long a blocking ``File/lock(_:nonBlocking:range:)-(_,_,Range<Int64>?)``
+        /// waits; `0` lets it wait indefinitely.
         ///
         /// - Parameter timeout: The timeout interval, in seconds.
         /// - Throws: ``SMB/Error`` if the connection is already closed.
@@ -395,11 +387,11 @@ public extension SMB {
 
                 let bridgeLeaseState: Bridge.LeaseState
                 let leaseKey: Data?
-                if case let .lease(state) = opLock {
+                switch opLock {
+                case let .lease(state):
                     bridgeLeaseState = state.bridgeValue
                     leaseKey = Self.generateLeaseKey()
-                }
-                else {
+                default:
                     bridgeLeaseState = []
                     leaseKey = nil
                 }

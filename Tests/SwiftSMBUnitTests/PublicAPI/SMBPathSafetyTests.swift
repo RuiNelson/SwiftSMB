@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// SMBPathSafetyTests.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 @testable import SwiftSMB
 import Testing
 
@@ -167,19 +159,19 @@ struct SMBPathSafetyTests {
     }
 
     static func both(_ component: String) -> LevelCase {
-        LevelCase(component: component, smb: true, ntfs: true, unix: true)
+        .init(component: component, smb: true, ntfs: true, unix: true)
     }
 
     static func ntfsRejects(_ component: String) -> LevelCase {
-        LevelCase(component: component, smb: true, ntfs: false, unix: true)
+        .init(component: component, smb: true, ntfs: false, unix: true)
     }
 
     static func unixRejects(_ component: String) -> LevelCase {
-        LevelCase(component: component, smb: true, ntfs: true, unix: false)
+        .init(component: component, smb: true, ntfs: true, unix: false)
     }
 
     static func allReject(_ component: String) -> LevelCase {
-        LevelCase(component: component, smb: false, ntfs: false, unix: false)
+        .init(component: component, smb: false, ntfs: false, unix: false)
     }
 
     static let levelCases: [LevelCase] = [

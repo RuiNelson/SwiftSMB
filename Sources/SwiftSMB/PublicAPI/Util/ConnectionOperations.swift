@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// ConnectionOperations.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 
 /// Admission and completion state for complete public operations on a connection.

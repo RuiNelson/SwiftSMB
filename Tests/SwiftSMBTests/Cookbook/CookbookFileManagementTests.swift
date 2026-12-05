@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// CookbookFileManagementTests.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 import SwiftSMB
 import Testing

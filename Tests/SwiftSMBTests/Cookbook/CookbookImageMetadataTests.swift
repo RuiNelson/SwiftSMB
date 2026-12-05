@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// CookbookImageMetadataTests.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 #if canImport(EXIFKit)
     import Foundation
     import SwiftSMB

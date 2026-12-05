@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// EXIFKitIntegrationTests.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 #if canImport(EXIFKit)
     @testable import SwiftSMBEXIFKit
     import Foundation

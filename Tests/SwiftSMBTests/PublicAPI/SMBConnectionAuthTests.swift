@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// SMBConnectionAuthTests.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 import SwiftSMB
 import Testing
@@ -30,10 +22,10 @@ struct SMBConnectionAuthTests {
         }
         catch let error as SMB.Error {
             #expect(error.operation == "smb2_connect_share")
-            if case let .ntStatus(status, _, _, _) = error {
+            switch error {
+            case let .ntStatus(status, _, _, _):
                 #expect(status == .logonFailure)
-            }
-            else {
+            default:
                 Issue.record("Expected .logonFailure, got \(error)")
             }
         }
@@ -52,10 +44,10 @@ struct SMBConnectionAuthTests {
         }
         catch let error as SMB.Error {
             #expect(error.operation == "smb2_connect_share")
-            if case let .ntStatus(status, _, _, _) = error {
+            switch error {
+            case let .ntStatus(status, _, _, _):
                 #expect([SMB.SMBStatus.logonFailure, .accessDenied].contains(status))
-            }
-            else {
+            default:
                 Issue.record("Expected .logonFailure or .accessDenied, got \(error)")
             }
         }
