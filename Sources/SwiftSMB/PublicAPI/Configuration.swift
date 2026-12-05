@@ -439,3 +439,132 @@ public extension SMB {
         }
     }
 }
+
+// MARK: - String conversion
+
+/// Percent-escaping for the parts of a string form that sit before a delimiter (`;`, `:` and `/`).
+private extension StringProtocol {
+    /// Escapes `%`, `;`, `:` and `/` as `%XX`, so the part can be told apart from the delimiters around it.
+    var delimiterEscaped: String {
+        var result = ""
+        for character in self {
+            switch character {
+            case "%": result += "%25"
+            case ";": result += "%3B"
+            case ":": result += "%3A"
+            case "/": result += "%2F"
+            default: result.append(character)
+            }
+        }
+        return result
+    }
+
+    /// Reverses ``delimiterEscaped``; a `%` not followed by two hexadecimal digits stays as it is.
+    var delimiterUnescaped: String {
+        let bytes = Array(utf8)
+        var output: [UInt8] = []
+        output.reserveCapacity(bytes.count)
+        var index = 0
+        while index < bytes.count {
+            if bytes[index] == UInt8(ascii: "%"), index + 2 < bytes.count,
+               let high = Self.hexValue(bytes[index + 1]), let low = Self.hexValue(bytes[index + 2]) {
+                output.append(high << 4 | low)
+                index += 3
+            }
+            else {
+                output.append(bytes[index])
+                index += 1
+            }
+        }
+        return .init(decoding: output, as: UTF8.self)
+    }
+
+    private static func hexValue(_ byte: UInt8) -> UInt8? {
+        switch byte {
+        case UInt8(ascii: "0") ... UInt8(ascii: "9"): byte - UInt8(ascii: "0")
+        case UInt8(ascii: "a") ... UInt8(ascii: "f"): byte - UInt8(ascii: "a") + 10
+        case UInt8(ascii: "A") ... UInt8(ascii: "F"): byte - UInt8(ascii: "A") + 10
+        default: nil
+        }
+    }
+}
+
+extension SMB.Server: CustomStringConvertible {
+    /// Creates a server from its string form: `[domain;]host[:port]`, with an IPv6 host in brackets.
+    ///
+    /// ```swift
+    /// let server = SMB.Server("192.168.1.1:4445")
+    /// let corporate = SMB.Server("CORP;files.example.test")
+    /// ```
+    ///
+    /// The host is `host`, `[ipv6]`, or a bare IPv6 address (which has more than one colon and so cannot carry a
+    /// port; bracket it to add one). The domain, when there is one, comes first and ends at the first `;`. In it
+    /// `%`, `;`, `:` and `/` are written `%25`, `%3B`, `%3A` and `%2F`. A trailing `;` with nothing before it gives
+    /// an empty domain, which is not the same as no domain.
+    ///
+    /// - Parameter string: The string to parse.
+    /// - Returns: `nil` when the host is empty, contains white space or `;`, or when the port is not a number from 1
+    ///   to 65535.
+    public init?(_ string: String) {
+        var domain: String?
+        var address = string[...]
+        if let semicolon = address.firstIndex(of: ";") {
+            domain = address[..<semicolon].delimiterUnescaped
+            address = address[address.index(after: semicolon)...]
+        }
+
+        guard !address.contains(where: { $0.isWhitespace || $0.isNewline || $0 == ";" }) else { return nil }
+
+        let host: Substring
+        let portText: Substring?
+
+        if address.hasPrefix("[") {
+            guard let close = address.firstIndex(of: "]") else { return nil }
+            host = address[address.index(after: address.startIndex) ..< close]
+            let rest = address[address.index(after: close)...]
+            if rest.isEmpty {
+                portText = nil
+            }
+            else if rest.hasPrefix(":") {
+                portText = rest.dropFirst()
+            }
+            else {
+                return nil
+            }
+        }
+        else if address.lazy.count(where: { $0 == ":" }) == 1, let colon = address.firstIndex(of: ":") {
+            host = address[..<colon]
+            portText = address[address.index(after: colon)...]
+        }
+        else {
+            host = address
+            portText = nil
+            // Two or more colons: it can only be a bare IPv6 address (the part before any `%zone` is hex, `:` and `.`).
+            if host.contains(":"),
+               !host.prefix(while: { $0 != "%" }).allSatisfy({ $0.isHexDigit || $0 == ":" || $0 == "." }) {
+                return nil
+            }
+        }
+
+        guard !host.isEmpty, !host.contains("[") else { return nil }
+
+        var port: Int?
+        if let portText {
+            guard !portText.isEmpty, portText.allSatisfy(\.isASCII), portText.allSatisfy(\.isNumber),
+                  let value = Int(portText), (1 ... 65535).contains(value) else { return nil }
+            port = value
+        }
+
+        self.init(host: String(host), port: port, domain: domain)
+    }
+
+    /// The string form of the server: `[domain;]host[:port]`, with an IPv6 host in brackets.
+    ///
+    /// ``init(_:)`` reads it back into a server with the same domain and the same ``address`` (host and port). A
+    /// ``host`` that was written with brackets, or with the port inside it, comes back in the plain form. The string
+    /// is not read back as it was when the host contains white space or `;`.
+    public var description: String {
+        guard let domain else { return address }
+        return "\(domain.delimiterEscaped);\(address)"
+    }
+}

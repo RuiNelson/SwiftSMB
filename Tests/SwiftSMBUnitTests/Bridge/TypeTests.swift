@@ -775,6 +775,76 @@ struct SMBServerAddressTests {
     }
 }
 
+struct SMBServerStringTests {
+    @Test("parses host, host:port and IPv6 forms") func parsesForms() {
+        #expect(SMB.Server("example.test") == SMB.Server(host: "example.test"))
+        #expect(SMB.Server("192.168.1.1:4445") == SMB.Server(host: "192.168.1.1", port: 4445))
+        #expect(SMB.Server("[fe80::1]") == SMB.Server(host: "fe80::1"))
+        #expect(SMB.Server("[fe80::1]:445") == SMB.Server(host: "fe80::1", port: 445))
+        #expect(SMB.Server("fe80::1") == SMB.Server(host: "fe80::1"))
+    }
+
+    @Test("parses the domain") func parsesDomain() {
+        #expect(SMB.Server("CORP;example.test") == SMB.Server(host: "example.test", domain: "CORP"))
+        #expect(SMB.Server("CORP;[fe80::1]:445") == SMB.Server(host: "fe80::1", port: 445, domain: "CORP"))
+        #expect(SMB.Server("a%3Bb%3Ac%2Fd%25e;h")?.domain == "a;b:c/d%e")
+        #expect(SMB.Server(";h")?.domain == "")
+        #expect(SMB.Server("h")?.domain == nil)
+    }
+
+    @Test("rejects malformed strings") func rejectsMalformed() {
+        for string in [
+            "",
+            ":445",
+            "host:",
+            "host:0",
+            "host:65536",
+            "host:abc",
+            "host:-1",
+            "host:+1",
+            "host:١٢٣",
+            "[fe80::1",
+            "[fe80::1]x",
+            "[]",
+            "[fe80::1]:",
+            "ho st",
+            "host:1:2x",
+            "a[b]",
+            "CORP;",
+            "a;b;c",
+        ] {
+            #expect(SMB.Server(string) == nil, "\(string)")
+        }
+    }
+
+    @Test("description round-trips") func descriptionRoundTrips() {
+        for string in [
+            "example.test",
+            "192.168.1.1:4445",
+            "[fe80::1]",
+            "[fe80::1]:445",
+            "CORP;example.test:445",
+            ";example.test",
+            "a%3Bb%3Ac%2Fd%25e;[fe80::1]",
+        ] {
+            #expect(SMB.Server(string)?.description == string)
+        }
+    }
+
+    @Test("every field survives a round trip") func fieldsSurviveRoundTrip() {
+        let servers = [
+            SMB.Server(host: "example.test"),
+            SMB.Server(host: "example.test", port: 445),
+            SMB.Server(host: "fe80::1", port: 445, domain: "CORP"),
+            SMB.Server(host: "example.test", domain: ""),
+            SMB.Server(host: "example.test", domain: "we;ird:do/main%41 é"),
+        ]
+        for server in servers {
+            #expect(SMB.Server(server.description) == server, "\(server.description)")
+        }
+    }
+}
+
 // MARK: - SMB.FilesystemStat
 
 struct SMBFilesystemStatTests {
