@@ -1,8 +1,13 @@
 # Watching File System Changes
 
-This cookbook covers using the SMB change-notification API to watch a directory (and optionally its subtree) for file system events.
+Watch a directory, and optionally its subtree, for added, removed, modified, and renamed items.
 
-All examples assume you already have an open ``SMB.Connection``:
+## Overview
+
+SMB servers can tell a client when something changes in a directory. SwiftSMB exposes that as an `AsyncSequence`, so
+a `for try await` loop is all it takes to react to changes made by other clients.
+
+All examples assume you already have an open ``SMB/Connection``:
 
 ```swift
 let server = SMB.Server(host: "RASPBERRYPI.local")
@@ -13,7 +18,7 @@ defer { try? await connection.disconnect() }
 
 ## Starting a watcher
 
-``SMB.Connection.watchDirectory(at:options:filter:)`` returns a ``SMB.NotifyWatcher``, an `AsyncSequence` of change batches. The watcher is already armed when the method returns, so changes made after that point are reported:
+``SMB/Connection/watchDirectory(at:options:filter:)`` returns a ``SMB/NotifyWatcher``, an `AsyncSequence` of change batches. The watcher is already armed when the method returns, so changes made after that point are reported:
 
 ```swift
 let watcher = try await connection.watchDirectory(at: "Anna/Inbox")
@@ -42,7 +47,7 @@ print("Watcher stopped")
 Each element is the batch of changes reported by one SMB notification. The loop ends normally when the watcher is cancelled, and throws when the server or the network reports an error.
 
 If the server can no longer list the individual changes, typically because too many happened at once, the loop throws
-``SMB.Error`` with ``SMB.SMBStatus.notifyEnumDir``. Re-read the directory to pick up what changed, then start a new
+``SMB/Error`` with ``SMB/SMBStatus/notifyEnumDir``. Re-read the directory to pick up what changed, then start a new
 watcher:
 
 ```swift
@@ -59,7 +64,7 @@ catch SMB.Error.ntStatus(.notifyEnumDir, _, _, _) {
 
 ## Filtering events
 
-You can restrict the kinds of changes the server reports with ``SMB.NotifyFilter``:
+You can restrict the kinds of changes the server reports with ``SMB/NotifyFilter``:
 
 ```swift
 let watcher = try await connection.watchDirectory(
@@ -70,23 +75,23 @@ let watcher = try await connection.watchDirectory(
 
 Available filters:
 
-- ``SMB.NotifyFilter.fileName``
-- ``SMB.NotifyFilter.directoryName``
-- ``SMB.NotifyFilter.attributes``
-- ``SMB.NotifyFilter.size``
-- ``SMB.NotifyFilter.lastWrite``
-- ``SMB.NotifyFilter.lastAccess``
-- ``SMB.NotifyFilter.creation``
-- ``SMB.NotifyFilter.extendedAttributes``
-- ``SMB.NotifyFilter.security``
-- ``SMB.NotifyFilter.streamName``
-- ``SMB.NotifyFilter.streamSize``
-- ``SMB.NotifyFilter.streamWrite``
-- ``SMB.NotifyFilter.all`` — the default
+- ``SMB/NotifyFilter/fileName``
+- ``SMB/NotifyFilter/directoryName``
+- ``SMB/NotifyFilter/attributes``
+- ``SMB/NotifyFilter/size``
+- ``SMB/NotifyFilter/lastWrite``
+- ``SMB/NotifyFilter/lastAccess``
+- ``SMB/NotifyFilter/creation``
+- ``SMB/NotifyFilter/extendedAttributes``
+- ``SMB/NotifyFilter/security``
+- ``SMB/NotifyFilter/streamName``
+- ``SMB/NotifyFilter/streamSize``
+- ``SMB/NotifyFilter/streamWrite``
+- ``SMB/NotifyFilter/all`` — the default
 
 ## Watching recursively
 
-Pass ``SMB.NotifyOptions.recursive`` to watch the entire subtree rooted at the requested directory:
+Pass ``SMB/NotifyOptions/recursive`` to watch the entire subtree rooted at the requested directory:
 
 ```swift
 let watcher = try await connection.watchDirectory(
@@ -116,7 +121,7 @@ Cancelling the task that iterates the watcher also cancels the watcher.
 
 ## Cancelling a watcher
 
-Call ``SMB.NotifyWatcher.cancel()`` when you no longer need notifications. Cancellation is idempotent, returns immediately, and ends the iteration normally:
+Call ``SMB/NotifyWatcher/cancel()`` when you no longer need notifications. Cancellation is idempotent, returns immediately, and ends the iteration normally:
 
 ```swift
 watcher.cancel()
@@ -129,5 +134,5 @@ The watcher also cancels automatically when it is deallocated and nothing is ite
 - Iterate a watcher from one task at a time.
 - Change batches that arrive while nothing is iterating are buffered until they are consumed.
 - The watcher re-arms itself automatically after each batch of changes, so it runs continuously until cancelled.
-- Watches are cancelled automatically when the parent ``SMB.Connection`` is disconnected or deallocated; iteration then ends normally.
+- Watches are cancelled automatically when the parent ``SMB/Connection`` is disconnected or deallocated; iteration then ends normally.
 - A watcher checks for replies about every 50 ms without holding its connection, so other operations on the same connection are not delayed noticeably.

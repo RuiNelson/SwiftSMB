@@ -1,0 +1,138 @@
+@Tutorial(time: 15) {
+    @Intro(title: "Watching for file system changes") {
+        SMB servers can tell a client when something changes in a folder. SwiftSMB turns that into an `AsyncSequence`,
+        so reacting to files that other people add, rename, or delete takes a `for try await` loop.
+
+        In this tutorial you watch a folder, make changes to it from a second connection, narrow down what is
+        reported, and deal with a server that has too much to tell.
+
+        @Image(source: tutorial-watch, alt: "A folder sending out change notifications.")
+    }
+
+    @Section(title: "Start a watcher") {
+        @ContentAndMedia {
+            A ``SMB/NotifyWatcher`` belongs to the connection that created it. The loop that reads it runs in a task
+            of its own, so that your code can carry on while it waits.
+        }
+
+        @Steps {
+            @Step {
+                Create a folder to watch and call ``SMB/Connection/watchDirectory(at:options:filter:)``. The watcher is
+                already armed when the call returns, so every change made from then on is reported.
+
+                Iterating the watcher yields arrays: each one is the batch of changes that a single notification
+                carried.
+
+                @Code(name: "main.swift", file: watch-1-1.swift)
+            }
+
+            @Step {
+                Operations on a connection run one after another, and a watcher waits on the server without holding the
+                connection. Make the changes through a second connection with ``SMB/Connection/fork()``, the way another
+                client on the network would.
+
+                @Code(name: "main.swift", file: watch-1-2.swift)
+            }
+
+            @Step {
+                Give the server a moment to report, then stop the watcher with ``SMB/NotifyWatcher/cancel()``. Cancelling
+                ends the loop normally, and so does cancelling the task that iterates it, or disconnecting.
+
+                Run the program and watch the events arrive. A watcher stays armed after every batch, so it keeps
+                reporting until you cancel it.
+
+                @Code(name: "main.swift", file: watch-1-3.swift)
+            }
+        }
+    }
+
+    @Section(title: "Tell the actions apart") {
+        @ContentAndMedia {
+            Each ``SMB/NotifyChange`` has a name, relative to the watched folder, and an
+            ``SMB/NotifyChange/Action``.
+        }
+
+        @Steps {
+            @Step {
+                Switch over the action. A rename arrives as two changes: the old name, then the new one. Servers add
+                `.modified` changes of their own for things such as a file's timestamps, so expect more of them than
+                you caused.
+
+                @Code(name: "main.swift", file: watch-2-1.swift)
+            }
+        }
+    }
+
+    @Section(title: "Watch a subtree and filter what is reported") {
+        @ContentAndMedia {
+            By default a watcher reports every kind of change in one folder. Both of those can be narrowed down.
+        }
+
+        @Steps {
+            @Step {
+                Pass ``SMB/NotifyOptions/recursive`` to watch the whole subtree, and a ``SMB/NotifyFilter`` to ask the
+                server only for the kinds of change you care about. Names in a recursive watch are relative to the
+                watched folder, with `/` separators, for example `Archive/old.txt`.
+
+                @Code(name: "main.swift", file: watch-3-1.swift)
+            }
+        }
+    }
+
+    @Section(title: "Recover from too many changes") {
+        @ContentAndMedia {
+            A server keeps a limited buffer of changes. When more happen than fit in it, it can no longer list them.
+        }
+
+        @Steps {
+            @Step {
+                That shows up as an error that ends the loop: ``SMB/SMBStatus/notifyEnumDir``. The way to recover is to
+                read the folder again, to learn what changed, and start a new watcher.
+
+                @Code(name: "main.swift", file: watch-4-1.swift)
+            }
+        }
+    }
+
+    @Assessments {
+        @MultipleChoice {
+            A change happens right after `watchDirectory(at:options:filter:)` returns. Is it reported?
+
+            @Choice(isCorrect: true) {
+                Yes. The call returns after the server has registered the watch.
+
+                @Justification(reaction: "That's right!") {
+                    You don't need sleeps or retries to be sure the watcher is listening.
+                }
+            }
+
+            @Choice(isCorrect: false) {
+                Only if you start iterating first.
+
+                @Justification(reaction: "Not quite.") {
+                    Batches that arrive while nothing is iterating are kept until the loop asks for them.
+                }
+            }
+        }
+
+        @MultipleChoice {
+            Two files are renamed and removed in one go. How many `Action` values describe a single rename?
+
+            @Choice(isCorrect: false) {
+                One, `.renamed`.
+
+                @Justification(reaction: "Not quite.") {
+                    SMB reports renames as two changes.
+                }
+            }
+
+            @Choice(isCorrect: true) {
+                Two: `.renamedOldName`, then `.renamedNewName`.
+
+                @Justification(reaction: "That's right!") {
+                    Match them up by their order within the batch.
+                }
+            }
+        }
+    }
+}

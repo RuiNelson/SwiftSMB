@@ -1,0 +1,131 @@
+@Tutorial(time: 15) {
+    @Intro(title: "Caching what you read") {
+        Every time you read from a file on a share, the bytes cross the network. If your app reads the same bytes
+        again, such as a photo browser that revisits thumbnails or a player that seeks back, a cache lets the
+        connection answer from memory instead.
+
+        In this tutorial you attach a block-level cache, choose how much it keeps, make it check files against the
+        server, and shut it down in order.
+
+        @Image(source: tutorial-cache, alt: "Blocks of cached data between a computer and a server.")
+    }
+
+    @Section(title: "Measure a read without a cache") {
+        @ContentAndMedia {
+            Start with a number to beat. The test server runs on your own machine, so every read is fast; over a real
+            network, the first read of a large file takes far longer than the figures you will see here.
+        }
+
+        @Steps {
+            @Step {
+                Create a file of 4 MiB on the share and read it twice, timing each read. Without a cache, both reads cost
+                the same: every one goes to the server.
+
+                @Code(name: "main.swift", file: cache-1-1.swift)
+            }
+        }
+    }
+
+    @Section(title: "Attach a cache") {
+        @ContentAndMedia {
+            A cache is anything that conforms to ``SMB/BlockLevelReadCache``. SwiftSMB ships ``SMB/ReferenceCache``,
+            which keeps blocks in memory and works out when they stop being valid.
+        }
+
+        @Steps {
+            @Step {
+                Create a cache and attach it with ``SMB/Connection/attachCache(_:)``. Nothing else in your code changes:
+                files you open, transfers, streams, comparisons, and the AVFoundation and EXIFKit integrations all read
+                through it from now on.
+
+                The first read still goes to the server. The second one doesn't.
+
+                @Code(name: "main.swift", file: cache-2-1.swift)
+            }
+
+            @Step {
+                Choose how much the cache may keep by giving it its own storage. ``SMB/InMemoryCacheStorage`` takes a
+                budget for everything, and optionally a limit per file, so that one large video can't push everything
+                else out. It drops the files that were used least recently, and never parts of a file.
+
+                @Code(name: "main.swift", file: cache-3-1.swift)
+            }
+        }
+    }
+
+    @Section(title: "Stay correct when others write") {
+        @ContentAndMedia {
+            A cache must never hand out old bytes. The connection tells it about everything it changes itself; for
+            changes made by others, the cache compares what it sees against what it holds, and can be told to ask the
+            server.
+        }
+
+        @Steps {
+            @Step {
+                Give the cache a connection of its own for checking files, and a ``SMB/ReferenceCache/Configuration``
+                that says how much to trust what it holds. Fork that connection, and the one that makes the changes,
+                before attaching the cache: connections forked afterwards share it.
+
+                @Code(name: "main.swift", file: cache-4-1.swift)
+            }
+        }
+    }
+
+    @Section(title: "Shut the cache down") {
+        @ContentAndMedia {
+            The cache belongs to you, not to the connection, since other connections may use it too.
+        }
+
+        @Steps {
+            @Step {
+                Detach it from the connection, then close it once the files that use it are closed. The control
+                connection is yours as well: disconnect it last.
+
+                @Code(name: "main.swift", file: cache-5-1.swift)
+            }
+        }
+    }
+
+    @Assessments {
+        @MultipleChoice {
+            What does a cache cost when it is attached?
+
+            @Choice(isCorrect: false) {
+                Nothing. It only ever saves work.
+
+                @Justification(reaction: "Almost.") {
+                    Opening a file for reading, and closing one you wrote, each cost one extra stat so that the cache can
+                    tell file versions apart.
+                }
+            }
+
+            @Choice(isCorrect: true) {
+                Memory for the blocks, and a stat when opening a file for reading or closing one that was written.
+
+                @Justification(reaction: "That's right!") {
+                    Without a cache attached, the connection makes neither stat.
+                }
+            }
+        }
+
+        @MultipleChoice {
+            Why do you fork the control connection before attaching the cache?
+
+            @Choice(isCorrect: false) {
+                Forks are slower once a cache is attached.
+
+                @Justification(reaction: "Not quite.") {
+                    Forks work either way.
+                }
+            }
+
+            @Choice(isCorrect: true) {
+                A fork made afterwards shares the cache, and the cache's own connection mustn't go through it.
+
+                @Justification(reaction: "That's right!") {
+                    The cache stops your app if it is given a control connection that has a cache attached.
+                }
+            }
+        }
+    }
+}

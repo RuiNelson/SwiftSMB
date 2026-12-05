@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="720" viewBox="0 0 1440 720" role="img" aria-label="A computer connecting to a file server">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B2A6F"/>
+      <stop offset="1" stop-color="#2F6BFF"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6FD6FF" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#6FD6FF" stop-opacity="0.05"/>
+    </linearGradient>
+  </defs>
+  <rect width="1440" height="720" fill="url(#bg)"/>
+  <circle cx="1180" cy="120" r="360" fill="url(#glow)" opacity="0.35"/>
+  <circle cx="160" cy="680" r="280" fill="url(#glow)" opacity="0.25"/>
+  <rect x="260" y="260" width="260" height="170" rx="22" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="3"/>
+  <rect x="282" y="282" width="216" height="126" rx="10" fill="#FFFFFF" fill-opacity="0.35"/>
+  <rect x="330" y="446" width="120" height="14" rx="7" fill="#FFFFFF" fill-opacity="0.35"/>
+  <rect x="940" y="244" width="240" height="212" rx="24" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="3"/>
+  <rect x="964" y="268" width="192" height="44" rx="12" fill="#FFFFFF" fill-opacity="0.35"/>
+  <circle cx="992" cy="290" r="7" fill="#FFFFFF" fill-opacity="0.92"/>
+  <rect x="964" y="328" width="192" height="44" rx="12" fill="#FFFFFF" fill-opacity="0.35"/>
+  <circle cx="992" cy="350" r="7" fill="#FFFFFF" fill-opacity="0.92"/>
+  <rect x="964" y="388" width="192" height="44" rx="12" fill="#FFFFFF" fill-opacity="0.35"/>
+  <circle cx="992" cy="410" r="7" fill="#FFFFFF" fill-opacity="0.92"/>
+  <path d="M520 345 C 650 345, 790 345, 940 345" stroke="#FFFFFF" stroke-opacity="0.8" stroke-width="5" stroke-linecap="round" fill="none" stroke-dasharray="2 18"/>
+  <circle cx="730" cy="345" r="16" fill="#FFFFFF" fill-opacity="0.92"/>
+</svg>

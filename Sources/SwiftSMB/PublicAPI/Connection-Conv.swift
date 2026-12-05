@@ -170,7 +170,7 @@ public extension SMB.Connection {
     ///
     /// The copy stops between requests when the task is cancelled, and throws `CancellationError`. To follow the
     /// progress or stop the copy without an error, use
-    /// ``copyFile(from:to:overwrite:continuation:)-(_,_,_,FileProgress)``.
+    /// ``copyFile(from:to:overwrite:continuation:)-(_,_,_,SMB.Connection.FileProgress)``.
     ///
     /// - Parameters:
     ///   - sourcePath: The source file path, relative to the share root.
@@ -222,7 +222,7 @@ public extension SMB.Connection {
 
     /// Copies a file on the share using server-side copy, reporting progress through a synchronous closure.
     ///
-    /// Behaves like ``copyFile(from:to:overwrite:continuation:)-(_,_,_,AsyncFileProgress)``; Swift selects this method
+    /// Behaves like ``copyFile(from:to:overwrite:continuation:)-(_,_,_,SMB.Connection.AsyncFileProgress)``; Swift selects this method
     /// when the progress closure doesn't use `await`.
     ///
     /// - Parameters:

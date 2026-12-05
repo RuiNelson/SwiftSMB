@@ -127,3 +127,6 @@
 --yoda-swap always
 --disable docComments,environmentEntry,noForceTryInTests,noForceUnwrapInTests,preferForLoop,redundantAsync,redundantEquatable,redundantMemberwiseInit,redundantSelf,redundantThrows,swiftTestingTestCaseNames,unusedArguments,wrapMultilineStatementBraces
 --enable acronyms,blockComments,wrapEnumCases
+
+# The tutorials' listings are shown to readers as they are written, not in the style of the library.
+--exclude Sources/*/*.docc

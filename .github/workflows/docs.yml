@@ -1,0 +1,69 @@
+name: Documentation
+
+# Builds the DocC documentation of SwiftSMB, SwiftSMBAVFoundation and SwiftSMBEXIFKit as one website. Pushes to main
+# publish it on GitHub Pages, at https://ruinelson.github.io/SwiftSMB/. Pull requests only build it, with warnings as
+# errors, so a broken link or a symbol that no longer exists is caught before it is merged.
+#
+# One-time setup: in the repository's Settings > Pages, set "Source" to "GitHub Actions".
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "Sources/**"
+      - "Package.swift"
+      - "build-docs.sh"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  build:
+    name: Build documentation
+    # AVFoundation's resource loader only exists on Apple platforms, so SwiftSMBAVFoundation has content only here.
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - name: Setup Swift
+        uses: swift-actions/setup-swift@v3
+        with:
+          swift-version: "6.4"
+
+      - name: Swift version
+        run: swift --version
+
+      - name: Build
+        run: ./build-docs.sh .build/docs --warnings-as-errors
+
+      - name: Upload the site
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: .build/docs
+
+  deploy:
+    name: Publish to GitHub Pages
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4

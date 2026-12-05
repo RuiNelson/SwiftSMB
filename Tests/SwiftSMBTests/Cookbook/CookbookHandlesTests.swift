@@ -360,7 +360,7 @@ struct CookbookHandlesTests {
     }
 }
 
-/// The `catalog` actor from the `contains(where:)` example in `docs/handles.md`.
+/// The `catalog` actor from the `contains(where:)` example in the file and directory handles article (`FileAndDirectoryHandles.md`).
 private actor CookbookBackupCatalog {
     private let names: Set<String> = []
 

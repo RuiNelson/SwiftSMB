@@ -1,0 +1,176 @@
+@Tutorial(time: 20) {
+    @Intro(title: "Uploading and downloading files") {
+        The transfer methods copy files between your computer and the share, report their progress, and clean up after
+        themselves when they stop. They overlap the work on your disk with the work on the network, so neither waits
+        for the other.
+
+        In this tutorial you upload a file, check it, download it again, stop a transfer, and move bytes through
+        streams.
+
+        @Image(source: tutorial-transfer, alt: "Files moving between a computer and a server with a progress bar.")
+    }
+
+    @Section(title: "Prepare a file to upload") {
+        @ContentAndMedia {
+            Start from a connection to the share, as in <doc:ListingAndConnecting>, and a file on your own disk.
+        }
+
+        @Steps {
+            @Step {
+                Create a scratch folder in the temporary directory and a file of 8 MiB inside it.
+
+                @Code(name: "main.swift", file: transfer-1-1.swift)
+            }
+        }
+    }
+
+    @Section(title: "Upload a file") {
+        @ContentAndMedia {
+            ``SMB/Connection/uploadFile(local:remote:from:options:maxBlockSize:makePath:atomic:continuation:)-(_,_,_,_,_,_,_,SMB.Connection.FileProgress)``
+            copies a local file to the share.
+        }
+
+        @Steps {
+            @Step {
+                Upload the file. By default the data goes to a temporary file next to the destination, which is
+                renamed into place when the transfer succeeds, so nobody ever sees a half-written `archive.bin`. With
+                `makePath: true`, missing folders on the way are created.
+
+                The closure runs after each block with the bytes transferred so far and the total. Return `false` from
+                it to stop the transfer.
+
+                @Code(name: "main.swift", file: transfer-2-1.swift)
+            }
+
+            @Step {
+                The last two arguments are the speed of the latest block and the average speed, in bytes per second.
+                Combine them for a figure that is steady and still responsive.
+
+                @Code(name: "main.swift", file: transfer-2-2.swift)
+            }
+
+            @Step {
+                Make sure the file arrived intact. ``SMB/Connection/compareFiles(local:remote:scan:maximumBlockSize:minimumCoverage:)``
+                reads the local file and the remote one, block by block, and answers whether they are identical.
+
+                @Code(name: "main.swift", file: transfer-2-3.swift)
+            }
+        }
+    }
+
+    @Section(title: "Download a file") {
+        @ContentAndMedia {
+            Downloading is the mirror image. The bytes go to a temporary file on your disk, which replaces the
+            destination when the download is complete.
+        }
+
+        @Steps {
+            @Step {
+                Download the file under a new name and compare the two local files.
+
+                @Code(name: "main.swift", file: transfer-3-1.swift)
+            }
+        }
+    }
+
+    @Section(title: "Cancel a transfer and report progress") {
+        @ContentAndMedia {
+            There are two ways to stop a transfer: return `false` from the progress closure, or cancel the task that
+            runs it. Both leave no partial file behind.
+        }
+
+        @Steps {
+            @Step {
+                Run the download in a task and cancel it. The transfer notices between blocks, removes its temporary
+                file, and throws `CancellationError`. Returning `false` from the closure also stops it, but the call
+                then returns normally.
+
+                @Code(name: "main.swift", file: transfer-4-1.swift)
+            }
+
+            @Step {
+                A progress closure may use `await`, for example to report to an actor that updates your interface. The
+                transfer waits for the closure before it moves on to the next block.
+
+                @Code(name: "main.swift", file: transfer-4-2.swift)
+            }
+        }
+    }
+
+    @Section(title: "Transfer without a local file") {
+        @ContentAndMedia {
+            Sometimes the bytes aren't in a file: they come from a network request, or go to a decoder.
+        }
+
+        @Steps {
+            @Step {
+                ``SMB/Connection/streamToRemote(remote:stream:length:from:options:maxBlockSize:makePath:atomic:continuation:)``
+                uploads an `InputStream`, and ``SMB/Connection/streamFromRemote(remote:stream:from:options:maxBlockSize:continuation:)``
+                downloads into an `OutputStream`. They open a stream that isn't open yet, and never close it: the stream
+                is yours.
+
+                @Code(name: "main.swift", file: transfer-5-1.swift)
+            }
+        }
+    }
+
+    @Section(title: "Clean up") {
+        @Steps {
+            @Step {
+                Remove the workspace on the share and the scratch folder on your disk.
+
+                @Code(name: "main.swift", file: transfer-6-1.swift)
+            }
+        }
+    }
+
+    @Assessments {
+        @MultipleChoice {
+            An upload fails halfway through. What does the destination path contain?
+
+            @Choice(isCorrect: true) {
+                What it contained before: the upload went to a temporary file, which is removed.
+
+                @Justification(reaction: "That's right!") {
+                    That is what makes the default, atomic upload safe to repeat.
+                }
+            }
+
+            @Choice(isCorrect: false) {
+                The part of the file that was transferred.
+
+                @Justification(reaction: "Only if you ask for it.") {
+                    Pass `atomic: false` to write straight to the destination, and a failure can leave it partly written.
+                }
+            }
+
+            @Choice(isCorrect: false) {
+                An empty file.
+
+                @Justification(reaction: "Not quite.") {
+                    The destination isn't touched until the temporary file is complete.
+                }
+            }
+        }
+
+        @MultipleChoice {
+            What happens when the task that runs a transfer is cancelled?
+
+            @Choice(isCorrect: false) {
+                The call returns normally, with the bytes transferred so far.
+
+                @Justification(reaction: "That is what returning `false` does.") {
+                    Returning `false` from the progress closure stops the transfer and returns normally.
+                }
+            }
+
+            @Choice(isCorrect: true) {
+                The call stops between blocks, cleans up, and throws `CancellationError`.
+
+                @Justification(reaction: "That's right!") {
+                    Cancellation is checked between blocks, and the temporary file is removed.
+                }
+            }
+        }
+    }
+}

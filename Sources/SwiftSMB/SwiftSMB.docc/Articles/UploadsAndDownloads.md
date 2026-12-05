@@ -1,8 +1,13 @@
 # Uploads and Downloads
 
-This cookbook covers the high-level convenience methods for transferring files between the local machine and an SMB share.
+Transfer files between the local machine and an SMB share, with progress, cancellation, and atomic replacement.
 
-All examples assume you already have an open ``SMB.Connection``:
+## Overview
+
+The transfer methods overlap local disk I/O with the network, report progress after each block, and can be cancelled by
+cancelling the task or by returning `false` from the progress closure.
+
+All examples assume you already have an open ``SMB/Connection``:
 
 ```swift
 let server = SMB.Server(host: "RASPBERRYPI.local")
@@ -13,7 +18,7 @@ defer { try? await connection.disconnect() }
 
 ## Uploading a local file
 
-``SMB.Connection.uploadFile(local:remote:maxBlockSize:continuation:)`` copies a local file to the share. By default it stages the upload through a temporary remote file and renames it into place when the transfer succeeds, so the destination path never contains a partial file:
+``SMB/Connection/uploadFile(local:remote:from:options:maxBlockSize:makePath:atomic:continuation:)-(_,_,_,_,_,_,_,SMB.Connection.FileProgress)`` copies a local file to the share. By default it stages the upload through a temporary remote file and renames it into place when the transfer succeeds, so the destination path never contains a partial file:
 
 ```swift
 let localURL = URL(fileURLWithPath: "/Users/Anna/Desktop/report.pdf")
@@ -49,7 +54,7 @@ try await connection.uploadFile(
 
 ## Downloading a remote file
 
-``SMB.Connection.downloadFile(remote:local:maxBlockSize:continuation:)`` copies a file from the share to local storage. The download is written to a temporary local file first and moved into place after the transfer succeeds:
+``SMB/Connection/downloadFile(remote:local:from:options:maxBlockSize:atomic:continuation:)-(_,_,_,_,_,_,SMB.Connection.FileProgress)`` copies a file from the share to local storage. The download is written to a temporary local file first and moved into place after the transfer succeeds:
 
 ```swift
 let localURL = URL(fileURLWithPath: "/Users/Anna/Downloads/report.pdf")
@@ -74,7 +79,7 @@ target file's length.
 
 ## Streaming to and from the share
 
-``SMB.Connection.streamToRemote(remote:stream:length:continuation:)`` uploads the contents of an `InputStream`, and ``SMB.Connection.streamFromRemote(remote:stream:continuation:)`` downloads a remote file into an `OutputStream`. They work like `uploadFile` and `downloadFile`, without a local file in between:
+``SMB/Connection/streamToRemote(remote:stream:length:from:options:maxBlockSize:makePath:atomic:continuation:)`` uploads the contents of an `InputStream`, and ``SMB/Connection/streamFromRemote(remote:stream:from:options:maxBlockSize:continuation:)`` downloads a remote file into an `OutputStream`. They work like `uploadFile` and `downloadFile`, without a local file in between:
 
 ```swift
 let payload = Data("Hello, SMB!".utf8)
@@ -112,7 +117,7 @@ you're done.
 
 ## Loading a file into memory
 
-If the file is small enough to fit in memory, ``SMB.Connection.loadFile(at:chunkSize:)`` reads the entire file in one call:
+If the file is small enough to fit in memory, ``SMB/Connection/loadFile(at:chunkSize:)`` reads the entire file in one call:
 
 ```swift
 let data = try await connection.loadFile(at: "Anna/Inbox/report.pdf")
@@ -121,14 +126,14 @@ print("Loaded \(data.count) bytes")
 
 ## Writing to a file from memory
 
-``SMB.Connection.dumpToFile(_:to:options:chunkSize:)`` writes a `Data` value to a share path. By default it creates the file if needed and truncates any existing content:
+``SMB/Connection/dumpToFile(_:to:options:chunkSize:)`` writes a `Data` value to a share path. By default it creates the file if needed and truncates any existing content:
 
 ```swift
 let payload = Data("Hello, SMB!".utf8)
 try await connection.dumpToFile(payload, to: "greeting.txt")
 ```
 
-You can control how the file is opened with ``SMB.File.OpenOptions``:
+You can control how the file is opened with ``SMB/File/OpenOptions``:
 
 ```swift
 // Append instead of replacing

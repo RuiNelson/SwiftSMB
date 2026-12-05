@@ -111,7 +111,7 @@ public extension SMB {
 
         /// The GUID that uniquely identifies the connected SMB server.
         ///
-        /// The value is returned as Foundation's native ``UUID`` type. SMB wire byte order is normalized before the
+        /// The value is returned as Foundation's native `UUID` type. SMB wire byte order is normalized before the
         /// UUID is constructed.
         ///
         /// - Throws: ``SMB/Error`` if the connection is already closed.
@@ -325,7 +325,7 @@ public extension SMB {
         /// until the operating system gives up on the TCP connection. A later ``startKeepAlive(_:)`` imposes a timeout
         /// again over that `0`.
         ///
-        /// The command timeout is also how long a blocking ``File/lock(_:nonBlocking:range:)`` waits; `0` lets it wait
+        /// The command timeout is also how long a blocking ``File/lock(_:nonBlocking:range:)-(_,_,Range<Int64>?)`` waits; `0` lets it wait
         /// indefinitely.
         ///
         /// - Parameter timeout: The timeout interval, in seconds.

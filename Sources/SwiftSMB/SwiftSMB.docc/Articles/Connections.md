@@ -1,7 +1,11 @@
 # Connections
 
-This cookbook covers connecting to a share, configuring the connection, running operations in parallel, and
-disconnecting.
+Connect to a share, tune how the connection is negotiated, run operations in parallel, keep it alive, and disconnect.
+
+## Overview
+
+A ``SMB/Connection`` is the handle you do all the work through. This article covers opening one, the options that
+change how it is negotiated, and how to share the work across several connections.
 
 All examples assume a server and credentials:
 
@@ -12,19 +16,19 @@ let credentials = SMB.Credentials(user: "Anna", password: "1987")
 
 ## Connecting
 
-``SMB.connect(server:credentials:share:configuration:)`` opens a connection to one share:
+``SMB/connect(server:credentials:share:configuration:)`` opens a connection to one share:
 
 ```swift
 let connection = try await SMB.connect(server: server, credentials: credentials, share: "Documents")
 defer { try? await connection.disconnect() }
 ```
 
-Pass an ``SMB.Configuration`` to change how the connection is negotiated and how it behaves. The sections below cover
+Pass an ``SMB/Configuration`` to change how the connection is negotiated and how it behaves. The sections below cover
 the options you are most likely to need.
 
 ## Adjusting command timeouts
 
-Pass ``SMB.Configuration.timeout`` when connecting to have `libsmb2` abort operations that take too long:
+Pass ``SMB/Configuration/timeout`` when connecting to have `libsmb2` abort operations that take too long:
 
 ```swift
 let connection = try await SMB.connect(
@@ -35,7 +39,7 @@ let connection = try await SMB.connect(
 )
 ```
 
-Use ``SMB.Connection.setTimeout(_:)`` to change the timeout for subsequent operations on an existing connection. Pass
+Use ``SMB/Connection/setTimeout(_:)`` to change the timeout for subsequent operations on an existing connection. Pass
 `0` to disable command timeouts. Establishing a connection always has a deadline: the configured timeout when it is
 positive, otherwise 30 seconds.
 
@@ -96,7 +100,7 @@ The server always has the final word: a stricter level only rejects such names b
 ## Running operations in parallel
 
 Operations on a connection run one at a time, in the order they were requested. Open separate connections to run
-operations in parallel. ``SMB.Connection.fork()`` opens another connection to the same share, with the same
+operations in parallel. ``SMB/Connection/fork()`` opens another connection to the same share, with the same
 credentials and configuration:
 
 ```swift
@@ -110,12 +114,12 @@ let (photoEntries, videoEntries) = try await (photos, videos)
 
 A fork reads and writes in the block sizes the server accepted for the original connection, rather than the configured
 `transferBlockSize`, and starts with its current command timeout. A cache attached to the original connection is
-attached to the fork too; see [Block-Level Cache](block-level-cache.md#forks-several-shares-and-closing).
+attached to the fork too; see <doc:BlockLevelCache#Forks-several-shares-and-closing>.
 
 ## Checking the negotiated dialect
 
-``SMB.Connection.negotiatedDialectKind`` returns the dialect the server agreed to after connecting as
-``SMB.NegotiatedDialect``, a typed enum covering the known SMB2/SMB3 dialects with a `.unknown(UInt16)` fallback for
+``SMB/Connection/negotiatedDialectKind`` returns the dialect the server agreed to after connecting as
+``SMB/NegotiatedDialect``, a typed enum covering the known SMB2/SMB3 dialects with a `.unknown(UInt16)` fallback for
 revisions this library doesn't recognize yet. Its `rawValue` is the raw dialect revision:
 
 ```swift
@@ -131,7 +135,7 @@ default:
 
 ## Identifying the server
 
-``SMB/Connection/serverGUID`` returns the identifier negotiated with the server as Foundation's native ``UUID``:
+``SMB/Connection/serverGUID`` returns the identifier negotiated with the server as Foundation's native `UUID`:
 
 ```swift
 let serverID: UUID = try await connection.serverGUID
@@ -147,7 +151,7 @@ print("libsmb2 \(SMB.libsmb2Version)") // libsmb2 7.0.0
 
 ## Keeping a connection alive
 
-Servers and network equipment close connections that stay quiet for too long. ``SMB.Connection.startKeepAlive(_:)``
+Servers and network equipment close connections that stay quiet for too long. ``SMB/Connection/startKeepAlive(_:)``
 sends an SMB echo while the connection is idle, and tells you when it stops answering:
 
 ```swift
@@ -169,13 +173,13 @@ connection.stopKeepAlive()
 The callback captures the connection `weak`: the keep-alive holds its callback, so a strong capture would keep the
 connection alive, and connected, until the keep-alive stops, and releasing the connection would no longer stop it.
 
-The keep-alive is not part of ``SMB.Configuration`` so that it can be started and stopped while the connection is open.
+The keep-alive is not part of ``SMB/Configuration`` so that it can be started and stopped while the connection is open.
 
 - **Idle only.** Every operation, from the moment it starts until it finishes, postpones the next echo by a whole
   `interval`, so a connection that is being used sends none. Starting counts as activity.
 - **Deadline.** `timeout` (1 second by default) is how long an echo may take to answer, counted from when the echo
   starts running on the connection. It is enforced by SwiftSMB, and is reduced to the connection's command timeout
-  (``SMB.Configuration/timeout``, or the value set with ``SMB.Connection/setTimeout(_:)``) when that is not zero. The
+  (``SMB/Configuration/timeout``, or the value set with ``SMB/Connection/setTimeout(_:)``) when that is not zero. The
   echo is timed on the connection itself, from when it starts until its answer is processed, so a busy thread pool in
   your app does not turn a timely answer into `.noResponse` or `.slow`.
 - **Command timeout.** An echo to a server that stopped answering holds the connection until it gives up, and
@@ -183,31 +187,31 @@ The keep-alive is not part of ``SMB.Configuration`` so that it can be started an
   `disconnect()` from the callback stuck behind it. So while the keep-alive runs, a connection with no command timeout
   gets one: `timeout` rounded up to whole seconds (libsmb2 counts whole seconds), so 2.1 s becomes 3 s. It applies to
   **every** operation on the connection, not only to echoes: a single request that takes longer, such as a large block
-  over a slow link, fails with ``SMB.SMBStatus/ioTimeout``. A blocking ``SMB.File/lock(_:nonBlocking:range:)`` that
-  would otherwise wait indefinitely gives up with ``SMB.SMBStatus/ioTimeout`` once it expires, after about a second by
+  over a slow link, fails with ``SMB/SMBStatus/ioTimeout``. A blocking ``SMB/File/lock(_:nonBlocking:range:)-(_,_,Range<Int64>?)`` that
+  would otherwise wait indefinitely gives up with ``SMB/SMBStatus/ioTimeout`` once it expires, after about a second by
   default. On slow connections, or to wait for locks, set a command timeout of your own, greater than zero and long
   enough, before starting the keep-alive, or use non-blocking locks; the keep-alive never changes a timeout that is
-  set. ``SMB.Connection/stopKeepAlive()`` removes the timeout the keep-alive set, unless
-  ``SMB.Connection/setTimeout(_:)`` was called meanwhile. It stays when a problem stops the keep-alive, because the
+  set. ``SMB/Connection/stopKeepAlive()`` removes the timeout the keep-alive set, unless
+  ``SMB/Connection/setTimeout(_:)`` was called meanwhile. It stays when a problem stops the keep-alive, because the
   connection is most likely broken and a `disconnect()` must not wait for TCP to give up, and disconnecting keeps it
   until the connection is gone: to disconnect from the callback, call `disconnect()` without `stopKeepAlive()` first.
   Setting the timeout to `0` with `setTimeout(_:)` while the keep-alive runs removes that protection, and a later
-  `startKeepAlive(_:)` imposes one again. ``SMB.Connection/fork()`` does not inherit a timeout the keep-alive set: the
+  `startKeepAlive(_:)` imposes one again. ``SMB/Connection/fork()`` does not inherit a timeout the keep-alive set: the
   new connection starts with the one you chose.
-- **Problems.** The callback receives ``SMB.KeepAliveProblem/slow(roundTrip:)`` when the answer takes longer than
-  `slowRoundTrip` (the keep-alive goes on), and ``SMB.KeepAliveProblem/noResponse(timeout:)`` or
-  ``SMB.KeepAliveProblem/failed(_:)`` when the connection looks broken. After those two the keep-alive stops once the
+- **Problems.** The callback receives ``SMB/KeepAliveProblem/slow(roundTrip:)`` when the answer takes longer than
+  `slowRoundTrip` (the keep-alive goes on), and ``SMB/KeepAliveProblem/noResponse(timeout:)`` or
+  ``SMB/KeepAliveProblem/failed(_:)`` when the connection looks broken. After those two the keep-alive stops once the
   callback returns; it never reconnects, so the callback is the place to disconnect or to connect again. The callback
   is `async`, and the keep-alive waits for it. It runs in a task of its own, so stopping or replacing the keep-alive,
-  or disconnecting, from inside it does not cancel the rest of the callback. ``SMB.Connection/isKeepAliveRunning`` is
+  or disconnecting, from inside it does not cancel the rest of the callback. ``SMB/Connection/isKeepAliveRunning`` is
   still `true` while the callback for a problem that stops the keep-alive runs. A `slowRoundTrip` at or above the
   deadline never reports `.slow`, since such an answer is `.noResponse`. When the connection's command timeout expires
   first, that is `.noResponse` too. An echo that gets no answer while another operation started on the connection
   reports nothing: that operation meets the problem itself, and the keep-alive tries again after the next idle
   `interval`.
-- **Starting again** replaces the running keep-alive. ``SMB.Connection/isKeepAliveRunning`` tells whether one is running.
+- **Starting again** replaces the running keep-alive. ``SMB/Connection/isKeepAliveRunning`` tells whether one is running.
   It cannot start once the connection is closed or disconnecting gracefully.
-- **Stopping.** ``SMB.Connection/stopKeepAlive()`` is synchronous and may be called from the callback, as may
+- **Stopping.** ``SMB/Connection/stopKeepAlive()`` is synchronous and may be called from the callback, as may
   `startKeepAlive(_:)` and `disconnect()`. No callback starts after it returns, but one that was already starting at
   that moment can still run; it does not wait for a callback that is running. Disconnecting, gracefully or not, and
   releasing the connection stop it too. The keep-alive does not keep the connection alive, but a callback that
@@ -218,14 +222,14 @@ traps.
 
 ## Disconnecting
 
-``SMB.Connection.disconnect()`` cancels watchers and closes all file and directory handles before destroying the
-connection. Use ``SMB.Connection.disconnectGracefully()`` to let operations already in progress finish first, including
+``SMB/Connection/disconnect()`` cancels watchers and closes all file and directory handles before destroying the
+connection. Use ``SMB/Connection/disconnectGracefully()`` to let operations already in progress finish first, including
 multi-block reads, writes, and uploads or downloads:
 
 ```swift
 try await connection.disconnectGracefully()
 ```
 
-Once graceful disconnection starts, new operations fail with ``SMB.Error.operationRequestedAfterConnectionClosed``.
+Once graceful disconnection starts, new operations fail with ``SMB/Error/operationRequestedAfterConnectionClosed``.
 The nested operations and cleanup needed by an existing operation can still finish. Calling `disconnect()` explicitly
 during the wait interrupts those operations.

@@ -1,9 +1,14 @@
 # Working with File and Directory Handles
 
-This cookbook covers low-level handle-based I/O for when you need streaming, random access, or fine-grained control
-over reads and writes. Connecting, configuring, and disconnecting are covered in [Connections](connections.md).
+Use ``SMB/File`` and ``SMB/Directory`` for streaming, random access, byte-range locks, and oplocks.
 
-All examples assume you already have an open ``SMB.Connection``:
+## Overview
+
+Handles are the low-level layer under the convenience methods. Reach for them when you need streaming, random access,
+or fine-grained control over reads and writes. Connecting, configuring, and disconnecting are covered in
+<doc:Connections>.
+
+All examples assume you already have an open ``SMB/Connection``:
 
 ```swift
 let server = SMB.Server(host: "RASPBERRYPI.local")
@@ -14,7 +19,7 @@ defer { try? await connection.disconnect() }
 
 ## Opening a file handle
 
-``SMB.Connection.openFile(at:accessMode:options:)`` returns an ``SMB.File`` handle:
+``SMB/Connection/openFile(at:accessMode:options:opLock:)`` returns an ``SMB/File`` handle:
 
 ```swift
 let file = try await connection.openFile(at: "Anna/Inbox/report.pdf")
@@ -23,13 +28,13 @@ defer { try? await file.close() }
 
 ### Access modes
 
-- ``SMB.File.AccessMode.readOnly`` — read only (default)
-- ``SMB.File.AccessMode.writeOnly`` — write only
-- ``SMB.File.AccessMode.readWrite`` — read and write
+- ``SMB/File/AccessMode/readOnly`` — read only (default)
+- ``SMB/File/AccessMode/writeOnly`` — write only
+- ``SMB/File/AccessMode/readWrite`` — read and write
 
 ### Open options
 
-Combine flags from ``SMB.File.OpenOptions``:
+Combine flags from ``SMB/File/OpenOptions``:
 
 - `.create` — create the file if it does not exist
 - `.exclusive` — fail if the file already exists
@@ -119,7 +124,7 @@ try await file.write(data, atOffset: 4096)
 
 ## Seeking
 
-``SMB.File.seek(offset:from:)`` moves the current file offset:
+``SMB/File/seek(offset:from:)`` moves the current file offset:
 
 ```swift
 // Seek to the beginning
@@ -156,7 +161,7 @@ try await file.sync()
 
 ## Opening a directory handle
 
-``SMB.Connection.openDirectory(at:)`` returns an ``SMB.Directory`` handle:
+``SMB/Connection/openDirectory(at:)`` returns an ``SMB/Directory`` handle:
 
 ```swift
 let directory = try await connection.openDirectory(at: "Anna/Inbox")
@@ -291,7 +296,7 @@ try await file.lock(.exclusive, nonBlocking: false, range: 1024..<2048)
 try await file.unlock(range: 1024..<2048)
 ```
 
-`lock` and `unlock` also take a `Range<SMB.Offset>` (``SMB.Offset`` is a `UInt64`, the type of every file offset), which
+`lock` and `unlock` also take a `Range<SMB.Offset>` (``SMB/Offset`` is a `UInt64`, the type of every file offset), which
 can address offsets above `Int64.max`. Integer literals such as `1024..<2048` keep selecting the `Range<Int64>`
 overload; a range of `SMB.Offset` values selects the other one.
 

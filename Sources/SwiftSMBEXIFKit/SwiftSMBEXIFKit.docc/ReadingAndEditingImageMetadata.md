@@ -1,9 +1,13 @@
 # Reading and Editing Image Metadata
 
+Read, edit, and remove the EXIF metadata of images on an SMB share, thumbnails included, without downloading the image.
+
+## Overview
+
 The `SwiftSMBEXIFKit` product reads, edits, and removes the EXIF metadata of images on an SMB share with
 [EXIFKit](https://github.com/RuiNelson/EXIFKit). Reading fetches only the byte ranges that hold metadata, typically a
 few kilobytes, instead of downloading the whole image. It supports every format EXIFKit does: JPEG, HEIF, JPEG XL, PNG,
-TIFF, DNG, and the camera RAW formats.
+TIFF, DNG, and the camera RAW formats. For a guided walk-through, follow the “Reading image metadata and thumbnails with EXIFKit” tutorial in the SwiftSMB tutorials.
 
 The module builds on every platform SwiftSMB supports, including Linux and Android.
 

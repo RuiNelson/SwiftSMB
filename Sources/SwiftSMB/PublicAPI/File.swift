@@ -751,7 +751,7 @@ public extension SMB {
         /// instead of waiting.
         ///   - range: The byte range to lock, as offsets.
         /// - Throws: The errors of ``lock(_:nonBlocking:range:)-(_,_,Range<Int64>?)``; an empty range throws
-        /// ``SMB/Error`` with ``SMB/Error/InvalidArgumentCause/invalidLockRange(_:)``.
+        /// ``SMB/Error`` with ``SMB/Error/InvalidArgumentException/invalidLockRange(_:)``.
         @_disfavoredOverload
         public func lock(_ mode: LockMode, nonBlocking: Bool, range: Range<Offset>) async throws {
             try await lock(mode, nonBlocking: nonBlocking, offsetRange: range)

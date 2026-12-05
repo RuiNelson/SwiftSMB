@@ -1,0 +1,69 @@
+@Tutorials(name: "SwiftSMB") {
+    @Intro(title: "Work with SMB shares in Swift") {
+        Connect to a file server, manage its files, move data in both directions, react to changes made by other
+        clients, speed up repeated reads with a cache, and plug the share into AVFoundation and EXIFKit.
+
+        Every tutorial builds on the one before it, but each one starts from a working connection, so you can begin
+        with any of them. The examples use a server called `RASPBERRYPI.local`, a user called Anna, and a share called
+        Documents. Replace them with a server of your own, or start the Docker test server in the repository's
+        `TestServer` folder.
+
+        @Image(source: tutorial-overview, alt: "Two computers sending files to an SMB file server.")
+    }
+
+    @Chapter(name: "Getting connected") {
+        Find out which shares a server offers, open a connection to one of them, and deal with the things that can go
+        wrong on the way.
+
+        @Image(source: tutorial-connect, alt: "A computer connected to a file server.")
+
+        @TutorialReference(tutorial: "doc:ListingAndConnecting")
+    }
+
+    @Chapter(name: "Working with files") {
+        Create, copy, and move files, open them for random access, walk directories, and transfer data to and from
+        the share with progress and cancellation.
+
+        @Image(source: tutorial-files, alt: "A folder tree with an open file handle.")
+
+        @TutorialReference(tutorial: "doc:ManagingFiles")
+        @TutorialReference(tutorial: "doc:TransferringFiles")
+    }
+
+    @Chapter(name: "Staying up to date and fast") {
+        Learn what other clients change on the share the moment they change it, and keep what you read so that reading
+        it again costs nothing.
+
+        @Image(source: tutorial-watch, alt: "A folder sending out change notifications.")
+
+        @TutorialReference(tutorial: "doc:WatchingForChanges")
+        @TutorialReference(tutorial: "doc:CachingReads")
+    }
+
+    @Chapter(name: "Media and metadata") {
+        Play a video that lives on the share without downloading it, and read the metadata and the thumbnail of a
+        photo while fetching only a few kilobytes.
+
+        @Image(source: tutorial-media, alt: "A video player streaming from a share.")
+
+        @TutorialReference(tutorial: "doc:PlayingMediaTutorial")
+        @TutorialReference(tutorial: "doc:ReadingImageMetadataTutorial")
+    }
+
+    @Resources {
+        Keep these close while you work through the tutorials.
+
+        @Documentation(destination: "doc:GettingStarted") {
+            Guides and reference for everything the tutorials touch.
+
+            - <doc:GettingStarted>
+            - <doc:Connections>
+            - <doc:FileManagement>
+            - <doc:FileAndDirectoryHandles>
+            - <doc:UploadsAndDownloads>
+            - <doc:WatchingFileSystemChanges>
+            - <doc:BlockLevelCache>
+            - <doc:ErrorHandling>
+        }
+    }
+}

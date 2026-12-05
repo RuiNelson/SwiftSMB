@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="720" viewBox="0 0 1440 720" role="img" aria-label="A photo with its embedded thumbnail and metadata tags">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B2A6F"/>
+      <stop offset="1" stop-color="#2F6BFF"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6FD6FF" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#6FD6FF" stop-opacity="0.05"/>
+    </linearGradient>
+  </defs>
+  <rect width="1440" height="720" fill="url(#bg)"/>
+  <circle cx="1180" cy="120" r="360" fill="url(#glow)" opacity="0.35"/>
+  <circle cx="160" cy="680" r="280" fill="url(#glow)" opacity="0.25"/>
+  <rect x="320" y="170" width="560" height="400" rx="28" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="3"/>
+  <circle cx="470" cy="290" r="44" fill="#FFFFFF" fill-opacity="0.92"/>
+  <path d="M320 520 L 520 380 L 640 470 L 740 400 L 880 510 V 542 Q 880 570 852 570 H 348 Q 320 570 320 542 Z" fill="#FFFFFF" fill-opacity="0.35"/>
+  <rect x="960" y="200" width="170" height="130" rx="18" fill="#FFFFFF" fill-opacity="0.92"/>
+  <path d="M880 260 H 960" stroke="#FFFFFF" stroke-opacity="0.8" stroke-width="5" stroke-linecap="round" fill="none" stroke-dasharray="2 14"/>
+  <rect x="960" y="380" width="260" height="22" rx="11" fill="#FFFFFF" fill-opacity="0.35"/>
+  <rect x="960" y="424" width="200" height="22" rx="11" fill="#FFFFFF" fill-opacity="0.35"/>
+  <rect x="960" y="468" width="230" height="22" rx="11" fill="#FFFFFF" fill-opacity="0.35"/>
+</svg>

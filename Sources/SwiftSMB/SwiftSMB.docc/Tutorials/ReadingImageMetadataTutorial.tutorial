@@ -1,0 +1,170 @@
+@Tutorial(time: 20) {
+    @Intro(title: "Reading image metadata and thumbnails with EXIFKit") {
+        A photo carries a lot besides its pixels: the camera, the time, the lens, where it was taken, and a small
+        thumbnail. The `SwiftSMBEXIFKit` product reads them with [EXIFKit](https://github.com/RuiNelson/EXIFKit)
+        while fetching only the ranges that hold them, typically a few kilobytes, rather than the whole image.
+
+        In this tutorial you read a photo's metadata and its thumbnail, show the thumbnail in SwiftUI, edit and strip
+        metadata safely, and use file handles for more control.
+
+        @Image(source: tutorial-image, alt: "A photo with its embedded thumbnail and metadata tags.")
+    }
+
+    @Section(title: "Add the EXIFKit product") {
+        @ContentAndMedia {
+            EXIFKit sits behind a package trait that is off by default, so that apps that don't read metadata never
+            fetch it. Enable the trait on the dependency, and add the product to your target. In Xcode, enable the
+            trait in the package's settings (Xcode 26.4 or later).
+        }
+
+        @Steps {
+            @Step {
+                Enable the `EXIFKit` trait on the SwiftSMB dependency and add `SwiftSMBEXIFKit` to the target. It
+                works on every platform SwiftSMB supports, Linux and Android included.
+
+                @Code(name: "Package.swift", file: image-1-1.swift)
+            }
+        }
+    }
+
+    @Section(title: "Read a photo's metadata") {
+        @ContentAndMedia {
+            `imageMetadata(at:)` opens the image read-only, reads what it needs, and closes the file before it
+            returns, also when reading fails. The image format is detected from the file's contents.
+        }
+
+        @Steps {
+            @Step {
+                Connect to the share that holds your photos and read one. The module re-exports EXIFKit, so its types
+                come with `import SwiftSMBEXIFKit`. The result is a `TIFFStructure` with the common tags as properties.
+
+                @Code(name: "main.swift", file: image-2-1.swift)
+            }
+        }
+    }
+
+    @Section(title: "Show the thumbnail") {
+        @ContentAndMedia {
+            Cameras store a small JPEG preview inside the photo. Reading it costs one more request, and spares you from
+            downloading a photo of several megabytes to draw a square of a hundred points.
+        }
+
+        @Steps {
+            @Step {
+                Ask the metadata for its thumbnail. `readThumbnail()` returns the bytes of the embedded JPEG, or `nil`
+                for an image without one. `imageMetadata(at:)` has already read the thumbnail, so this doesn't touch
+                the network again.
+
+                @Code(name: "main.swift", file: image-3-1.swift)
+            }
+
+            @Step {
+                In an app, turn the bytes into an image and draw it. This view loads the thumbnail of a photo when it
+                appears, on iOS and on macOS.
+
+                @Code(name: "ThumbnailView.swift", file: image-4-1.swift)
+            }
+        }
+    }
+
+    @Section(title: "Edit and strip metadata") {
+        @ContentAndMedia {
+            Writing is as direct as reading, and safer than it sounds. The edited image goes to a temporary file next
+            to the destination, which is renamed into place only when it is complete, so a failure leaves everything
+            as it was. SMB renames never replace a file, so an existing destination is first moved to a backup, which
+            is moved back if anything goes wrong and removed when it doesn't.
+        }
+
+        @Steps {
+            @Step {
+                The metadata is a value. Change it, and write it back with `writeImageMetadata(_:at:to:)`. Leave out
+                `to:` to replace the image in place; pass it to write a copy and leave the original untouched.
+
+                @Code(name: "main.swift", file: image-5-1.swift)
+            }
+
+            @Step {
+                Remove the metadata with `removeImageMetadata(at:to:)`. It drops the EXIF, GPS, and interoperability
+                structures that the format allows, and keeps the image readable. Use it before you share a photo, to
+                leave out where it was taken.
+
+                @Code(name: "main.swift", file: image-5-2.swift)
+            }
+        }
+    }
+
+    @Section(title: "Work with file handles") {
+        @ContentAndMedia {
+            Everything above also exists on ``SMB/File``, for the times you already hold the handles.
+        }
+
+        @Steps {
+            @Step {
+                Read from a handle and write to another. The destination must be opened for reading and writing; EXIFKit
+                truncates it and writes the new image. Unlike editing by path, a failure here can leave a partial image
+                behind, so replace files by path.
+
+                Reads and writes are positional, so they never move the handle's offset and EXIFKit's concurrent
+                reads can share one handle. Handing the same handle in as both source and destination is an error.
+
+                @Code(name: "main.swift", file: image-6-1.swift)
+            }
+        }
+    }
+
+    @Section(title: "Tune the reads and handle errors") {
+        @Steps {
+            @Step {
+                Each read is a network round trip, so the conveniences read aligned blocks of 128 KiB, twice EXIFKit's
+                default. A typical JPEG, HEIF, or RAW file needs one to four reads. Pass `ReadOptions` to change that.
+
+                Failures come from two places: ``SMB/Error`` for what the share reports, and EXIFKit's own errors for a
+                file that isn't an image or is damaged.
+
+                @Code(name: "main.swift", file: image-7-1.swift)
+            }
+        }
+    }
+
+    @Assessments {
+        @MultipleChoice {
+            How much of a photo does `imageMetadata(at:)` download?
+
+            @Choice(isCorrect: false) {
+                All of it. EXIFKit needs the whole file.
+
+                @Justification(reaction: "Not quite.") {
+                    Metadata sits near the start of the file in most formats.
+                }
+            }
+
+            @Choice(isCorrect: true) {
+                Only the ranges that hold the metadata and the thumbnail, usually a few kilobytes.
+
+                @Justification(reaction: "That's right!") {
+                    It reads in aligned blocks of 128 KiB by default, one to four of them for a typical photo.
+                }
+            }
+        }
+
+        @MultipleChoice {
+            What happens to the original photo if `writeImageMetadata(_:at:to:)` fails halfway?
+
+            @Choice(isCorrect: true) {
+                Nothing: the new image was going to a temporary file, which is removed.
+
+                @Justification(reaction: "That's right!") {
+                    An existing destination is also put back from its backup.
+                }
+            }
+
+            @Choice(isCorrect: false) {
+                It is left with a partly written image.
+
+                @Justification(reaction: "That's what editing through handles can do.") {
+                    Editing by path writes to a temporary file and renames it into place.
+                }
+            }
+        }
+    }
+}

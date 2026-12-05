@@ -1,0 +1,153 @@
+@Tutorial(time: 15) {
+    @Intro(title: "Playing media from a share with AVFoundation") {
+        The `SwiftSMBAVFoundation` product hands AVFoundation the bytes it asks for, no more. A video that lives on a
+        share starts playing as soon as the first ranges arrive, and seeking only fetches what surrounds the new
+        position.
+
+        In this tutorial you play a video in a SwiftUI view, load its duration and a still image without downloading
+        it, and keep playback apart from other work on the share.
+
+        @Image(source: tutorial-media, alt: "A video player streaming from a share.")
+    }
+
+    @Section(title: "Add the AVFoundation product") {
+        @ContentAndMedia {
+            The integration is a separate product, so that apps that don't play media never link AVFoundation. It is
+            available on macOS 12, iOS 16, macCatalyst 15, tvOS 15, and visionOS 1. On watchOS, Linux, and Android the
+            module is empty.
+        }
+
+        @Steps {
+            @Step {
+                List `SwiftSMBAVFoundation` next to `SwiftSMB` in your target's dependencies. In an Xcode project, add
+                both products to the target in the package's settings instead.
+
+                @Code(name: "Package.swift", file: media-1-1.swift)
+            }
+        }
+    }
+
+    @Section(title: "Play a video") {
+        @ContentAndMedia {
+            The integration adds two methods to ``SMB/Connection``: `makePlayerItem(at:contentType:)` for an
+            `AVPlayerItem`, and `makeAsset(at:contentType:options:)` for the `AVURLAsset` underneath it.
+        }
+
+        @Steps {
+            @Step {
+                Start with a SwiftUI view that shows a `VideoPlayer` once it has a player, and a progress indicator
+                until then.
+
+                @Code(name: "PlayerScreen.swift", file: media-2-1.swift)
+            }
+
+            @Step {
+                Connect when the view appears, and make a player item for a file on the share. The item reads through
+                the connection and keeps it alive for as long as it exists, so you don't have to hold on to the
+                connection yourself.
+
+                While the item is alive it keeps the file open on the server, so other clients can't delete or rename
+                it. Releasing the item, or the player that holds it, closes the file.
+
+                @Code(name: "PlayerScreen.swift", file: media-2-2.swift)
+            }
+        }
+    }
+
+    @Section(title: "Work with the asset") {
+        @ContentAndMedia {
+            An asset is what AVFoundation uses for anything other than playback.
+        }
+
+        @Steps {
+            @Step {
+                Make an asset to load properties and generate images. Only the ranges that AVFoundation needs are
+                read, which for a duration and a single frame is a small part of the file.
+
+                @Code(name: "PlayerScreen.swift", file: media-3-1.swift)
+            }
+        }
+    }
+
+    @Section(title: "Know the format and watch for failures") {
+        @ContentAndMedia {
+            AVFoundation can't ask the server what kind of file it is reading, and reports problems in its own way.
+        }
+
+        @Steps {
+            @Step {
+                SwiftSMB infers the content type from the path's extension. For a file without an extension, or with a
+                misleading one, pass the type yourself. With no extension and no type, `.movie` is used.
+
+                @Code(name: "PlayerScreen.swift", file: media-4-1.swift)
+            }
+
+            @Step {
+                Creating an item doesn't reach the server, so a missing file or a lost connection shows up the way
+                AVFoundation reports any loading failure: `asset.load(_:)` throws, and the item's `status` becomes
+                `.failed`. AVFoundation keeps only the POSIX code of the SMB error, `ENOENT` for a missing file,
+                `EACCES` for a permission problem, and `ENOTCONN` once the connection is gone.
+
+                @Code(name: "PlayerScreen.swift", file: media-5-1.swift)
+            }
+        }
+    }
+
+    @Section(title: "Keep playback apart from other work") {
+        @ContentAndMedia {
+            Operations on one connection run one after another, and playback is one of them.
+        }
+
+        @Steps {
+            @Step {
+                Make the item from a fork of your connection. Large transfers and listings on the original then can't
+                make the video stutter, and the other way round. Attach a cache to the original first, and the fork
+                shares it, so everything the player reads can serve the rest of your app too.
+
+                @Code(name: "PlayerScreen.swift", file: media-6-1.swift)
+            }
+        }
+    }
+
+    @Assessments {
+        @MultipleChoice {
+            What happens to the file on the server while a player item made by `makePlayerItem(at:contentType:)` exists?
+
+            @Choice(isCorrect: true) {
+                It stays open, so other clients can't delete or rename it.
+
+                @Justification(reaction: "That's right!") {
+                    Release the item, or the player holding it, to close the file.
+                }
+            }
+
+            @Choice(isCorrect: false) {
+                It is downloaded to a temporary file first.
+
+                @Justification(reaction: "Not quite.") {
+                    Nothing is downloaded ahead of time; AVFoundation reads the byte ranges it needs.
+                }
+            }
+        }
+
+        @MultipleChoice {
+            Where does a missing file show up?
+
+            @Choice(isCorrect: false) {
+                `makePlayerItem(at:contentType:)` throws.
+
+                @Justification(reaction: "Not quite.") {
+                    The method doesn't throw, and doesn't reach the server.
+                }
+            }
+
+            @Choice(isCorrect: true) {
+                In the item's `status`, which becomes `.failed`, with `ENOENT` as the underlying error.
+
+                @Justification(reaction: "That's right!") {
+                    `asset.load(_:)` throws the same error when you load a property.
+                }
+            }
+        }
+    }
+}

@@ -1,8 +1,12 @@
 # Playing Media with AVFoundation
 
+Stream audio and video files from an SMB share into `AVPlayer`, without downloading them first.
+
+## Overview
+
 The `SwiftSMBAVFoundation` product streams audio and video files from an SMB share into AVFoundation, so you can play
 them with `AVPlayer` without downloading them first. Playback starts as soon as AVFoundation has the bytes it needs, and
-seeking only fetches the ranges around the new position.
+seeking only fetches the ranges around the new position. For a guided walk-through, follow the “Playing media from a share with AVFoundation” tutorial in the SwiftSMB tutorials.
 
 It is available on macOS 12+, iOS 16+, macCatalyst 15+, tvOS 15+, and visionOS 1+. On watchOS, Linux, and Android the
 module builds empty, because AVFoundation's resource loader isn't available there.
@@ -21,7 +25,7 @@ Add `SwiftSMBAVFoundation` next to `SwiftSMB` in your target:
 )
 ```
 
-All examples assume you already have an open ``SMB.Connection``:
+All examples assume you already have an open `SMB.Connection`:
 
 ```swift
 import AVFoundation
@@ -87,7 +91,7 @@ those AVFoundation never cancels, and then closes the file.
 Creating the asset doesn't reach the server. Problems such as a missing file, missing permissions, or a lost connection
 show up the way AVFoundation reports any loading failure: `asset.load(_:)` throws, and the player item's `status`
 becomes `.failed`. AVFoundation reports its own error and keeps only a POSIX code from the SMB error,
-``SMB.Error.posixCode``, as its underlying `NSPOSIXErrorDomain` error: `ENOENT` for a missing file, `EACCES` for missing
+`SMB.Error.posixCode`, as its underlying `NSPOSIXErrorDomain` error: `ENOENT` for a missing file, `EACCES` for missing
 permissions, and `ENOTCONN` after `disconnect()`.
 
 ```swift
@@ -115,5 +119,5 @@ let observation = item.observe(\.status) { item, _ in
 
 ## Sample app
 
-[SampleApp/SMB+AV](../SampleApp/SMB+AV) is a minimal SwiftUI app that connects to a share and plays an audio or video
+[SampleApp/SMB+AV](https://github.com/RuiNelson/SwiftSMB/tree/main/SampleApp/SMB+AV) is a minimal SwiftUI app that connects to a share and plays an audio or video
 file from it, on iOS and macOS. Its `ContentView.swift` is the whole example.
