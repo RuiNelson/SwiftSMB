@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="720" viewBox="0 0 1440 720" role="img" aria-label="Files moving between a computer and a server with a progress bar">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B2A6F"/>
+      <stop offset="1" stop-color="#2F6BFF"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6FD6FF" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#6FD6FF" stop-opacity="0.05"/>
+    </linearGradient>
+  </defs>
+  <rect width="1440" height="720" fill="url(#bg)"/>
+  <circle cx="1180" cy="120" r="360" fill="url(#glow)" opacity="0.35"/>
+  <circle cx="160" cy="680" r="280" fill="url(#glow)" opacity="0.25"/>
+  <rect x="200" y="230" width="260" height="170" rx="22" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="3"/>
+  <rect x="222" y="252" width="216" height="126" rx="10" fill="#FFFFFF" fill-opacity="0.35"/>
+  <rect x="270" y="416" width="120" height="14" rx="7" fill="#FFFFFF" fill-opacity="0.35"/>
+  <rect x="1000" y="214" width="240" height="212" rx="24" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="3"/>
+  <rect x="1024" y="238" width="192" height="44" rx="12" fill="#FFFFFF" fill-opacity="0.35"/>
+  <circle cx="1052" cy="260" r="7" fill="#FFFFFF" fill-opacity="0.92"/>
+  <rect x="1024" y="298" width="192" height="44" rx="12" fill="#FFFFFF" fill-opacity="0.35"/>
+  <circle cx="1052" cy="320" r="7" fill="#FFFFFF" fill-opacity="0.92"/>
+  <rect x="1024" y="358" width="192" height="44" rx="12" fill="#FFFFFF" fill-opacity="0.35"/>
+  <circle cx="1052" cy="380" r="7" fill="#FFFFFF" fill-opacity="0.92"/>
+  <path d="M480 300 H 980" stroke="#FFFFFF" stroke-opacity="0.8" stroke-width="5" stroke-linecap="round" fill="none"/>
+  <path d="M950 270 L 984 300 L 950 330" stroke="#FFFFFF" stroke-opacity="0.8" stroke-width="5" stroke-linecap="round" fill="none"/>
+  <path d="M960 400 H 460" stroke="#FFFFFF" stroke-opacity="0.8" stroke-width="5" stroke-linecap="round" fill="none" stroke-opacity="0.45"/>
+  <path d="M490 370 L 456 400 L 490 430" stroke="#FFFFFF" stroke-opacity="0.8" stroke-width="5" stroke-linecap="round" fill="none" stroke-opacity="0.45"/>
+  <rect x="440" y="520" width="560" height="28" rx="14" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="3"/>
+  <rect x="440" y="520" width="360" height="28" rx="14" fill="#FFFFFF" fill-opacity="0.92"/>
+</svg>

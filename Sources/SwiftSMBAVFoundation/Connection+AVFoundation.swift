@@ -20,8 +20,8 @@
         /// The asset reads the file on demand through this connection, so playback can start before the whole file has
         /// been transferred and seeking only fetches the byte ranges AVFoundation asks for. Nothing reaches the server
         /// until AVFoundation loads the asset; failures, such as a missing file or a closed connection, surface as the
-        /// asset's loading errors or as ``AVPlayerItem/status`` `.failed`. AVFoundation keeps only the SMB error's
-        /// ``SMB/Error/posixCode``, as the loading error's underlying `NSPOSIXErrorDomain` error: `ENOENT` for a
+        /// asset's loading errors or as `AVPlayerItem.status` `.failed`. AVFoundation keeps only the SMB error's
+        /// `SMB.Error.posixCode`, as the loading error's underlying `NSPOSIXErrorDomain` error: `ENOENT` for a
         /// missing file, `ENOTCONN` for a closed connection.
         ///
         /// The asset keeps this connection alive while it exists. Disconnecting the connection makes further reads
@@ -37,7 +37,7 @@
         ///   - path: The path to the media file, relative to the share root.
         ///   - contentType: The file's media type, or `nil` to infer it from the path's extension. Pass it for files
         /// without an extension; `.movie` is used when the extension is missing or has no registered type.
-        ///   - options: Options passed to ``AVURLAsset/init(url:options:)``.
+        ///   - options: Options passed to `AVURLAsset.init(url:options:)`.
         /// - Returns: An asset backed by the SMB file.
         func makeAsset(at path: String, contentType: UTType? = nil, options: [String: Any]? = nil) -> AVURLAsset {
             let fileName = path.lastPathComponent ?? ""
@@ -53,7 +53,7 @@
         /// Creates a player item that streams a media file from the SMB share.
         ///
         /// This is a shorthand for `AVPlayerItem(asset: makeAsset(at:contentType:))`. See
-        /// ``SMB/Connection/makeAsset(at:contentType:options:)`` for how the file is read and how errors are reported.
+        /// ``SwiftSMB/SMB/Connection/makeAsset(at:contentType:options:)`` for how the file is read and how errors are reported.
         ///
         /// ```swift
         /// let player = AVPlayer(playerItem: connection.makePlayerItem(at: "Videos/holiday.mp4"))

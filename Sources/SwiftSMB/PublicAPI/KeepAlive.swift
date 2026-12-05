@@ -44,7 +44,7 @@ public extension SMB {
         /// seconds (`libsmb2` counts whole seconds), so that an echo to a server that no longer answers cannot hold the
         /// connection forever. That command timeout applies to every operation on the connection, not only to the echo:
         /// a single request that takes longer fails with ``SMB/SMBStatus/ioTimeout``, and a blocking
-        /// ``SMB/File/lock(_:nonBlocking:range:)`` that used to wait indefinitely gives up with
+        /// ``SMB/File/lock(_:nonBlocking:range:)-(_,_,Range<Int64>?)`` that used to wait indefinitely gives up with
         /// ``SMB/SMBStatus/ioTimeout`` once it expires. On a slow link, with large transfer blocks, or to wait for
         /// locks, set a command timeout of your own, greater than zero and long enough, with
         /// ``SMB/Configuration/timeout`` or ``SMB/Connection/setTimeout(_:)`` before starting the keep-alive; the

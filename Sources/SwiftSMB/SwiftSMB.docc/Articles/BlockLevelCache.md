@@ -1,10 +1,14 @@
 # Block-Level Cache
 
-SwiftSMB can keep what a connection reads from the share so that reading it again costs nothing. This cookbook walks you
-from adding a cache in two lines to replacing parts of it with your own. For the exact contract of each type and
-method, see the symbol documentation in the source.
+Keep what a connection reads from a share so that reading it again costs nothing.
 
-All examples assume you already have an open ``SMB.Connection``:
+## Overview
+
+This article walks you from adding a cache in two lines to replacing parts of it with your own. For the exact contract
+of each type and method, see the symbol documentation of ``SMB/BlockLevelReadCache``, ``SMB/ReferenceCache``, and
+``SMB/CacheStorage``. For a guided first run, follow <doc:CachingReads>.
+
+All examples assume you already have an open ``SMB/Connection``:
 
 ```swift
 let server = SMB.Server(host: "RASPBERRYPI.local")
@@ -12,15 +16,6 @@ let credentials = SMB.Credentials(user: "Anna", password: "1987")
 let connection = try await SMB.connect(server: server, credentials: credentials, share: "Photos")
 defer { try? await connection.disconnect() }
 ```
-
-## Table of Contents
-
-1. [Getting started](#getting-started)
-2. [How the cache APIs are organized](#how-the-cache-apis-are-organized)
-3. [A custom storage backend for `ReferenceCache`](#a-custom-storage-backend-for-referencecache)
-4. [A custom cache](#a-custom-cache)
-
----
 
 ## Getting started
 
@@ -30,7 +25,7 @@ connection answer from memory instead.
 
 ### Adding an in-memory cache
 
-Create an ``SMB.ReferenceCache`` and attach it to a connection:
+Create an ``SMB/ReferenceCache`` and attach it to a connection:
 
 ```swift
 import SwiftSMB
@@ -39,7 +34,7 @@ let cache = SMB.ReferenceCache(configuration: .init())
 connection.attachCache(cache)
 ```
 
-Nothing else changes in your code. Files you open with ``SMB.Connection.openFile(at:accessMode:options:opLock:)``,
+Nothing else changes in your code. Files you open with ``SMB/Connection/openFile(at:accessMode:options:opLock:)``,
 `uploadFile` and `downloadFile`, `loadFile`, `streamToRemote` and `streamFromRemote`, `compareFiles`, and the
 AVFoundation and EXIFKit integrations all go through the cache from now on: reads ask it first, and what is written is
 handed to it. The first read of a range comes from the
@@ -61,17 +56,17 @@ server.
 
 While a cache is attached, the connection makes two extra round trips the cache needs to tell file versions apart:
 
-- opening a file for reading (``SMB.File.AccessMode.readOnly`` or ``SMB.File.AccessMode.readWrite``) also stats it, so
+- opening a file for reading (``SMB/File/AccessMode/readOnly`` or ``SMB/File/AccessMode/readWrite``) also stats it, so
   the cache can tell whether the blocks it holds belong to the file now at that path;
 - closing a file you wrote to stats it first, so the cache learns which version of the file the written blocks belong
   to.
 
 A connection without a cache attached makes neither.
 
-Stats and directory listings go to the server as before. ``SMB.Connection.stat(at:)``,
-``SMB.Connection.itemExists(at:)``, and ``SMB.Connection.listDirectory(at:)`` consult the cache first, but the default
+Stats and directory listings go to the server as before. ``SMB/Connection/stat(at:)``,
+``SMB/Connection/itemExists(at:)``, and ``SMB/Connection/listDirectory(at:)`` consult the cache first, but the default
 configuration never answers them; see [the metadata policy](#a-configured-cache-with-a-control-connection) below.
-Directories read through an ``SMB.Directory`` handle never use the cache.
+Directories read through an ``SMB/Directory`` handle never use the cache.
 
 ### Choosing how much to keep
 
@@ -82,7 +77,7 @@ let storage = SMB.InMemoryCacheStorage(byteBudget: 64 * 1024 * 1024)
 let cache = SMB.ReferenceCache(storage: storage, configuration: .init())
 ```
 
-``SMB.InMemoryCacheStorage`` also takes a `maximumFileSize`, so that one large video cannot push everything else out:
+``SMB/InMemoryCacheStorage`` also takes a `maximumFileSize`, so that one large video cannot push everything else out:
 
 ```swift
 let storage = SMB.InMemoryCacheStorage(byteBudget: 256 * 1024 * 1024, maximumFileSize: 32 * 1024 * 1024)
@@ -94,7 +89,7 @@ everything when memory is critical.
 
 ### Forks, several shares, and closing
 
-``SMB.Connection.fork()`` passes the attached cache on: connections forked while a cache is attached share it, so the
+``SMB/Connection/fork()`` passes the attached cache on: connections forked while a cache is attached share it, so the
 connections your app runs in parallel benefit from each other's reads, and renames and deletes through any of them reach
 the files the others have open. To run a fork without the cache, call `detachCache()` on the fork.
 
@@ -118,13 +113,13 @@ connection.detachCache()
 await cache.close()
 ```
 
-``SMB.Connection.disconnect()`` and ``SMB.Connection.disconnectGracefully()`` detach the cache but do not close it,
+``SMB/Connection/disconnect()`` and ``SMB/Connection/disconnectGracefully()`` detach the cache but do not close it,
 since other connections may still use it.
 
 ### A configured cache with a control connection
 
 The defaults trust what the connection sees. When files on the share may change while your app has them open, or when
-browsing folders feels slow, ``SMB.ReferenceCache.Configuration`` lets you trade a little work for freshness or speed.
+browsing folders feels slow, ``SMB/ReferenceCache/Configuration`` lets you trade a little work for freshness or speed.
 Some options need the cache to talk to the server itself, over a **control connection** of its own:
 
 ```swift
@@ -152,8 +147,8 @@ Line by line:
   others are noticed even while the file stays open. `revalidationInterval: 10` repeats that check at most every 10
   seconds per file; the default is 30 seconds, and `nil` checks a file once after each stat of it, roughly once per
   open.
-- `metadata: .answer(for: 5, includingMissing: false)` answers ``SMB.Connection.stat(at:)``,
-  ``SMB.Connection.itemExists(at:)``, and ``SMB.Connection.listDirectory(at:)`` from what the connection fetched in the
+- `metadata: .answer(for: 5, includingMissing: false)` answers ``SMB/Connection/stat(at:)``,
+  ``SMB/Connection/itemExists(at:)``, and ``SMB/Connection/listDirectory(at:)`` from what the connection fetched in the
   last 5 seconds, which makes browsing faster. Changes made by others can go unnoticed for that long; changes made
   through the connection never do. With `includingMissing: true` the cache also answers that nothing exists at a path,
   so a stale answer can make `itemExists(at:)` return `.false` for an item that is in fact there.
@@ -189,7 +184,7 @@ SMB servers keep times in 100-nanosecond units, so two versions of a file rarely
 server may update the times of a file another client is writing only when that client closes it.
 
 `.sampleBlocks(count:scan:)` picks its blocks from the same kind of grid
-``SMB.Connection.compareFiles(_:_:scan:maximumBlockSize:minimumCoverage:)`` uses, in `scan` order (`.bisection` by default, which spreads the first checks across the file). Each check picks up
+``SMB/Connection/compareFiles(_:_:scan:maximumBlockSize:minimumCoverage:)`` uses, in `scan` order (`.bisection` by default, which spreads the first checks across the file). Each check picks up
 where the previous one stopped and starts over once every cached block has been compared, so a file checked often
 enough is eventually compared in full. It notices a change that keeps the size and times only where a block lands, so
 it suits files rewritten as a whole. A check costs a few round trips: opening the file, the stat, one read per block,
@@ -205,7 +200,7 @@ leading `/`. Most SMB shares compare names without regard to case, so `Photos/A.
 same file, though a share can be case-sensitive. Whether names that differ only in Unicode normalization (`é` as one
 character or as `e` plus an accent) name the same file depends on the server: Windows and Samba compare their bytes,
 macOS treats them as equal. The cache cannot ask the share which rules it follows, so
-``SMB.ReferenceCache.PathMatching`` lets you choose:
+``SMB/ReferenceCache/PathMatching`` lets you choose:
 
 - **`.exact`** (default) keys files byte by byte, so a file read under `Photos/A.jpg` and under `photos/a.jpg` is
   cached twice. A change reported under any path drops what is cached under every path that differs from it only in case
@@ -219,28 +214,25 @@ macOS treats them as equal. The cache cannot ask the share which rules it follow
 If your app reaches the same file under several spellings, `.caseInsensitive` saves downloads; if it always uses the
 spelling the server returned in a listing, `.exact` costs nothing.
 
----
 
 ## How the cache APIs are organized
 
 The cache is made of two decisions, each behind a protocol, so you can replace one and keep the other:
 
-<p align="center">
-  <img src="block-level-cache-architecture.svg" alt="SMB.Connection uses the SMB.BlockLevelReadCache protocol. SMB.ReferenceCache conforms to SMB.BlockLevelReadCache and keeps bytes in the SMB.CacheStorage protocol. SMB.InMemoryCacheStorage conforms to SMB.CacheStorage." width="100%" />
-</p>
+![SMB.Connection uses the SMB.BlockLevelReadCache protocol. SMB.ReferenceCache conforms to SMB.BlockLevelReadCache and keeps bytes in the SMB.CacheStorage protocol. SMB.InMemoryCacheStorage conforms to SMB.CacheStorage.](block-level-cache-architecture)
 
-- **``SMB.Connection``** takes a cache with `attachCache(_:)`, `detachCache()`, and `hasCacheAttached()`.
-- **``SMB.BlockLevelReadCache``** is what the connection talks to. The connection asks it before reading and tells it
+- **``SMB/Connection``** takes a cache with `attachCache(_:)`, `detachCache()`, and `hasCacheAttached()`.
+- **``SMB/BlockLevelReadCache``** is what the connection talks to. The connection asks it before reading and tells it
   about every change it makes, but leaves every decision to it: what to keep, and when kept data stops being valid.
-- **``SMB.ReferenceCache``** is the cache this package ships. It tracks file versions, checks them against the server as
+- **``SMB/ReferenceCache``** is the cache this package ships. It tracks file versions, checks them against the server as
   configured, matches paths as configured, and handles renames, deletes, and the races between them.
-- **``SMB.CacheStorage``** is where `ReferenceCache` puts the bytes. It only stores and evicts; it never decides whether
+- **``SMB/CacheStorage``** is where `ReferenceCache` puts the bytes. It only stores and evicts; it never decides whether
   bytes are current.
-- **``SMB.InMemoryCacheStorage``** is the storage this package ships.
+- **``SMB/InMemoryCacheStorage``** is the storage this package ships.
 
-A few small types travel between them: ``SMB.CacheRequestID`` ties a lookup to the answer that follows it,
-``SMB.CachedStat`` is a stat answered by a cache, ``SMB.CacheBlockSource`` says whether bytes were downloaded or
-uploaded, and ``SMB.CacheFileID`` names a file's bytes inside a storage.
+A few small types travel between them: ``SMB/CacheRequestID`` ties a lookup to the answer that follows it,
+``SMB/CachedStat`` is a stat answered by a cache, ``SMB/CacheBlockSource`` says whether bytes were downloaded or
+uploaded, and ``SMB/CacheFileID`` names a file's bytes inside a storage.
 
 In practice:
 
@@ -249,11 +241,10 @@ In practice:
 
 The first is much smaller and much harder to get wrong. Prefer it whenever it is enough.
 
----
 
 ## A custom storage backend for `ReferenceCache`
 
-Write an ``SMB.CacheStorage`` when memory is the wrong place for the bytes: you want to cache more than RAM allows by
+Write an ``SMB/CacheStorage`` when memory is the wrong place for the bytes: you want to cache more than RAM allows by
 keeping them on disk, or your app already has a store with its own eviction rules. `ReferenceCache` keeps doing the hard
 part — deciding what is current — and only asks your storage to hold bytes.
 
@@ -297,11 +288,10 @@ connection.attachCache(cache)
 
 Everything else stays the same, including sharing one storage among the caches of several shares.
 
----
 
 ## A custom cache
 
-Write your own ``SMB.BlockLevelReadCache`` when you know something about your files that a general-purpose cache
+Write your own ``SMB/BlockLevelReadCache`` when you know something about your files that a general-purpose cache
 cannot: that they are never rewritten in place, that they should survive app restarts, or that some of them should
 never be cached at all. Attach it like any other cache, with `attachCache(_:)`.
 
@@ -400,11 +390,11 @@ The connection has two kinds of conversation with a cache.
 `retrieveDirectoryListing` for metadata. Each question carries a new `CacheRequestID`. If the cache returns `nil`, or
 only part of the bytes, the connection asks the server and hands over the answer through the matching `store…` method,
 with the same ID. Finally it calls `requestEnded` for that ID, once, however the request went. When the connection stats
-a file it has open — after opening it for reading, for ``SMB.File.stat()``, and before closing a file it wrote — it
+a file it has open — after opening it for reading, for ``SMB/File/stat()``, and before closing a file it wrote — it
 opens the request with `beginRequest` instead of a question, since it asks the server whatever the cache holds.
 
 **Reports.** When the connection changes something, it tells the cache: `storeBlock` with `.upload` for bytes the
-server acknowledged, `didAppend` for bytes written to a file opened with ``SMB.File.OpenOptions.append`` (the server
+server acknowledged, `didAppend` for bytes written to a file opened with ``SMB/File/OpenOptions/append`` (the server
 decides where those land), `didRename` for a move the server confirmed, and `invalidate` for anything else.
 `invalidate(path:)` covers the path, everything under it, and the listing of its parent. Changes whose call fails are
 reported too, since a timeout, a cancellation, or a lost connection can come after the server applied them.
@@ -425,7 +415,7 @@ it moved. A single counter for the whole cache refuses more than necessary, but 
 store only costs a later download.
 
 Stats and listings are worth watching even when you never answer them: one that shows a file with a different size,
-last write time (``SMB.Stat.modificationTime``), or change time (``SMB.Stat.changeTime``) is your cue to drop what you
+last write time (``SMB/Stat/modificationTime``), or change time (``SMB/Stat/changeTime``) is your cue to drop what you
 hold of it.
 
 ### Paths

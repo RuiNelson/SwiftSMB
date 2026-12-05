@@ -1,0 +1,205 @@
+@Tutorial(time: 20) {
+    @Intro(title: "Managing files, file handles, and directory handles") {
+        Most of what you do on a share is a single call: create a folder, copy a file, rename it. When you need more,
+        a handle gives you random access to a file or a stream of a folder's entries.
+
+        In this tutorial you build a small workspace on the share with the one-call methods, then open a file and a
+        folder as handles and work with them directly.
+
+        @Image(source: tutorial-files, alt: "A folder tree with an open file handle.")
+    }
+
+    @Section(title: "Create a workspace") {
+        @ContentAndMedia {
+            Every example from here on works inside a folder called `Tutorial`, so that it is easy to find, and easy to
+            remove when you are done.
+
+            Each listing begins by opening a connection to the share, as in <doc:ListingAndConnecting>.
+        }
+
+        @Steps {
+            @Step {
+                Create a folder. With `makePath: true`, ``SMB/Connection/makeDirectory(at:makePath:)`` also creates the
+                folders on the way, like `mkdir -p`. Without it, a missing parent is an error.
+
+                @Code(name: "main.swift", file: files-1-1.swift)
+            }
+
+            @Step {
+                Ask what is at a path. ``SMB/Connection/itemExists(at:)`` answers with an ``SMB/ItemExistence``: nothing,
+                a file, a directory, a link, or something else. It is the way to check without catching an error.
+
+                @Code(name: "main.swift", file: files-1-2.swift)
+            }
+        }
+    }
+
+    @Section(title: "Create, copy, and move files") {
+        @ContentAndMedia {
+            Small files are easiest to handle whole. Larger ones are better served by the transfers in
+            <doc:TransferringFiles>.
+        }
+
+        @Steps {
+            @Step {
+                Write a value from memory to a path and read it back. ``SMB/Connection/dumpToFile(_:to:options:chunkSize:)``
+                creates the file, or replaces its content, and ``SMB/Connection/loadFile(at:chunkSize:)`` reads all of it.
+
+                @Code(name: "main.swift", file: files-2-1.swift)
+            }
+
+            @Step {
+                Copy the file on the server. ``SMB/Connection/copyFile(from:to:overwrite:)`` asks the server to do the
+                work, so no data travels through your computer. SMB has no command to hash a file, so
+                ``SMB/Connection/compareFiles(_:_:scan:maximumBlockSize:minimumCoverage:)`` reads both files, block by
+                block, to tell you whether they are the same.
+
+                @Code(name: "main.swift", file: files-2-2.swift)
+            }
+
+            @Step {
+                Rename or move a file with ``SMB/Connection/move(from:to:)``. List the folder to see the result. A
+                listing includes the `.` and `..` entries that servers report below the root of a share, so skip them.
+
+                @Code(name: "main.swift", file: files-2-3.swift)
+            }
+        }
+    }
+
+    @Section(title: "Read and change properties") {
+        @ContentAndMedia {
+            Beyond its content, a file has a size, timestamps, and the attributes Windows keeps for it.
+        }
+
+        @Steps {
+            @Step {
+                Read the metadata with ``SMB/Connection/stat(at:)``. Then change an attribute:
+                ``SMB/Connection/changeAttributes(at:_:)`` hands your closure the current attributes and stores what it
+                returns, so the attributes you don't touch stay as they were.
+
+                @Code(name: "main.swift", file: files-3-1.swift)
+            }
+        }
+    }
+
+    @Section(title: "Open a file handle") {
+        @ContentAndMedia {
+            A ``SMB/File`` is an open file on the server. It keeps an offset, like a file descriptor, and lets you read
+            and write exactly the bytes you want.
+        }
+
+        @Steps {
+            @Step {
+                Open a file for reading and writing, creating it if it doesn't exist and emptying it if it does. Close
+                the handle when you are done; a `defer` takes care of it however the scope ends.
+
+                @Code(name: "main.swift", file: files-4-1.swift)
+            }
+
+            @Step {
+                Writing moved the offset to the end of the file. Seek back to the start and read the file. A read
+                without a length returns everything up to the end.
+
+                @Code(name: "main.swift", file: files-4-2.swift)
+            }
+
+            @Step {
+                Pass an offset to read or write somewhere else without touching the handle's own offset. Because they
+                don't share any state, several tasks can read different ranges of one handle at the same time, which
+                is how AVFoundation and EXIFKit use it. Then cut the file back to a length and flush it.
+
+                @Code(name: "main.swift", file: files-4-3.swift)
+            }
+        }
+    }
+
+    @Section(title: "Walk a directory with a handle") {
+        @ContentAndMedia {
+            ``SMB/Connection/listDirectory(at:)`` reads a whole folder into an array. For a very large folder, a
+            ``SMB/Directory`` streams the entries one at a time instead.
+        }
+
+        @Steps {
+            @Step {
+                Open the folder and read entries until ``SMB/Directory/readNext()`` returns `nil`. A raw stream
+                reports every entry the server sends, including `.` and `..`.
+
+                @Code(name: "main.swift", file: files-5-1.swift)
+            }
+
+            @Step {
+                Move around the stream. ``SMB/Directory/tell()`` bookmarks a position, ``SMB/Directory/seek(to:)``
+                returns to it, and ``SMB/Directory/rewind()`` starts over. ``SMB/Directory/contains(where:)`` stops at the
+                first entry that matches, and its closure may `await`.
+
+                @Code(name: "main.swift", file: files-5-2.swift)
+            }
+        }
+    }
+
+    @Section(title: "Clean up") {
+        @ContentAndMedia {
+            Servers refuse to remove a file that someone has open, and that includes you.
+        }
+
+        @Steps {
+            @Step {
+                Close the handles, then remove the workspace. ``SMB/Connection/removeItem(at:)`` removes a folder
+                together with everything in it.
+
+                @Code(name: "main.swift", file: files-6-1.swift)
+            }
+        }
+    }
+
+    @Assessments {
+        @MultipleChoice {
+            You need the last 1 KiB of a large file, while another task reads its first 1 KiB. What is the cleanest way
+            to do both with one handle?
+
+            @Choice(isCorrect: false) {
+                Seek to each offset before reading.
+
+                @Justification(reaction: "That races.") {
+                    Both tasks would move the same offset. Positional reads exist to avoid it.
+                }
+            }
+
+            @Choice(isCorrect: true) {
+                Use ``SMB/File/read(upTo:atOffset:transferChunkSize:)`` with an explicit offset in each task.
+
+                @Justification(reaction: "That's right!") {
+                    A positional read neither uses nor moves the handle's offset, so tasks don't interfere.
+                }
+            }
+
+            @Choice(isCorrect: false) {
+                Open the file twice, once for each task.
+
+                @Justification(reaction: "It works, but it isn't needed.") {
+                    A second handle costs a round trip and a server resource. One handle is enough.
+                }
+            }
+        }
+
+        @MultipleChoice {
+            Why does removing a folder fail with a sharing violation while a file inside it is still open?
+
+            @Choice(isCorrect: true) {
+                The server doesn't let anyone delete what is open, and your own handle counts.
+
+                @Justification(reaction: "That's right!") {
+                    Close handles before removing what they point to.
+                }
+            }
+
+            @Choice(isCorrect: false) {
+                ``SMB/Connection/removeItem(at:)`` can't remove folders that have files in them.
+
+                @Justification(reaction: "Not quite.") {
+                    It removes folders recursively. The open file is what stops it.
+                }
+            }
+        }
+    }
+}

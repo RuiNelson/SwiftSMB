@@ -16,11 +16,13 @@
 [![Release](https://img.shields.io/github/v/release/RuiNelson/SwiftSMB)](https://github.com/RuiNelson/SwiftSMB/releases)
 [![CI](https://github.com/RuiNelson/SwiftSMB/actions/workflows/ci.yml/badge.svg)](https://github.com/RuiNelson/SwiftSMB/actions/workflows/ci.yml)
 
-![SwiftSMB Banner](docs/banner.svg)
+![SwiftSMB Banner](Sources/SwiftSMB/SwiftSMB.docc/Resources/banner.svg)
 
 SwiftSMB is a Swift Package Manager library for talking to SMB2 and SMB3 file shares from Swift. It wraps the proven [`libsmb2`](https://github.com/sahlberg/libsmb2) client library in a Swift-first API with typed configuration, friendly path handling, file and directory handles, share discovery, metadata operations, and convenience helpers for common upload and download workflows.
 
 Use it when your app or service needs to browse Windows, Samba, NAS, or other SMB-compatible shares without shelling out to system tools.
+
+**[Read the documentation](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/)** for the guides and the API reference, or follow the **[tutorials](https://ruinelson.github.io/SwiftSMB/tutorials/swiftsmb-tutorials/)** to learn it step by step.
 
 ## Cookbook
 
@@ -65,7 +67,7 @@ let connection = try await SMB.connect(
 defer { try? await connection.disconnect() }
 ```
 
-To set timeouts or encryption, or to run operations in parallel, see [Connections](docs/connections.md).
+To set timeouts or encryption, or to run operations in parallel, see [Connections](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/connections).
 
 ### Listing a directory
 
@@ -118,7 +120,7 @@ report progress to an actor. The transfer waits for it before moving on to the n
 
 To transfer without a local file, `streamToRemote(remote:stream:...)` uploads the contents of an `InputStream` and
 `streamFromRemote(remote:stream:...)` downloads into an `OutputStream`. See
-[Uploads and Downloads](docs/uploads-downloads.md#streaming-to-and-from-the-share).
+[Uploads and Downloads](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/uploadsanddownloads#Streaming-to-and-from-the-share).
 
 ### Playing videos with AVPlayer
 
@@ -133,7 +135,7 @@ let player = AVPlayer(playerItem: connection.makePlayerItem(at: "Videos/holiday.
 player.play()
 ```
 
-See [Playing media with AVFoundation](docs/video-playback.md).
+See [Playing media with AVFoundation](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmbavfoundation/playingmedia).
 
 ### Reading and editing image metadata
 
@@ -153,7 +155,7 @@ if let data = try await metadata.readThumbnail(), let thumbnail = UIImage(data: 
 }
 ```
 
-To edit or remove metadata, see [Reading and editing image metadata](docs/image-metadata.md).
+To edit or remove metadata, see [Reading and editing image metadata](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmbexifkit/readingandeditingimagemetadata).
 
 ### Caching what you read
 
@@ -167,19 +169,24 @@ connection.attachCache(cache)
 ```
 
 You can choose the memory budget, check cached files against the server, match paths without regard to case, replace
-the storage backend, or plug in a cache of your own. See [Block-Level Cache](docs/block-level-cache.md).
+the storage backend, or plug in a cache of your own. See [Block-Level Cache](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/blocklevelcache).
 
 ### More guides
 
-- [Connections](docs/connections.md): timeouts, encryption, path validation, and running operations in parallel
-- [File Management](docs/file-management.md)
-- [Uploads and Downloads](docs/uploads-downloads.md)
-- [Working with file handles and directory handles](docs/handles.md)
-- [Changing File Properties](docs/file-properties.md)
-- [Watching file system changes](docs/watching-changes.md)
-- [Playing media with AVFoundation](docs/video-playback.md)
-- [Reading and editing image metadata](docs/image-metadata.md)
-- [Block-Level Cache](docs/block-level-cache.md)
+The [documentation](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/) has an article for each of these, and a set of
+[step-by-step tutorials](https://ruinelson.github.io/SwiftSMB/tutorials/swiftsmb-tutorials/):
+
+- [Getting Started](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/gettingstarted)
+- [Connections](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/connections): timeouts, encryption, path validation, and running operations in parallel
+- [File Management](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/filemanagement)
+- [Uploads and Downloads](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/uploadsanddownloads)
+- [Working with file handles and directory handles](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/fileanddirectoryhandles)
+- [Changing File Properties](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/fileproperties)
+- [Watching file system changes](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/watchingfilesystemchanges)
+- [Playing media with AVFoundation](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmbavfoundation/playingmedia)
+- [Reading and editing image metadata](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmbexifkit/readingandeditingimagemetadata)
+- [Block-Level Cache](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/blocklevelcache)
+- [Error Handling](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/errorhandling)
 
 ## Adding this package to your Project
 
@@ -255,6 +262,19 @@ docker ps --filter ancestor=swiftsmb-test-server # Is it already running?
 source TestServer/up.sh
 swift test --traits EXIFKit
 ```
+
+### Documentation
+
+The documentation is built with DocC from the catalogs in `Sources/*/*.docc`, and published at
+[ruinelson.github.io/SwiftSMB](https://ruinelson.github.io/SwiftSMB/) by `.github/workflows/docs.yml`. To build the same website locally and read it
+in a browser:
+
+```bash
+HOSTING_BASE_PATH= ./build-docs.sh .build/docs
+python3 -m http.server 8000 --directory .build/docs
+```
+
+Then open <http://localhost:8000/documentation/swiftsmb/>.
 
 ## Licensing
 

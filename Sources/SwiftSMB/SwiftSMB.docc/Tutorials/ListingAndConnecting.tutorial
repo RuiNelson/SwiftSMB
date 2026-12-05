@@ -1,0 +1,172 @@
+@Tutorial(time: 10) {
+    @Intro(title: "Listing and connecting to a share") {
+        An SMB server publishes folders called shares. In this tutorial you describe a server, ask it which shares it
+        publishes, connect to one of them, and look inside.
+
+        You need a Mac with Swift 6.4 and an SMB server you can sign in to: a Windows PC, a NAS, a Samba server, or the
+        Docker test server that comes with the repository.
+
+        @Image(source: tutorial-connect, alt: "A computer connected to a file server.")
+    }
+
+    @Section(title: "Add SwiftSMB to a package") {
+        @ContentAndMedia {
+            SwiftSMB is a Swift package. You use it from any target that lists its `SwiftSMB` product, so a small
+            command-line tool is all you need to try it out.
+        }
+
+        @Steps {
+            @Step {
+                Create an executable package called `ShareExplorer` that depends on SwiftSMB. Run
+                `swift package init --type executable` in an empty folder, then replace the manifest with this one.
+
+                @Code(name: "Package.swift", file: connect-1-1.swift)
+            }
+
+            @Step {
+                In `main.swift`, import `SwiftSMB` and describe the server and the user who signs in to it. A server
+                is a host name or an IP address; credentials are kept apart from every other option and are only used
+                to authenticate.
+
+                @Code(name: "main.swift", file: connect-2-1.swift)
+            }
+        }
+    }
+
+    @Section(title: "List the shares on a server") {
+        @ContentAndMedia {
+            You don't have to know the name of a share to find it. The server publishes the list, and SwiftSMB asks
+            for it with a single call.
+        }
+
+        @Steps {
+            @Step {
+                Ask the server for its disk shares. ``SMB/listShares(server:credentials:configuration:includeHidden:detail:)``
+                connects, enumerates, and disconnects before it returns, so there is nothing to clean up.
+
+                Like everything that talks to the network, it is `async`, so it is called with `try await`. Top-level
+                code in `main.swift` can do that directly.
+
+                @Code(name: "main.swift", file: connect-3-1.swift)
+            }
+
+            @Step {
+                Hidden shares have names that end in a dollar sign, such as `Backups$`, and are left out by default.
+                Pass `includeHidden: true` to see them, and read each share's ``SMB/Share/remark`` for the description
+                its administrator gave it.
+
+                @Code(name: "main.swift", file: connect-3-2.swift)
+            }
+        }
+    }
+
+    @Section(title: "Connect to a share") {
+        @ContentAndMedia {
+            Listing shares is a one-off question. To work with the files in a share you open a ``SMB/Connection`` to
+            it, which stays open until you disconnect.
+        }
+
+        @Steps {
+            @Step {
+                Connect to the Documents share. The connection disconnects by itself when nothing refers to it any
+                more, but a `defer` makes the end of its life explicit and lets the server release it right away.
+
+                @Code(name: "main.swift", file: connect-4-1.swift)
+            }
+
+            @Step {
+                List the root of the share. Paths on a share use forward slashes, whatever the server's operating
+                system, and the empty path is the root. Each entry carries the metadata the server reported for it in
+                its ``SMB/DirectoryEntry/stat``.
+
+                @Code(name: "main.swift", file: connect-4-2.swift)
+            }
+        }
+    }
+
+    @Section(title: "Handle failures and tune the connection") {
+        @ContentAndMedia {
+            Servers get switched off, passwords get changed, and shares get renamed. SwiftSMB reports each of those
+            as an ``SMB/Error`` that you can match on.
+        }
+
+        @Steps {
+            @Step {
+                Wrap the work in a `do` block and match the failures you can explain to the user: a wrong password
+                is ``SMB/SMBStatus/logonFailure``, and a share that doesn't exist is ``SMB/SMBStatus/badNetworkName``.
+                Everything else falls into the last `catch`.
+
+                @Code(name: "main.swift", file: connect-5-1.swift)
+            }
+
+            @Step {
+                Pass an ``SMB/Configuration`` to change how the connection is negotiated. A timeout makes every
+                request that takes too long fail instead of waiting for the operating system to give up on the
+                network. After connecting, you can ask which dialect of the protocol the server agreed to, and which
+                server answered.
+
+                @Code(name: "main.swift", file: connect-6-1.swift)
+            }
+        }
+    }
+
+    @Assessments {
+        @MultipleChoice {
+            What does ``SMB/listShares(server:credentials:configuration:includeHidden:detail:)`` do when it has the answer?
+
+            @Choice(isCorrect: false) {
+                It leaves a connection open so that you can use the first share.
+
+                @Justification(reaction: "Not quite.") {
+                    It opens a connection of its own and has nothing to hand over. Use
+                    ``SMB/connect(server:credentials:share:configuration:)`` to connect to a share.
+                }
+            }
+
+            @Choice(isCorrect: true) {
+                It disconnects, and returns the shares.
+
+                @Justification(reaction: "That's right!") {
+                    The connection it needs is closed before the call returns, so there is nothing for you to clean up.
+                }
+            }
+
+            @Choice(isCorrect: false) {
+                It returns the files in each share.
+
+                @Justification(reaction: "Not quite.") {
+                    It returns the shares themselves. To see the files, connect to a share and call
+                    ``SMB/Connection/listDirectory(at:)``.
+                }
+            }
+        }
+
+        @MultipleChoice {
+            Which path names the `Inbox` folder inside the `Anna` folder at the root of a share?
+
+            @Choice(isCorrect: false) {
+                `\\Anna\\Inbox`
+
+                @Justification(reaction: "Not quite.") {
+                    Backslashes are what Windows shows, but SwiftSMB takes forward slashes on every platform.
+                }
+            }
+
+            @Choice(isCorrect: false) {
+                `/Anna/Inbox`
+
+                @Justification(reaction: "Close.") {
+                    A leading slash is accepted and ignored, but paths are written relative to the root of the share.
+                }
+            }
+
+            @Choice(isCorrect: true) {
+                `Anna/Inbox`
+
+                @Justification(reaction: "That's right!") {
+                    Paths are relative to the root of the share, with forward slashes.
+                }
+            }
+        }
+    }
+}

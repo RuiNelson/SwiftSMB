@@ -1,8 +1,8 @@
 # Changing File Properties
 
-This cookbook covers reading and modifying file timestamps, attributes, and other metadata on an SMB share.
+Read and modify the timestamps, Windows attributes, and node type of files on an SMB share.
 
-All examples assume you already have an open ``SMB.Connection``:
+All examples assume you already have an open ``SMB/Connection``:
 
 ```swift
 let server = SMB.Server(host: "RASPBERRYPI.local")
@@ -13,7 +13,7 @@ defer { try? await connection.disconnect() }
 
 ## Reading file attributes
 
-``SMB.Connection.attributes(at:)`` returns the SMB file attributes for a path:
+``SMB/Connection/attributes(at:)`` returns the SMB file attributes for a path:
 
 ```swift
 let attrs = try await connection.attributes(at: "Anna/Inbox/report.pdf")
@@ -33,23 +33,23 @@ if attrs.contains(.archive) {
 
 Available attributes include:
 
-- ``SMB.FileAttributes.readOnly``
-- ``SMB.FileAttributes.hidden``
-- ``SMB.FileAttributes.system``
-- ``SMB.FileAttributes.directory``
-- ``SMB.FileAttributes.archive``
-- ``SMB.FileAttributes.normal``
-- ``SMB.FileAttributes.temporary``
-- ``SMB.FileAttributes.sparseFile``
-- ``SMB.FileAttributes.reparsePoint``
-- ``SMB.FileAttributes.compressed``
-- ``SMB.FileAttributes.offline``
-- ``SMB.FileAttributes.notContentIndexed``
-- ``SMB.FileAttributes.encrypted``
+- ``SMB/FileAttributes/readOnly``
+- ``SMB/FileAttributes/hidden``
+- ``SMB/FileAttributes/system``
+- ``SMB/FileAttributes/directory``
+- ``SMB/FileAttributes/archive``
+- ``SMB/FileAttributes/normal``
+- ``SMB/FileAttributes/temporary``
+- ``SMB/FileAttributes/sparseFile``
+- ``SMB/FileAttributes/reparsePoint``
+- ``SMB/FileAttributes/compressed``
+- ``SMB/FileAttributes/offline``
+- ``SMB/FileAttributes/notContentIndexed``
+- ``SMB/FileAttributes/encrypted``
 
 ## Changing file attributes
 
-``SMB.Connection.changeAttributes(at:_:)`` lets you modify attributes while preserving the ones you do not touch:
+``SMB/Connection/changeAttributes(at:_:)`` lets you modify attributes while preserving the ones you do not touch:
 
 ```swift
 // Make a file hidden and read-only
@@ -72,7 +72,7 @@ The closure receives the current attributes and must return the new set.
 
 ## Changing timestamps
 
-``SMB.Connection.changeDate(at:creation:change:write:access:)`` updates one or more timestamps. Omitted timestamps are left unchanged:
+``SMB/Connection/changeDate(at:creation:change:write:access:)`` updates one or more timestamps. Omitted timestamps are left unchanged:
 
 ```swift
 let now = Date()
@@ -99,7 +99,7 @@ try await connection.changeDate(
 
 ## Reading timestamps
 
-Use ``SMB.Connection.stat(at:)`` to read the current metadata:
+Use ``SMB/Connection/stat(at:)`` to read the current metadata:
 
 ```swift
 let info = try await connection.stat(at: "report.pdf")

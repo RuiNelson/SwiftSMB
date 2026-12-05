@@ -27,7 +27,7 @@
         ///   - format: The image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for the read.
         /// - Returns: The image's metadata.
-        /// - Throws: ``SMB/Error``, or EXIFKit's `FileAccessError` and parsing errors.
+        /// - Throws: `SMB.Error`, or EXIFKit's `FileAccessError` and parsing errors.
         static func read(
             file: SMB.File,
             format: ImageFormat? = nil,
@@ -41,7 +41,7 @@
         /// EXIFKit plans and validates the whole edit before touching `destination`, then truncates it, writes the new
         /// image from the start, copying every byte of `source` that is not metadata, and flushes it: editing a remote
         /// image reads all of it once. An I/O failure or cancellation can leave a partial image in `destination`. To
-        /// replace a file safely, use ``SMB/Connection/writeImageMetadata(_:at:to:format:options:)``.
+        /// replace a file safely, use ``SwiftSMB/SMB/Connection/writeImageMetadata(_:at:to:format:options:)``.
         ///
         /// - Parameters:
         ///   - metadata: The metadata to write, usually read from `source` and then changed. The handle it was read
@@ -52,7 +52,7 @@
         ///   - format: The source's image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for reading the source.
         /// - Throws: ``SMBFileHandleForEXIFKitError/sameSourceAndDestination`` when `source` and `destination` are the
-        /// same handle, ``SMB/Error``, or EXIFKit's errors, such as for an edit the format cannot hold.
+        /// same handle, `SMB.Error`, or EXIFKit's errors, such as for an edit the format cannot hold.
         static func write(
             _ metadata: TIFFStructure,
             from source: SMB.File,
@@ -84,7 +84,7 @@
         ///   - format: The source's image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for reading the source.
         /// - Throws: ``SMBFileHandleForEXIFKitError/sameSourceAndDestination`` when `source` and `destination` are the
-        /// same handle, ``SMB/Error``, or EXIFKit's errors.
+        /// same handle, `SMB.Error`, or EXIFKit's errors.
         static func strip(
             from source: SMB.File,
             to destination: SMB.File,
@@ -106,14 +106,14 @@
     public extension SMB.File {
         /// Reads the metadata of the image in this remote file.
         ///
-        /// The same as ``EXIFKit/read(file:format:options:)`` with this file handle, which the returned structure keeps
+        /// The same as `EXIFKit.read(file:format:options:)` with this file handle, which the returned structure keeps
         /// to read its thumbnail later. Close the handle once you no longer need the thumbnail.
         ///
         /// - Parameters:
         ///   - format: The image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for the read.
         /// - Returns: The image's metadata.
-        /// - Throws: ``SMB/Error``, or EXIFKit's `FileAccessError` and parsing errors.
+        /// - Throws: `SMB.Error`, or EXIFKit's `FileAccessError` and parsing errors.
         func imageMetadata(
             format: ImageFormat? = nil,
             options: ReadOptions = ReadOptions(readAheadBytes: 128 * 1024)
@@ -123,7 +123,7 @@
 
         /// Writes a copy of the image in this file into `destination`, with its metadata replaced by `metadata`.
         ///
-        /// The same as ``EXIFKit/write(_:from:to:format:options:)`` with this file handle as the source.
+        /// The same as `EXIFKit.write(_:from:to:format:options:)` with this file handle as the source.
         ///
         /// - Parameters:
         ///   - metadata: The metadata to write, usually read from this file and then changed.
@@ -131,7 +131,7 @@
         ///   - format: This file's image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for reading this file.
         /// - Throws: ``SMBFileHandleForEXIFKitError/sameSourceAndDestination`` when `destination` is this handle,
-        /// ``SMB/Error``, or EXIFKit's errors.
+        /// `SMB.Error`, or EXIFKit's errors.
         func writeImageMetadata(
             _ metadata: TIFFStructure,
             to destination: SMB.File,
@@ -143,14 +143,14 @@
 
         /// Writes a copy of the image in this file into `destination`, with its EXIF metadata removed.
         ///
-        /// The same as ``EXIFKit/strip(from:to:format:options:)`` with this file handle as the source.
+        /// The same as `EXIFKit.strip(from:to:format:options:)` with this file handle as the source.
         ///
         /// - Parameters:
         ///   - destination: Another file handle, opened for reading and writing, that receives the new image.
         ///   - format: This file's image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for reading this file.
         /// - Throws: ``SMBFileHandleForEXIFKitError/sameSourceAndDestination`` when `destination` is this handle,
-        /// ``SMB/Error``, or EXIFKit's errors.
+        /// `SMB.Error`, or EXIFKit's errors.
         func removeImageMetadata(
             to destination: SMB.File,
             format: ImageFormat? = nil,
@@ -170,9 +170,9 @@
         /// - Parameters:
         ///   - path: The path of the image, relative to the share root.
         ///   - format: The image format, or `nil` to detect it from the file's contents.
-        ///   - options: Limits and block size for the read; see ``EXIFKit/read(file:format:options:)``.
+        ///   - options: Limits and block size for the read; see `EXIFKit.read(file:format:options:)`.
         /// - Returns: The image's metadata.
-        /// - Throws: ``SMB/Error``, for example when the file doesn't exist, or EXIFKit's `FileAccessError` and parsing
+        /// - Throws: `SMB.Error`, for example when the file doesn't exist, or EXIFKit's `FileAccessError` and parsing
         /// errors.
         func imageMetadata(
             at path: String,
@@ -216,7 +216,7 @@
         /// `path`.
         ///   - format: The image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for reading the image.
-        /// - Throws: ``SMB/Error``, for example when a path is invalid or the destination is a directory, or EXIFKit's
+        /// - Throws: `SMB.Error`, for example when a path is invalid or the destination is a directory, or EXIFKit's
         /// errors, such as for an edit the format cannot hold.
         func writeImageMetadata(
             _ metadata: TIFFStructure,
@@ -241,7 +241,7 @@
         /// `path`.
         ///   - format: The image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for reading the image.
-        /// - Throws: ``SMB/Error``, or EXIFKit's errors.
+        /// - Throws: `SMB.Error`, or EXIFKit's errors.
         func removeImageMetadata(
             at path: String,
             to destinationPath: String? = nil,
