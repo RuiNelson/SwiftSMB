@@ -776,6 +776,12 @@ struct SMBServerStringTests {
         #expect(SMB.Server("fe80::1") == SMB.Server(host: "fe80::1"))
     }
 
+    @Test("parses IPv6 zones, with a port only in brackets") func parsesZones() {
+        #expect(SMB.Server("fe80::1%en0") == SMB.Server(host: "fe80::1%en0"))
+        #expect(SMB.Server("[fe80::1%en0]:445") == SMB.Server(host: "fe80::1%en0", port: 445))
+        #expect(SMB.Server("fe80::1%en0:445") == nil)
+    }
+
     @Test("parses the domain") func parsesDomain() {
         #expect(SMB.Server("CORP;example.test") == SMB.Server(host: "example.test", domain: "CORP"))
         #expect(SMB.Server("CORP;[fe80::1]:445") == SMB.Server(host: "fe80::1", port: 445, domain: "CORP"))

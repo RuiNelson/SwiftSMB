@@ -532,9 +532,11 @@ extension SMB.Server: CustomStringConvertible {
             host = address
             portText = nil
             // Two or more colons: it can only be a bare IPv6 address (the part before any `%zone` is hex, `:` and `.`).
-            if host.contains(":"),
-               !host.prefix(while: { $0 != "%" }).allSatisfy({ $0.isHexDigit || $0 == ":" || $0 == "." }) {
-                return nil
+            // A colon in the zone is a port that was added without brackets.
+            if host.contains(":") {
+                let zone = host.drop { $0 != "%" }
+                guard host[..<zone.startIndex].allSatisfy({ $0.isHexDigit || $0 == ":" || $0 == "." }),
+                      !zone.contains(":") else { return nil }
             }
         }
 
