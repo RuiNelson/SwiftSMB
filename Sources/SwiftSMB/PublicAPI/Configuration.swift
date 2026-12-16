@@ -594,9 +594,12 @@ extension SMB.Server: CustomStringConvertible {
 
     /// The string form of the server: `[domain;]host[:port]`, with an IPv6 host in brackets.
     ///
-    /// ``init(_:)`` reads it back into a server with the same domain and the same host and port. A
-    /// ``host`` that was written with brackets, or with the port inside it, comes back in the plain form. The string
-    /// is not read back as it was when the host contains white space or `;`.
+    /// ``init(_:)`` reads it back into a server with the same domain and the same host and port. A ``host`` that was
+    /// written with brackets, or with the port inside it, comes back in the plain form.
+    ///
+    /// This only holds for servers that ``init(_:)`` can describe. The string gives `nil`, or a different server, when
+    /// ``host`` is not one that ``init(_:)`` accepts, when ``port`` is not from 1 to 65535, or when there is a port
+    /// both in ``host`` and in ``port``.
     public var description: String {
         guard let domain else { return address }
         return "\(domain.delimiterEscaped);\(address)"

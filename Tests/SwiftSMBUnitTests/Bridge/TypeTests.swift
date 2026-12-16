@@ -890,6 +890,23 @@ struct SMBServerStringTests {
         }
     }
 
+    @Test("the description of an invalid server is not read back") func invalidServersAreNotReadBack() {
+        let servers = [
+            SMB.Server(host: ""),
+            SMB.Server(host: "ho st"),
+            SMB.Server(host: "a:b:c"),
+            SMB.Server(host: "example.test", port: 0),
+            SMB.Server(host: "example.test", port: -1),
+            SMB.Server(host: "example.test", port: 70000),
+            SMB.Server(host: "example.test:445", port: 445),
+            SMB.Server(host: "192.168.1.1:445", port: 445),
+            SMB.Server(host: "[fe80::1]:445", port: 445),
+        ]
+        for server in servers {
+            #expect(SMB.Server(server.description) == nil, "\(server.description)")
+        }
+    }
+
     @Test("every field survives a round trip") func fieldsSurviveRoundTrip() {
         let servers = [
             SMB.Server(host: "example.test"),
