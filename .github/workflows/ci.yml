@@ -4,10 +4,6 @@ on:
   push:
   pull_request:
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   # Unit tests only: the integration tests need the Samba test server and run from integration.yml, by hand. The fuzz
@@ -16,9 +12,46 @@ env:
   SWIFTSMB_SKIP_FUZZ_TESTS: "1"
 
 jobs:
-  macos:
+  changes:
     # Pushes already run CI for this repository's branches; only pull requests from forks need their own run.
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      needed: ${{ steps.commits.outputs.needed }}
+      group: ${{ steps.commits.outputs.group }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      # The other jobs are skipped when every commit is `docs:`, `style:` or marked `[skip-ci]`. A run cancels the older
+      # ones of its branch, but not when it is skipped: the code that they test would be left without a result.
+      - name: Check the commits
+        id: commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          needed="$(.github/scripts/needs-ci.sh "$BASE" "$HEAD" "$DEFAULT_BRANCH")"
+          echo "CI needed: $needed"
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          if [[ "$needed" == true ]]; then
+            echo "group=ci-$GITHUB_REF" >> "$GITHUB_OUTPUT"
+          else
+            echo "group=ci-skipped-$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+          fi
+
+  macos:
+    needs: changes
+    if: needs.changes.outputs.needed == 'true'
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-macos
+      cancel-in-progress: true
     name: macOS
     runs-on: macos-15
     timeout-minutes: 30
@@ -43,7 +76,11 @@ jobs:
         run: swift test --scratch-path /tmp/swift-test --traits EXIFKit
 
   linux:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    needs: changes
+    if: needs.changes.outputs.needed == 'true'
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-linux
+      cancel-in-progress: true
     name: Linux
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -65,7 +102,11 @@ jobs:
         run: swift test --scratch-path /tmp/swift-test --traits EXIFKit
 
   android:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    needs: changes
+    if: needs.changes.outputs.needed == 'true'
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-android
+      cancel-in-progress: true
     name: Android (aarch64)
     uses: swiftlang/github-workflows/.github/workflows/swift_package_test.yml@0.0.11
     with:
@@ -82,7 +123,11 @@ jobs:
       android_sdk_build_command: swift build --scratch-path /tmp/swift-android-build --traits EXIFKit -v
 
   windows:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    needs: changes
+    if: needs.changes.outputs.needed == 'true'
+    concurrency:
+      group: ${{ needs.changes.outputs.group }}-windows-${{ matrix.arch }}
+      cancel-in-progress: true
     name: Windows (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     strategy:
