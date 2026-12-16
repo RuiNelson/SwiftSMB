@@ -5,7 +5,7 @@ let package = Package(
     name: "ShareExplorer",
     platforms: [.macOS(.v13)],
     dependencies: [
-        .package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "5.3.0"),
+        .package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "5.4.0"),
     ],
     targets: [
         .executableTarget(

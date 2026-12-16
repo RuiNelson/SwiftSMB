@@ -13,7 +13,7 @@ Add SwiftSMB to your package dependencies:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "5.3.0"),
+    .package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "5.4.0"),
 ]
 ```
 
@@ -34,7 +34,7 @@ Then add the products you need to your target:
 use it never resolve or fetch EXIFKit. Enable it on the dependency:
 
 ```swift
-.package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "5.3.0", traits: ["EXIFKit"])
+.package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "5.4.0", traits: ["EXIFKit"])
 ```
 
 In Xcode, choose **File ▸ Add Package Dependencies…**, enter the repository URL, and add the products to your target.

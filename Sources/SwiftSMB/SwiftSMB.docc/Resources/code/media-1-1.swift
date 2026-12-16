@@ -5,7 +5,7 @@ let package = Package(
     name: "PlayerApp",
     platforms: [.macOS(.v14), .iOS(.v17)],
     dependencies: [
-        .package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "5.3.0"),
+        .package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "5.4.0"),
     ],
     targets: [
         .target(

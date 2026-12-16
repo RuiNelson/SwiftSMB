@@ -26,6 +26,19 @@ defer { try? await connection.disconnect() }
 Pass an ``SMB/Configuration`` to change how the connection is negotiated and how it behaves. The sections below cover
 the options you are most likely to need.
 
+## Reading a server from a string
+
+For a settings field or a configuration file, ``SMB/Server/init(_:)`` reads a server written as `[domain;]host[:port]`,
+with IPv6 addresses in brackets. It returns `nil` when the text is not a valid server, and
+``SMB/Server/description`` gives the text back:
+
+```swift
+if let server = SMB.Server("CORP;192.168.1.1:4445") {
+    print(server.host) // 192.168.1.1
+    print(server) // CORP;192.168.1.1:4445
+}
+```
+
 ## Adjusting command timeouts
 
 Pass ``SMB/Configuration/timeout`` when connecting to have `libsmb2` abort operations that take too long:

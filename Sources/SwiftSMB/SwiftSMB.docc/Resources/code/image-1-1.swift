@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v13)],
     dependencies: [
         // The EXIFKit trait is off by default, so that packages that don't need it never fetch EXIFKit.
-        .package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "5.3.0", traits: ["EXIFKit"]),
+        .package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "5.4.0", traits: ["EXIFKit"]),
     ],
     targets: [
         .executableTarget(
