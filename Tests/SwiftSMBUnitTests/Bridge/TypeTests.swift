@@ -826,6 +826,23 @@ struct SMBServerStringTests {
         }
     }
 
+    @Test("rejects characters that no host has") func rejectsInvalidHostCharacters() {
+        for string in [
+            "host]",
+            "host]:445",
+            "host/share",
+            "\\\\host\\share",
+            "user@host",
+            "host\0",
+            "host\u{7F}:445",
+            "fe80::1%en/0",
+        ] {
+            #expect(SMB.Server(string) == nil, "\(string.debugDescription)")
+        }
+        #expect(SMB.Server("my_host-1.example.test") == SMB.Server(host: "my_host-1.example.test"))
+        #expect(SMB.Server("servidor-é.example.test:445") == SMB.Server(host: "servidor-é.example.test", port: 445))
+    }
+
     @Test("parses the domain") func parsesDomain() {
         #expect(SMB.Server("CORP;example.test") == SMB.Server(host: "example.test", domain: "CORP"))
         #expect(SMB.Server("CORP;[fe80::1]:445") == SMB.Server(host: "fe80::1", port: 445, domain: "CORP"))
