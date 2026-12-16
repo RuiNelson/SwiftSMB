@@ -481,6 +481,46 @@ private extension StringProtocol {
     }
 }
 
+/// Validation of the IPv6 hosts of a string form.
+private extension StringProtocol {
+    /// Whether this is an IPv6 address, with or without a `%zone`, and without brackets.
+    var isIPv6Host: Bool {
+        let zone = drop { $0 != "%" }
+        // A colon in the zone is a port that was added without brackets.
+        guard zone.isEmpty || (zone.count > 1 && !zone.contains(":")) else { return false }
+        return self[..<zone.startIndex].isIPv6Address
+    }
+
+    /// Whether this is an IPv6 address in one of the text forms of RFC 4291, section 2.2.
+    private var isIPv6Address: Bool {
+        guard !isEmpty, !hasPrefix(":") || hasPrefix("::"), !hasSuffix(":") || hasSuffix("::") else { return false }
+
+        // A `::` leaves one empty part, or two when it starts or ends the address.
+        var parts = split(separator: ":", omittingEmptySubsequences: false)[...]
+        if hasPrefix("::") { parts.removeFirst() }
+        if hasSuffix("::") { parts.removeLast() }
+        let gaps = parts.count(where: \.isEmpty)
+
+        var groups = parts.count - gaps
+        // The last 32 bits can be written as an IPv4 address, which takes the place of two groups.
+        if let last = parts.last, last.isIPv4Address {
+            parts.removeLast()
+            groups += 1
+        }
+        guard parts.allSatisfy({ $0.count <= 4 && $0.allSatisfy { $0.isASCII && $0.isHexDigit } }) else { return false }
+        return gaps == 0 ? groups == 8 : gaps == 1 && groups < 8
+    }
+
+    /// Whether this is an IPv4 address in dotted decimal form.
+    private var isIPv4Address: Bool {
+        let parts = split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count == 4 && parts.allSatisfy { part in
+            let hasLeadingZero = part.count > 1 && part.first == "0"
+            return !hasLeadingZero && part.allSatisfy { $0.isASCII && $0.isNumber } && UInt8(part) != nil
+        }
+    }
+}
+
 extension SMB.Server: CustomStringConvertible {
     /// Creates a server from its string form: `[domain;]host[:port]`, with an IPv6 host in brackets.
     ///
@@ -495,8 +535,8 @@ extension SMB.Server: CustomStringConvertible {
     /// an empty domain, which is not the same as no domain.
     ///
     /// - Parameter string: The string to parse.
-    /// - Returns: `nil` when the host is empty, contains white space or `;`, or when the port is not a number from 1 to
-    /// 65535.
+    /// - Returns: `nil` when the host is empty, contains white space or `;`, or has more than one colon and is not an
+    /// IPv6 address, or when the port is not a number from 1 to 65535.
     public init?(_ string: String) {
         var domain: String?
         var address = string[...]
@@ -531,13 +571,8 @@ extension SMB.Server: CustomStringConvertible {
         else {
             host = address
             portText = nil
-            // Two or more colons: it can only be a bare IPv6 address (the part before any `%zone` is hex, `:` and `.`).
-            // A colon in the zone is a port that was added without brackets.
-            if host.contains(":") {
-                let zone = host.drop { $0 != "%" }
-                guard host[..<zone.startIndex].allSatisfy({ $0.isHexDigit || $0 == ":" || $0 == "." }),
-                      !zone.contains(":") else { return nil }
-            }
+            // Two or more colons: it can only be a bare IPv6 address.
+            guard !host.contains(":") || host.isIPv6Host else { return nil }
         }
 
         guard !host.isEmpty, !host.contains("[") else { return nil }

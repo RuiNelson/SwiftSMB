@@ -782,6 +782,44 @@ struct SMBServerStringTests {
         #expect(SMB.Server("fe80::1%en0:445") == nil)
     }
 
+    @Test("accepts every text form of a bare IPv6 address") func acceptsIPv6Addresses() {
+        for string in [
+            "::",
+            "::1",
+            "fe80::",
+            "2001:DB8::a:b",
+            "1:2:3:4:5:6:7:8",
+            "1:2:3:4:5:6:7::",
+            "::2:3:4:5:6:7:8",
+            "::ffff:192.168.1.1",
+            "1:2:3:4:5:6:192.168.1.1",
+        ] {
+            #expect(SMB.Server(string) == SMB.Server(host: string), "\(string)")
+        }
+    }
+
+    @Test("rejects text with several colons that is not an IPv6 address") func rejectsInvalidIPv6Addresses() {
+        for string in [
+            "192.168.1.1:4445:1",
+            "10.0.0.5::445",
+            "1:2:3",
+            "dead::beef::1",
+            ":::",
+            "1:2:",
+            ":1:2",
+            "1:2:3:4:5:6:7:8:9",
+            "1:2:3:4:5:6:7:8::",
+            "12345::",
+            "::1.2.3.256",
+            "::1.2.3",
+            "1.2.3.4::",
+            "１::２",
+            "fe80::1%",
+        ] {
+            #expect(SMB.Server(string) == nil, "\(string)")
+        }
+    }
+
     @Test("parses the domain") func parsesDomain() {
         #expect(SMB.Server("CORP;example.test") == SMB.Server(host: "example.test", domain: "CORP"))
         #expect(SMB.Server("CORP;[fe80::1]:445") == SMB.Server(host: "fe80::1", port: 445, domain: "CORP"))
