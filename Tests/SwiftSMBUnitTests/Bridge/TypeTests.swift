@@ -847,6 +847,11 @@ struct SMBServerStringTests {
         #expect(SMB.Server("CORP;example.test") == SMB.Server(host: "example.test", domain: "CORP"))
         #expect(SMB.Server("CORP;[fe80::1]:445") == SMB.Server(host: "fe80::1", port: 445, domain: "CORP"))
         #expect(SMB.Server("a%3Bb%3Ac%2Fd%25e;h")?.domain == "a;b:c/d%e")
+        #expect(SMB.Server("caf%C3%A9;h")?.domain == "café")
+        #expect(SMB.Server("100%;h")?.domain == "100%")
+        #expect(SMB.Server("\u{FFFD};h")?.domain == "\u{FFFD}")
+        #expect(SMB.Server("%FF;h") == nil)
+        #expect(SMB.Server("caf%C3;h") == nil)
         #expect(SMB.Server(";h")?.domain == "")
         #expect(SMB.Server("h")?.domain == nil)
     }

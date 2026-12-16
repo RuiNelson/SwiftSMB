@@ -451,8 +451,9 @@ private extension StringProtocol {
         return result
     }
 
-    /// Reverses ``delimiterEscaped``; a `%` not followed by two hexadecimal digits stays as it is.
-    var delimiterUnescaped: String {
+    /// Reverses ``delimiterEscaped``; a `%` not followed by two hexadecimal digits stays as it is. `nil` when the
+    /// escapes don't give valid UTF-8.
+    var delimiterUnescaped: String? {
         let bytes = Array(utf8)
         var output: [UInt8] = []
         output.reserveCapacity(bytes.count)
@@ -468,7 +469,9 @@ private extension StringProtocol {
                 index += 1
             }
         }
-        return .init(decoding: output, as: UTF8.self)
+        // Decoding replaces invalid bytes, so the result only has the same bytes when all of them were valid.
+        let decoded = String(decoding: output, as: UTF8.self)
+        return decoded.utf8.elementsEqual(output) ? decoded : nil
     }
 
     private static func hexValue(_ byte: UInt8) -> UInt8? {
@@ -536,13 +539,14 @@ extension SMB.Server: CustomStringConvertible {
     ///
     /// - Parameter string: The string to parse.
     /// - Returns: `nil` when the host is empty or contains white space, a control character or any of `;[]/\@`, when a
-    /// host in brackets or with more than one colon is not an IPv6 address, or when the port is not a number from 1 to
-    /// 65535.
+    /// host in brackets or with more than one colon is not an IPv6 address, when the port is not a number from 1 to
+    /// 65535, or when the escapes in the domain don't give valid UTF-8.
     public init?(_ string: String) {
         var domain: String?
         var address = string[...]
         if let semicolon = address.firstIndex(of: ";") {
-            domain = address[..<semicolon].delimiterUnescaped
+            guard let unescaped = address[..<semicolon].delimiterUnescaped else { return nil }
+            domain = unescaped
             address = address[address.index(after: semicolon)...]
         }
 
