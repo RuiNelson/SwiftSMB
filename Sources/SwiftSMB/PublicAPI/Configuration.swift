@@ -535,8 +535,8 @@ extension SMB.Server: CustomStringConvertible {
     /// an empty domain, which is not the same as no domain.
     ///
     /// - Parameter string: The string to parse.
-    /// - Returns: `nil` when the host is empty, contains white space or `;`, or has more than one colon and is not an
-    /// IPv6 address, or when the port is not a number from 1 to 65535.
+    /// - Returns: `nil` when the host is empty or contains white space or `;`, when a host in brackets or with more
+    /// than one colon is not an IPv6 address, or when the port is not a number from 1 to 65535.
     public init?(_ string: String) {
         var domain: String?
         var address = string[...]
@@ -553,6 +553,8 @@ extension SMB.Server: CustomStringConvertible {
         if address.hasPrefix("[") {
             guard let close = address.firstIndex(of: "]") else { return nil }
             host = address[address.index(after: address.startIndex) ..< close]
+            // Anything else could hold a colon, which `address` would take for the start of a port.
+            guard host.isIPv6Host else { return nil }
             let rest = address[address.index(after: close)...]
             if rest.isEmpty {
                 portText = nil

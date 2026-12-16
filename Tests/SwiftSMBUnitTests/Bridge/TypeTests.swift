@@ -820,6 +820,12 @@ struct SMBServerStringTests {
         }
     }
 
+    @Test("accepts only IPv6 addresses in brackets") func acceptsOnlyIPv6InBrackets() {
+        for string in ["[a:1]", "[files.example.test:445]", "[host]", "[host]:445", "[192.168.1.1]", "[%en0]"] {
+            #expect(SMB.Server(string) == nil, "\(string)")
+        }
+    }
+
     @Test("parses the domain") func parsesDomain() {
         #expect(SMB.Server("CORP;example.test") == SMB.Server(host: "example.test", domain: "CORP"))
         #expect(SMB.Server("CORP;[fe80::1]:445") == SMB.Server(host: "fe80::1", port: 445, domain: "CORP"))
