@@ -881,6 +881,18 @@ struct SMBServerStringTests {
         }
     }
 
+    // U+0600 joins the character after it, and U+0301 the one before it, into a single `Character`.
+    @Test("finds delimiters next to characters that join them") func findsJoinedDelimiters() {
+        #expect(SMB.Server("CORP\u{600};h") == SMB.Server(host: "h", domain: "CORP\u{600}"))
+        #expect(SMB.Server("CORP;\u{301}h") == SMB.Server(host: "\u{301}h", domain: "CORP"))
+        #expect(SMB.Server("h\u{600}:445") == SMB.Server(host: "h\u{600}", port: 445))
+        #expect(SMB.Server("[fe80::1%en0\u{600}]:445") == SMB.Server(host: "fe80::1%en0\u{600}", port: 445))
+        #expect(SMB.Server("CORP;h\u{600};x") == nil)
+        #expect(SMB.Server("h\u{600} x") == nil)
+        #expect(SMB.Server("h:\u{301}x:\u{301}y") == nil)
+        #expect(SMB.Server("fe80::1%en0\u{600}:445") == nil)
+    }
+
     @Test("description round-trips") func descriptionRoundTrips() {
         for string in [
             "example.test",
@@ -919,6 +931,9 @@ struct SMBServerStringTests {
             SMB.Server(host: "fe80::1", port: 445, domain: "CORP"),
             SMB.Server(host: "example.test", domain: ""),
             SMB.Server(host: "example.test", domain: "we;ird:do/main%41 é"),
+            SMB.Server(host: "example.test", domain: "CORP\u{600}"),
+            SMB.Server(host: "example.test", domain: ";\u{301}:\u{301}%\u{301}"),
+            SMB.Server(host: "\u{301}example.test", domain: "CORP"),
         ]
         for server in servers {
             #expect(SMB.Server(server.description) == server, "\(server.description)")

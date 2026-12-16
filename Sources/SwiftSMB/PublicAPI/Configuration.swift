@@ -439,13 +439,13 @@ private extension StringProtocol {
     /// Escapes `%`, `;`, `:` and `/` as `%XX`, so the part can be told apart from the delimiters around it.
     var delimiterEscaped: String {
         var result = ""
-        for character in self {
-            switch character {
+        for scalar in unicodeScalars {
+            switch scalar {
             case "%": result += "%25"
             case ";": result += "%3B"
             case ":": result += "%3A"
             case "/": result += "%2F"
-            default: result.append(character)
+            default: result.unicodeScalars.append(scalar)
             }
         }
         return result
@@ -490,7 +490,7 @@ private extension StringProtocol {
     var isIPv6Host: Bool {
         let zone = drop { $0 != "%" }
         // A colon in the zone is a port that was added without brackets.
-        guard zone.isEmpty || (zone.count > 1 && !zone.contains(":")) else { return false }
+        guard zone.isEmpty || (zone.count > 1 && !zone.unicodeScalars.contains(":")) else { return false }
         return self[..<zone.startIndex].isIPv6Address
     }
 
@@ -542,25 +542,27 @@ extension SMB.Server: CustomStringConvertible {
     /// host in brackets or with more than one colon is not an IPv6 address, when the port is not a number from 1 to
     /// 65535, or when the escapes in the domain don't give valid UTF-8.
     public init?(_ string: String) {
+        // Delimiters are looked up as Unicode scalars: next to a combining mark, for example, they are only a part of a
+        // `Character`.
         var domain: String?
         var address = string[...]
-        if let semicolon = address.firstIndex(of: ";") {
+        if let semicolon = address.unicodeScalars.firstIndex(of: ";") {
             guard let unescaped = address[..<semicolon].delimiterUnescaped else { return nil }
             domain = unescaped
-            address = address[address.index(after: semicolon)...]
+            address = address[address.unicodeScalars.index(after: semicolon)...]
         }
 
-        guard !address.contains(where: { $0.isWhitespace || $0.isNewline || $0 == ";" }) else { return nil }
+        guard !address.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0 == ";" }) else { return nil }
 
         let host: Substring
         let portText: Substring?
 
         if address.hasPrefix("[") {
-            guard let close = address.firstIndex(of: "]") else { return nil }
+            guard let close = address.unicodeScalars.firstIndex(of: "]") else { return nil }
             host = address[address.index(after: address.startIndex) ..< close]
             // Anything else could hold a colon, which `address` would take for the start of a port.
             guard host.isIPv6Host else { return nil }
-            let rest = address[address.index(after: close)...]
+            let rest = address[address.unicodeScalars.index(after: close)...]
             if rest.isEmpty {
                 portText = nil
             }
@@ -571,15 +573,16 @@ extension SMB.Server: CustomStringConvertible {
                 return nil
             }
         }
-        else if address.lazy.count(where: { $0 == ":" }) == 1, let colon = address.firstIndex(of: ":") {
+        else if address.unicodeScalars.lazy.count(where: { $0 == ":" }) == 1,
+                let colon = address.unicodeScalars.firstIndex(of: ":") {
             host = address[..<colon]
-            portText = address[address.index(after: colon)...]
+            portText = address[address.unicodeScalars.index(after: colon)...]
         }
         else {
             host = address
             portText = nil
             // Two or more colons: it can only be a bare IPv6 address.
-            guard !host.contains(":") || host.isIPv6Host else { return nil }
+            guard !host.unicodeScalars.contains(":") || host.isIPv6Host else { return nil }
         }
 
         guard !host.isEmpty, !host.unicodeScalars.contains(where: {
