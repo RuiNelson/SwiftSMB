@@ -1,23 +1,19 @@
 name: Documentation
 
-# Builds the DocC documentation of SwiftSMB, SwiftSMBAVFoundation and SwiftSMBEXIFKit as one website. Pushes to main
-# publish it on GitHub Pages, at https://ruinelson.github.io/SwiftSMB/. Pull requests only build it, with warnings as
-# errors, so a broken link or a symbol that no longer exists is caught before it is merged.
+# Builds the DocC documentation of SwiftSMB, SwiftSMBAVFoundation and SwiftSMBEXIFKit as one website, and publishes it on
+# GitHub Pages, at https://ruinelson.github.io/SwiftSMB/. It runs when a release is published, from the release's tag, or
+# by hand. Warnings are errors, so a broken link or a symbol that no longer exists stops the site from being published:
+# nothing checks them before the release.
 #
-# One-time setup: in the repository's Settings > Pages, set "Source" to "GitHub Actions".
+# One-time setup, in the repository's Settings: in Pages, set "Source" to "GitHub Actions"; in Environments >
+# github-pages, allow deployments from tags that match `v*`, besides the main branch.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    paths:
-      - "Sources/**"
-      - "Package.swift"
-      - "build-docs.sh"
-      - ".github/workflows/docs.yml"
+  release:
+    types: [published]
   workflow_dispatch:
 
 concurrency:
-  group: pages-${{ github.ref }}
+  group: pages
   cancel-in-progress: true
 
 env:
@@ -47,14 +43,12 @@ jobs:
         run: ./build-docs.sh .build/docs --warnings-as-errors
 
       - name: Upload the site
-        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v4
         with:
           path: .build/docs
 
   deploy:
     name: Publish to GitHub Pages
-    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-24.04
     permissions:
