@@ -17,6 +17,7 @@ if let thumbnail = try await metadata.readThumbnail() {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("IMG_0001-thumbnail.jpg")
     try thumbnail.write(to: url)
     print("Thumbnail: \(thumbnail.count) bytes, saved to \(url.path)")
-} else {
+}
+else {
     print("This photo has no embedded thumbnail")
 }

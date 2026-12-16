@@ -47,4 +47,5 @@ print("\(info.size) bytes, last written \(info.modificationTime)")
 try await connection.changeAttributes(at: "Tutorial/Notes/todo.txt") { attributes in
     attributes.union(.hidden)
 }
-print(try await connection.attributes(at: "Tutorial/Notes/todo.txt").contains(.hidden))
+
+try await print(connection.attributes(at: "Tutorial/Notes/todo.txt").contains(.hidden))

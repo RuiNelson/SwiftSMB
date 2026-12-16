@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// CacheReportsTests.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 import SwiftSMB
 import Testing
@@ -287,10 +279,10 @@ struct CacheReportsTests {
             #expect(data == Self.payload.prefix(10))
             // Whatever the rename did, the read's bytes may have reached the old path late: it is invalidated after.
             let afterStore = eventsAfter({
-                if case .storeBlock = $0 {
+                switch $0 {
+                case .storeBlock:
                     true
-                }
-                else {
+                default:
                     false
                 }
             }, in: events)

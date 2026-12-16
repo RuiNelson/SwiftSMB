@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Connection-Cache.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 public extension SMB.Connection {
     /// Attaches `cache`, replacing any cache already attached.
     ///

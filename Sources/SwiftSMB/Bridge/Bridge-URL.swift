@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Bridge-URL.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 import SMB2
 import SMB2.Raw
@@ -21,7 +13,7 @@ extension Bridge {
         }
 
         defer { smb2_destroy_url(rawURL) }
-        return SMB2URL(rawURL.pointee)
+        return .init(rawURL.pointee)
     }
 
     /// Parses an SMB URL into Swift-friendly URL components.

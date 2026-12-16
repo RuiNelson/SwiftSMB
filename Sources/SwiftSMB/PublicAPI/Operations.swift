@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Operations.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 
 public extension SMB {
@@ -82,7 +74,7 @@ public extension SMB {
             )
             let maxReadSize = try await Bridge.maxReadSize(context: context)
             let maxWriteSize = try await Bridge.maxWriteSize(context: context)
-            return Connection(
+            return .init(
                 server: server,
                 share: share,
                 configuration: configuration,

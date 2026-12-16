@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Configuration.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import SMB2
 
 public extension SMB {
@@ -435,7 +427,188 @@ public extension SMB {
 
         /// The bridge representation for this security mode.
         var bridgeValue: Bridge.SecurityMode {
-            Bridge.SecurityMode(rawValue: rawValue)
+            .init(rawValue: rawValue)
         }
+    }
+}
+
+// MARK: - String conversion
+
+/// Percent-escaping for the parts of a string form that sit before a delimiter (`;`, `:` and `/`).
+private extension StringProtocol {
+    /// Escapes `%`, `;`, `:` and `/` as `%XX`, so the part can be told apart from the delimiters around it.
+    var delimiterEscaped: String {
+        var result = ""
+        for scalar in unicodeScalars {
+            switch scalar {
+            case "%": result += "%25"
+            case ";": result += "%3B"
+            case ":": result += "%3A"
+            case "/": result += "%2F"
+            default: result.unicodeScalars.append(scalar)
+            }
+        }
+        return result
+    }
+
+    /// Reverses ``delimiterEscaped``; a `%` not followed by two hexadecimal digits stays as it is. `nil` when the
+    /// escapes don't give valid UTF-8.
+    var delimiterUnescaped: String? {
+        let bytes = Array(utf8)
+        var output: [UInt8] = []
+        output.reserveCapacity(bytes.count)
+        var index = 0
+        while index < bytes.count {
+            if bytes[index] == UInt8(ascii: "%"), index + 2 < bytes.count,
+               let high = Self.hexValue(bytes[index + 1]), let low = Self.hexValue(bytes[index + 2]) {
+                output.append(high << 4 | low)
+                index += 3
+            }
+            else {
+                output.append(bytes[index])
+                index += 1
+            }
+        }
+        // Decoding replaces invalid bytes, so the result only has the same bytes when all of them were valid.
+        let decoded = String(decoding: output, as: UTF8.self)
+        return decoded.utf8.elementsEqual(output) ? decoded : nil
+    }
+
+    private static func hexValue(_ byte: UInt8) -> UInt8? {
+        switch byte {
+        case UInt8(ascii: "0") ... UInt8(ascii: "9"): byte - UInt8(ascii: "0")
+        case UInt8(ascii: "a") ... UInt8(ascii: "f"): byte - UInt8(ascii: "a") + 10
+        case UInt8(ascii: "A") ... UInt8(ascii: "F"): byte - UInt8(ascii: "A") + 10
+        default: nil
+        }
+    }
+}
+
+/// Validation of the IPv6 hosts of a string form.
+private extension StringProtocol {
+    /// Whether this is an IPv6 address, with or without a `%zone`, and without brackets.
+    var isIPv6Host: Bool {
+        let zone = drop { $0 != "%" }
+        // A colon in the zone is a port that was added without brackets.
+        guard zone.isEmpty || (zone.count > 1 && !zone.unicodeScalars.contains(":")) else { return false }
+        return self[..<zone.startIndex].isIPv6Address
+    }
+
+    /// Whether this is an IPv6 address in one of the text forms of RFC 4291, section 2.2.
+    private var isIPv6Address: Bool {
+        guard !isEmpty, !hasPrefix(":") || hasPrefix("::"), !hasSuffix(":") || hasSuffix("::") else { return false }
+
+        // A `::` leaves one empty part, or two when it starts or ends the address.
+        var parts = split(separator: ":", omittingEmptySubsequences: false)[...]
+        if hasPrefix("::") { parts.removeFirst() }
+        if hasSuffix("::") { parts.removeLast() }
+        let gaps = parts.count(where: \.isEmpty)
+
+        var groups = parts.count - gaps
+        // The last 32 bits can be written as an IPv4 address, which takes the place of two groups.
+        if let last = parts.last, last.isIPv4Address {
+            parts.removeLast()
+            groups += 1
+        }
+        guard parts.allSatisfy({ $0.count <= 4 && $0.allSatisfy { $0.isASCII && $0.isHexDigit } }) else { return false }
+        return gaps == 0 ? groups == 8 : gaps == 1 && groups < 8
+    }
+
+    /// Whether this is an IPv4 address in dotted decimal form.
+    private var isIPv4Address: Bool {
+        let parts = split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count == 4 && parts.allSatisfy { part in
+            let hasLeadingZero = part.count > 1 && part.first == "0"
+            return !hasLeadingZero && part.allSatisfy { $0.isASCII && $0.isNumber } && UInt8(part) != nil
+        }
+    }
+}
+
+extension SMB.Server: CustomStringConvertible {
+    /// Creates a server from its string form: `[domain;]host[:port]`, with an IPv6 host in brackets.
+    ///
+    /// ```swift
+    /// let server = SMB.Server("192.168.1.1:4445")
+    /// let corporate = SMB.Server("CORP;files.example.test")
+    /// ```
+    ///
+    /// The host is `host`, `[ipv6]`, or a bare IPv6 address (which has more than one colon and so cannot carry a port;
+    /// bracket it to add one). The domain, when there is one, comes first and ends at the first `;`. In it
+    /// `%`, `;`, `:` and `/` are written `%25`, `%3B`, `%3A` and `%2F`. A trailing `;` with nothing before it gives
+    /// an empty domain, which is not the same as no domain.
+    ///
+    /// - Parameter string: The string to parse.
+    /// - Returns: `nil` when the host is empty or contains white space, a control character or any of `;[]/\@`, when a
+    /// host in brackets or with more than one colon is not an IPv6 address, when the port is not a number from 1 to
+    /// 65535, or when the escapes in the domain don't give valid UTF-8.
+    public init?(_ string: String) {
+        // Delimiters are looked up as Unicode scalars: next to a combining mark, for example, they are only a part of a
+        // `Character`.
+        var domain: String?
+        var address = string[...]
+        if let semicolon = address.unicodeScalars.firstIndex(of: ";") {
+            guard let unescaped = address[..<semicolon].delimiterUnescaped else { return nil }
+            domain = unescaped
+            address = address[address.unicodeScalars.index(after: semicolon)...]
+        }
+
+        guard !address.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0 == ";" }) else { return nil }
+
+        let host: Substring
+        let portText: Substring?
+
+        if address.hasPrefix("[") {
+            guard let close = address.unicodeScalars.firstIndex(of: "]") else { return nil }
+            host = address[address.index(after: address.startIndex) ..< close]
+            // Anything else could hold a colon, which `address` would take for the start of a port.
+            guard host.isIPv6Host else { return nil }
+            let rest = address[address.unicodeScalars.index(after: close)...]
+            if rest.isEmpty {
+                portText = nil
+            }
+            else if rest.hasPrefix(":") {
+                portText = rest.dropFirst()
+            }
+            else {
+                return nil
+            }
+        }
+        else if address.unicodeScalars.lazy.count(where: { $0 == ":" }) == 1,
+                let colon = address.unicodeScalars.firstIndex(of: ":") {
+            host = address[..<colon]
+            portText = address[address.unicodeScalars.index(after: colon)...]
+        }
+        else {
+            host = address
+            portText = nil
+            // Two or more colons: it can only be a bare IPv6 address.
+            guard !host.unicodeScalars.contains(":") || host.isIPv6Host else { return nil }
+        }
+
+        guard !host.isEmpty, !host.unicodeScalars.contains(where: {
+            "[]/\\@".unicodeScalars.contains($0) || $0.properties.generalCategory == .control
+        }) else { return nil }
+
+        var port: Int?
+        if let portText {
+            guard !portText.isEmpty, portText.allSatisfy(\.isASCII), portText.allSatisfy(\.isNumber),
+                  let value = Int(portText), (1 ... 65535).contains(value) else { return nil }
+            port = value
+        }
+
+        self.init(host: String(host), port: port, domain: domain)
+    }
+
+    /// The string form of the server: `[domain;]host[:port]`, with an IPv6 host in brackets.
+    ///
+    /// ``init(_:)`` reads it back into a server with the same domain and the same host and port. A ``host`` that was
+    /// written with brackets, or with the port inside it, comes back in the plain form.
+    ///
+    /// This only holds for servers that ``init(_:)`` can describe. The string gives `nil`, or a different server, when
+    /// ``host`` is not one that ``init(_:)`` accepts, when ``port`` is not from 1 to 65535, or when there is a port
+    /// both in ``host`` and in ``port``.
+    public var description: String {
+        guard let domain else { return address }
+        return "\(domain.delimiterEscaped);\(address)"
     }
 }

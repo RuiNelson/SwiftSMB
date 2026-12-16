@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// SMBKeepAliveTests.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 @testable import SwiftSMB
 import Foundation
 import Testing
@@ -21,7 +13,7 @@ struct SMBKeepAliveTests {
         slowRoundTrip: TimeInterval = 5,
         problems: ProblemLog = ProblemLog()
     ) -> SMB.KeepAliveConfiguration {
-        SMB.KeepAliveConfiguration(interval: interval, timeout: timeout, slowRoundTrip: slowRoundTrip) { problem in
+        .init(interval: interval, timeout: timeout, slowRoundTrip: slowRoundTrip) { problem in
             problems.record(problem)
         }
     }
@@ -412,7 +404,7 @@ struct SMBKeepAliveTests {
     private func startedConnectionBox() async throws -> WeakConnection {
         let connection = try await connect()
         try connection.startKeepAlive(makeConfiguration())
-        return WeakConnection(connection)
+        return .init(connection)
     }
 
     private func waitUntil(_ condition: @escaping @Sendable () -> Bool) async throws {
@@ -463,10 +455,10 @@ private final class ProblemLog: @unchecked Sendable {
         problems.lock()
         defer { problems.unlock() }
         return values.count {
-            if case .slow = $0 {
+            switch $0 {
+            case .slow:
                 true
-            }
-            else {
+            default:
                 false
             }
         }
@@ -476,10 +468,10 @@ private final class ProblemLog: @unchecked Sendable {
         problems.lock()
         defer { problems.unlock() }
         return values.count {
-            if case .slow = $0 {
+            switch $0 {
+            case .slow:
                 false
-            }
-            else {
+            default:
                 true
             }
         }

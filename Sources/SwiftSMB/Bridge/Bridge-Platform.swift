@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Bridge-Platform.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 #if canImport(Android)
     import Android
 #endif

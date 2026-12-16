@@ -10,7 +10,8 @@ struct PlayerScreen: View {
     var body: some View {
         if let player {
             VideoPlayer(player: player)
-        } else {
+        }
+        else {
             ProgressView("Connecting…")
         }
     }

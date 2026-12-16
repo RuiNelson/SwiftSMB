@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Error.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 #if canImport(Android)
     import Android
 #endif
@@ -116,18 +108,22 @@ public extension SMB {
 
         /// The bridge operation that produced this error, if available.
         public var operation: String? {
-            if case let .invalidArgument(_, operation) = self {
-                return operation.description
+            switch self {
+            case let .invalidArgument(_, operation):
+                operation.description
+            default:
+                commonFields?.operation
             }
-            return commonFields?.operation
         }
 
         /// The human-readable detail message from the bridge, if available.
         public var message: String? {
-            if case let .invalidArgument(cause, _) = self {
-                return cause.description
+            switch self {
+            case let .invalidArgument(cause, _):
+                cause.description
+            default:
+                commonFields?.message
             }
-            return commonFields?.message
         }
 
         /// The operation and message shared by the bridge-originated error cases.

@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// ByteRanges.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 /// Operations on sorted lists of byte ranges that neither overlap nor touch.
 enum ByteRanges {
     /// `ranges` with `range` added, sorted and merged.

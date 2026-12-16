@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// BridgeTypes.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 #if canImport(Android)
     import Android
 #endif
@@ -62,7 +54,7 @@ extension Bridge {
 
         /// The signing negotiation flags configured with `smb2_set_security_mode`.
         var configuredSecurityMode: SecurityMode {
-            SecurityMode(rawValue: raw.pointee.security_mode)
+            .init(rawValue: raw.pointee.security_mode)
         }
 
         /// Clears the last error string, so a later failure is not reported with it.

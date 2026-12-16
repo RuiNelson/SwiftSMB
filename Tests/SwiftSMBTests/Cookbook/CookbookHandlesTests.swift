@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// CookbookHandlesTests.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 import SwiftSMB
 import Testing
@@ -360,7 +352,8 @@ struct CookbookHandlesTests {
     }
 }
 
-/// The `catalog` actor from the `contains(where:)` example in the file and directory handles article (`FileAndDirectoryHandles.md`).
+/// The `catalog` actor from the `contains(where:)` example in the file and directory handles article
+/// (`FileAndDirectoryHandles.md`).
 private actor CookbookBackupCatalog {
     private let names: Set<String> = []
 

@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Connection-Conv-Transfer.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 #if canImport(Android)
     import Android
 #endif
@@ -676,7 +668,7 @@ private struct ProgressTracker {
 
     /// Builds a `TransferResult` reflecting the bytes transferred so far.
     func result(cancelled: Bool) -> TransferResult {
-        TransferResult(transferred: transferred, cancelled: cancelled, averageSpeed: averageSpeed)
+        .init(transferred: transferred, cancelled: cancelled, averageSpeed: averageSpeed)
     }
 }
 
@@ -1654,7 +1646,7 @@ private func signedTransferOffset(_ offset: UInt64) throws -> Int64 {
 
 /// An EOF before the advertised length must not commit an incomplete atomic transfer.
 private func unexpectedTransferEOF(operation: SMB.Error.InvalidArgumentOperation) -> SMB.Error {
-    SMB.Error.posix(
+    .posix(
         code: POSIXErrorCode.EIO.rawValue,
         operation: operation.description,
         message: "Source ended before the expected transfer length"
@@ -1757,7 +1749,7 @@ private func localFileSize(for url: URL, operation: SMB.Error.InvalidArgumentOpe
         return size
     }
     if let size = attributes[.size] as? Int, size >= 0 {
-        return UInt64(size)
+        return .init(size)
     }
 
     throw SMB.Error.invalidArgument(cause: .unableToDetermineLocalFileSize, onOperation: operation)

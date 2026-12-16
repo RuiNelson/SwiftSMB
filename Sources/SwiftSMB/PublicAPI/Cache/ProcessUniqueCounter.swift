@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// ProcessUniqueCounter.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 /// Hands out increasing values, each one once in the process, for identifiers that must never repeat.
 final class ProcessUniqueCounter: Sendable {
     private let last: Protected<UInt64>

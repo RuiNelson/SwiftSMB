@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// LibraryVersion.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 public extension SMB {
     /// A semantic version of the libsmb2 C library that SwiftSMB is built on.
     struct LibraryVersion: Comparable, Hashable, CustomStringConvertible, CustomDebugStringConvertible, Sendable {

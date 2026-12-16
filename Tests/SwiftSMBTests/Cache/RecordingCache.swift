@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// RecordingCache.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 import SwiftSMB
 import Testing
@@ -315,9 +307,11 @@ extension Result where Failure == any Error {
     }
 
     var succeeded: Bool {
-        if case .success = self {
-            return true
+        switch self {
+        case .success:
+            true
+        default:
+            false
         }
-        return false
     }
 }

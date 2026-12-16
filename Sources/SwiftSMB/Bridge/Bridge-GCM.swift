@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Bridge-GCM.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import SMB2.GCM
 
 #if canImport(CryptoKit)

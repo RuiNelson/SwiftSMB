@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Connection+AVFoundation.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 #if canImport(AVFoundation) && !os(watchOS)
     import AVFoundation
     import Foundation
@@ -53,7 +45,8 @@
         /// Creates a player item that streams a media file from the SMB share.
         ///
         /// This is a shorthand for `AVPlayerItem(asset: makeAsset(at:contentType:))`. See
-        /// ``SwiftSMB/SMB/Connection/makeAsset(at:contentType:options:)`` for how the file is read and how errors are reported.
+        /// ``SwiftSMB/SMB/Connection/makeAsset(at:contentType:options:)`` for how the file is read and how errors are
+        /// reported.
         ///
         /// ```swift
         /// let player = AVPlayer(playerItem: connection.makePlayerItem(at: "Videos/holiday.mp4"))
@@ -65,7 +58,7 @@
         ///   - contentType: The file's media type, or `nil` to infer it from the path's extension.
         /// - Returns: A player item backed by the SMB file.
         func makePlayerItem(at path: String, contentType: UTType? = nil) -> AVPlayerItem {
-            AVPlayerItem(asset: makeAsset(at: path, contentType: contentType))
+            .init(asset: makeAsset(at: path, contentType: contentType))
         }
     }
 #endif

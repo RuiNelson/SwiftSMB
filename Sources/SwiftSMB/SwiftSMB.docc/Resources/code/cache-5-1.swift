@@ -12,8 +12,8 @@ try await connection.dumpToFile(Data(repeating: 0x2A, count: 4 * 1024 * 1024), t
 
 let clock = ContinuousClock()
 
-// Another client writes to the share while this one holds the file in its cache. Connect it first,
-// because connections forked while a cache is attached share the cache.
+// Another client writes to the share while this one holds the file in its cache. Connect it first, because connections
+// forked while a cache is attached share the cache.
 let other = try await connection.fork()
 defer { try? await other.disconnect() }
 
@@ -26,15 +26,15 @@ let cache = SMB.ReferenceCache(
     storage: storage,
     controlConnection: control,
     configuration: .init(
-        trustPolicy: .statOnServer,   // Stat a file on the server before answering from the cache.
-        revalidationInterval: 10,     // At most every 10 seconds per file.
+        trustPolicy: .statOnServer, // Stat a file on the server before answering from the cache.
+        revalidationInterval: 10, // At most every 10 seconds per file.
         metadata: .answer(for: 5, includingMissing: false), // Answer stat and listings from the last 5 seconds.
         pathMatching: .caseInsensitive // Photos/A.jpg and photos/a.jpg are the same file on most shares.
     )
 )
 connection.attachCache(cache)
 
-for attempt in 1...2 {
+for attempt in 1 ... 2 {
     let elapsed = try await clock.measure {
         _ = try await connection.loadFile(at: "Tutorial/cache-demo.bin")
     }

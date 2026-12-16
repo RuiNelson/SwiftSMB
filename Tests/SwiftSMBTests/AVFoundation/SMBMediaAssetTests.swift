@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// SMBMediaAssetTests.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 #if canImport(AVFoundation) && !os(watchOS)
     @testable import SwiftSMBAVFoundation
     import AVFoundation

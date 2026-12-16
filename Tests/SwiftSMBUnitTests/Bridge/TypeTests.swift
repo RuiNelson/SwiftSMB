@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// TypeTests.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 @testable import SwiftSMB
 import Foundation
 import SMB2
@@ -134,10 +126,10 @@ struct SMB2NodeTypeTests {
 
     @Test("unknown from unrecognized raw value") func unknownFromUnrecognizedRawValue() {
         let raw: UInt32 = 99
-        if case let .unknown(value) = Bridge.NodeType(rawValue: raw) {
+        switch Bridge.NodeType(rawValue: raw) {
+        case let .unknown(value):
             #expect(value == raw)
-        }
-        else {
+        default:
             Issue.record("Expected .unknown for raw value \(raw)")
         }
     }
@@ -775,6 +767,180 @@ struct SMBServerAddressTests {
     }
 }
 
+struct SMBServerStringTests {
+    @Test("parses host, host:port and IPv6 forms") func parsesForms() {
+        #expect(SMB.Server("example.test") == SMB.Server(host: "example.test"))
+        #expect(SMB.Server("192.168.1.1:4445") == SMB.Server(host: "192.168.1.1", port: 4445))
+        #expect(SMB.Server("[fe80::1]") == SMB.Server(host: "fe80::1"))
+        #expect(SMB.Server("[fe80::1]:445") == SMB.Server(host: "fe80::1", port: 445))
+        #expect(SMB.Server("fe80::1") == SMB.Server(host: "fe80::1"))
+    }
+
+    @Test("parses IPv6 zones, with a port only in brackets") func parsesZones() {
+        #expect(SMB.Server("fe80::1%en0") == SMB.Server(host: "fe80::1%en0"))
+        #expect(SMB.Server("[fe80::1%en0]:445") == SMB.Server(host: "fe80::1%en0", port: 445))
+        #expect(SMB.Server("fe80::1%en0:445") == nil)
+    }
+
+    @Test("accepts every text form of a bare IPv6 address") func acceptsIPv6Addresses() {
+        for string in [
+            "::",
+            "::1",
+            "fe80::",
+            "2001:DB8::a:b",
+            "1:2:3:4:5:6:7:8",
+            "1:2:3:4:5:6:7::",
+            "::2:3:4:5:6:7:8",
+            "::ffff:192.168.1.1",
+            "1:2:3:4:5:6:192.168.1.1",
+        ] {
+            #expect(SMB.Server(string) == SMB.Server(host: string), "\(string)")
+        }
+    }
+
+    @Test("rejects text with several colons that is not an IPv6 address") func rejectsInvalidIPv6Addresses() {
+        for string in [
+            "192.168.1.1:4445:1",
+            "10.0.0.5::445",
+            "1:2:3",
+            "dead::beef::1",
+            ":::",
+            "1:2:",
+            ":1:2",
+            "1:2:3:4:5:6:7:8:9",
+            "1:2:3:4:5:6:7:8::",
+            "12345::",
+            "::1.2.3.256",
+            "::1.2.3",
+            "1.2.3.4::",
+            "１::２",
+            "fe80::1%",
+        ] {
+            #expect(SMB.Server(string) == nil, "\(string)")
+        }
+    }
+
+    @Test("accepts only IPv6 addresses in brackets") func acceptsOnlyIPv6InBrackets() {
+        for string in ["[a:1]", "[files.example.test:445]", "[host]", "[host]:445", "[192.168.1.1]", "[%en0]"] {
+            #expect(SMB.Server(string) == nil, "\(string)")
+        }
+    }
+
+    @Test("rejects characters that no host has") func rejectsInvalidHostCharacters() {
+        for string in [
+            "host]",
+            "host]:445",
+            "host/share",
+            "\\\\host\\share",
+            "user@host",
+            "host\0",
+            "host\u{7F}:445",
+            "fe80::1%en/0",
+        ] {
+            #expect(SMB.Server(string) == nil, "\(string.debugDescription)")
+        }
+        #expect(SMB.Server("my_host-1.example.test") == SMB.Server(host: "my_host-1.example.test"))
+        #expect(SMB.Server("servidor-é.example.test:445") == SMB.Server(host: "servidor-é.example.test", port: 445))
+    }
+
+    @Test("parses the domain") func parsesDomain() {
+        #expect(SMB.Server("CORP;example.test") == SMB.Server(host: "example.test", domain: "CORP"))
+        #expect(SMB.Server("CORP;[fe80::1]:445") == SMB.Server(host: "fe80::1", port: 445, domain: "CORP"))
+        #expect(SMB.Server("a%3Bb%3Ac%2Fd%25e;h")?.domain == "a;b:c/d%e")
+        #expect(SMB.Server("caf%C3%A9;h")?.domain == "café")
+        #expect(SMB.Server("100%;h")?.domain == "100%")
+        #expect(SMB.Server("\u{FFFD};h")?.domain == "\u{FFFD}")
+        #expect(SMB.Server("%FF;h") == nil)
+        #expect(SMB.Server("caf%C3;h") == nil)
+        #expect(SMB.Server(";h")?.domain == "")
+        #expect(SMB.Server("h")?.domain == nil)
+    }
+
+    @Test("rejects malformed strings") func rejectsMalformed() {
+        for string in [
+            "",
+            ":445",
+            "host:",
+            "host:0",
+            "host:65536",
+            "host:abc",
+            "host:-1",
+            "host:+1",
+            "host:١٢٣",
+            "[fe80::1",
+            "[fe80::1]x",
+            "[]",
+            "[fe80::1]:",
+            "ho st",
+            "host:1:2x",
+            "a[b]",
+            "CORP;",
+            "a;b;c",
+        ] {
+            #expect(SMB.Server(string) == nil, "\(string)")
+        }
+    }
+
+    // U+0600 joins the character after it, and U+0301 the one before it, into a single `Character`.
+    @Test("finds delimiters next to characters that join them") func findsJoinedDelimiters() {
+        #expect(SMB.Server("CORP\u{600};h") == SMB.Server(host: "h", domain: "CORP\u{600}"))
+        #expect(SMB.Server("CORP;\u{301}h") == SMB.Server(host: "\u{301}h", domain: "CORP"))
+        #expect(SMB.Server("h\u{600}:445") == SMB.Server(host: "h\u{600}", port: 445))
+        #expect(SMB.Server("[fe80::1%en0\u{600}]:445") == SMB.Server(host: "fe80::1%en0\u{600}", port: 445))
+        #expect(SMB.Server("CORP;h\u{600};x") == nil)
+        #expect(SMB.Server("h\u{600} x") == nil)
+        #expect(SMB.Server("h:\u{301}x:\u{301}y") == nil)
+        #expect(SMB.Server("fe80::1%en0\u{600}:445") == nil)
+    }
+
+    @Test("description round-trips") func descriptionRoundTrips() {
+        for string in [
+            "example.test",
+            "192.168.1.1:4445",
+            "[fe80::1]",
+            "[fe80::1]:445",
+            "CORP;example.test:445",
+            ";example.test",
+            "a%3Bb%3Ac%2Fd%25e;[fe80::1]",
+        ] {
+            #expect(SMB.Server(string)?.description == string)
+        }
+    }
+
+    @Test("the description of an invalid server is not read back") func invalidServersAreNotReadBack() {
+        let servers = [
+            SMB.Server(host: ""),
+            SMB.Server(host: "ho st"),
+            SMB.Server(host: "a:b:c"),
+            SMB.Server(host: "example.test", port: 0),
+            SMB.Server(host: "example.test", port: -1),
+            SMB.Server(host: "example.test", port: 70000),
+            SMB.Server(host: "example.test:445", port: 445),
+            SMB.Server(host: "192.168.1.1:445", port: 445),
+            SMB.Server(host: "[fe80::1]:445", port: 445),
+        ]
+        for server in servers {
+            #expect(SMB.Server(server.description) == nil, "\(server.description)")
+        }
+    }
+
+    @Test("every field survives a round trip") func fieldsSurviveRoundTrip() {
+        let servers = [
+            SMB.Server(host: "example.test"),
+            SMB.Server(host: "example.test", port: 445),
+            SMB.Server(host: "fe80::1", port: 445, domain: "CORP"),
+            SMB.Server(host: "example.test", domain: ""),
+            SMB.Server(host: "example.test", domain: "we;ird:do/main%41 é"),
+            SMB.Server(host: "example.test", domain: "CORP\u{600}"),
+            SMB.Server(host: "example.test", domain: ";\u{301}:\u{301}%\u{301}"),
+            SMB.Server(host: "\u{301}example.test", domain: "CORP"),
+        ]
+        for server in servers {
+            #expect(SMB.Server(server.description) == server, "\(server.description)")
+        }
+    }
+}
+
 // MARK: - SMB.FilesystemStat
 
 struct SMBFilesystemStatTests {
@@ -784,7 +950,7 @@ struct SMBFilesystemStatTests {
         raw.f_frsize = blockSize
         raw.f_bfree = freeBlocks
         raw.f_bavail = availableBlocks
-        return SMB.FilesystemStat(Bridge.VFSStat(raw))
+        return .init(Bridge.VFSStat(raw))
     }
 
     @Test("byte counts multiply blocks by block size") func byteCountsMultiplyBlocksByBlockSize() {
@@ -809,7 +975,7 @@ struct StatAttributesTests {
         var raw = smb2_stat_64()
         raw.smb2_attributes = attributes
         raw.smb2_reparse_tag = reparseTag
-        return SMB.Stat(Bridge.Stat(raw))
+        return .init(Bridge.Stat(raw))
     }
 
     @Test("attributes are copied from the raw stat") func attributesAreCopied() {

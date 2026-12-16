@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Bridge-Links.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 #if canImport(Android)
     import Android
 #endif
@@ -57,7 +49,7 @@ extension Bridge {
         guard let destination = state.destination else {
             throw SMB.Error.unknown(operation: "smb2_readlink", message: "Server returned no link destination")
         }
-        return String(decoding: destination.utf8.prefix(bufferSize), as: UTF8.self)
+        return .init(decoding: destination.utf8.prefix(bufferSize), as: UTF8.self)
     }
 
     /// Reads the destination path of a symbolic link.

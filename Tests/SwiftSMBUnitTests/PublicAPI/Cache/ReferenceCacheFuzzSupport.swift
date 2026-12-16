@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// ReferenceCacheFuzzSupport.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 @testable import SwiftSMB
 import Foundation
 import SMB2
@@ -49,7 +41,7 @@ struct SeededGenerator: RandomNumberGenerator {
 
     /// A value in `range`.
     mutating func int(_ range: ClosedRange<Int>) -> Int {
-        Int.random(in: range, using: &self)
+        .random(in: range, using: &self)
     }
 
     /// `true` with the given probability.
@@ -152,7 +144,7 @@ enum CacheFuzz {
         raw.smb2_btime = birthTime
         raw.smb2_nlink = 1
         raw.smb2_attributes = attributes.rawValue
-        return SMB.Stat(Bridge.Stat(raw))
+        return .init(Bridge.Stat(raw))
     }
 
     /// A stat of a regular file.
@@ -302,7 +294,7 @@ enum CacheFuzz {
         metadata: SMB.ReferenceCache.MetadataPolicy = .neverAnswer,
         pathMatching: SMB.ReferenceCache.PathMatching = .exact
     ) -> SMB.ReferenceCache {
-        SMB.ReferenceCache(
+        .init(
             storage: SMB.InMemoryCacheStorage(byteBudget: byteBudget, maximumFileSize: maximumFileSize),
             configuration: .init(keepsUploads: keepsUploads, metadata: metadata, pathMatching: pathMatching)
         )
@@ -313,7 +305,7 @@ enum CacheFuzz {
         _ policy: SMB.ReferenceCache.TrustPolicy,
         revalidationInterval: TimeInterval?
     ) -> SMB.ReferenceCache {
-        SMB.ReferenceCache(
+        .init(
             checkedConfiguration: .init(trustPolicy: policy, revalidationInterval: revalidationInterval),
             storage: SMB.InMemoryCacheStorage(),
             control: nil

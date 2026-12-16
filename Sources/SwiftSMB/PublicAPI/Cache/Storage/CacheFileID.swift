@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// CacheFileID.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 public extension SMB {
     /// Identifies one file whose bytes a cache keeps in a ``SMB/CacheStorage``.
     ///

@@ -17,8 +17,8 @@ do {
     defer { try? await connection.disconnect() }
 
     print("Connected to \(connection.share) on \(connection.server.host)")
-    print("Dialect: \(try await connection.negotiatedDialectKind)")
-    print("Server: \(try await connection.serverGUID)")
+    try await print("Dialect: \(connection.negotiatedDialectKind)")
+    try await print("Server: \(connection.serverGUID)")
 
     for entry in try await connection.listDirectory() {
         let kind = entry.stat.type == .directory ? "folder" : "file  "

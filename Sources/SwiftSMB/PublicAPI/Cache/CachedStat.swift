@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// CachedStat.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 public extension SMB {
     /// A stat answered by an ``SMB/BlockLevelReadCache``.
     enum CachedStat: Equatable, CustomDebugStringConvertible, Sendable {

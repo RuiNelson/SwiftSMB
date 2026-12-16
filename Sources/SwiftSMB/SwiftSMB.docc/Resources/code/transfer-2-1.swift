@@ -11,10 +11,10 @@ let localFolder = FileManager.default.temporaryDirectory.appendingPathComponent(
 try FileManager.default.createDirectory(at: localFolder, withIntermediateDirectories: true)
 
 let sourceURL = localFolder.appendingPathComponent("archive.bin")
-try Data((0..<8 * 1024 * 1024).map { UInt8(truncatingIfNeeded: $0) }).write(to: sourceURL)
+try Data((0 ..< 8 * 1024 * 1024).map { UInt8(truncatingIfNeeded: $0) }).write(to: sourceURL)
 
-// Copies the file to the share, one block of up to 1 MiB at a time. The progress closure runs after every block;
-// return `false` from it to stop.
+// Copies the file to the share, one block of up to 1 MiB at a time. The progress closure runs after every block; return
+// `false` from it to stop.
 try await connection.uploadFile(
     local: sourceURL,
     remote: "Tutorial/archive.bin",

@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Connection-Conv-Compare.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 
 public extension SMB {

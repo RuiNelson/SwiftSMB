@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// SimulatedServer.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 @testable import SwiftSMB
 import Foundation
 
@@ -52,7 +44,7 @@ struct ServerKey: Hashable, Comparable, CustomStringConvertible {
         guard let slash = scalars.lastIndex(of: Self.slash) else {
             return .root
         }
-        return ServerKey(scalars: Array(scalars[..<slash]))
+        return .init(scalars: Array(scalars[..<slash]))
     }
 
     /// Whether the key is `ancestor`, or lies under it. Everything lies under the root.
@@ -71,7 +63,7 @@ struct ServerKey: Hashable, Comparable, CustomStringConvertible {
 
     /// The key, which is `from` or lies under it, moved to the same place under `to`.
     func rebased(from: ServerKey, to: ServerKey) -> ServerKey {
-        ServerKey(scalars: to.scalars + scalars.dropFirst(from.scalars.count))
+        .init(scalars: to.scalars + scalars.dropFirst(from.scalars.count))
     }
 
     static func < (lhs: ServerKey, rhs: ServerKey) -> Bool {
@@ -79,7 +71,7 @@ struct ServerKey: Hashable, Comparable, CustomStringConvertible {
     }
 
     var description: String {
-        String(String.UnicodeScalarView(scalars.compactMap(Unicode.Scalar.init)))
+        .init(String.UnicodeScalarView(scalars.compactMap(Unicode.Scalar.init)))
     }
 }
 
@@ -166,7 +158,7 @@ struct SimulatedServer {
         case .caseAndNormalizationInsensitive:
             Self.simpleUppercased(path.precomposedStringWithCanonicalMapping)
         }
-        return ServerKey(scalars: folded.unicodeScalars.map(\.value))
+        return .init(scalars: folded.unicodeScalars.map(\.value))
     }
 
     /// The last component of `path`.
@@ -190,7 +182,7 @@ struct SimulatedServer {
                 result.append(scalar)
             }
         }
-        return String(result)
+        return .init(result)
     }
 
     // MARK: Reading

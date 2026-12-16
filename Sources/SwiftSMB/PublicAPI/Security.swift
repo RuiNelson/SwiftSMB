@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Security.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 import Foundation
 
 public extension SMB {
@@ -38,7 +30,7 @@ public extension SMB {
         }
 
         var bridgeValue: Bridge.SecurityIdentifier {
-            Bridge.SecurityIdentifier(
+            .init(
                 revision: revision,
                 identifierAuthority: identifierAuthority,
                 subauthorities: subauthorities
@@ -174,7 +166,7 @@ public extension SMB {
         }
 
         var bridgeValue: Bridge.AccessControlEntry {
-            Bridge.AccessControlEntry(
+            .init(
                 kind: kind.rawValue,
                 flags: flags.rawValue,
                 accessMask: accessMask.rawValue,
@@ -210,7 +202,7 @@ public extension SMB {
         }
 
         var bridgeValue: Bridge.AccessControlList {
-            Bridge.AccessControlList(revision: revision.rawValue, entries: entries.map(\.bridgeValue))
+            .init(revision: revision.rawValue, entries: entries.map(\.bridgeValue))
         }
     }
 
@@ -241,7 +233,7 @@ public extension SMB {
         }
 
         var bridgeValue: Bridge.SecurityDescriptor {
-            Bridge.SecurityDescriptor(
+            .init(
                 owner: owner?.bridgeValue,
                 group: group?.bridgeValue,
                 discretionaryAccessControlList: discretionaryAccessControlList?.bridgeValue

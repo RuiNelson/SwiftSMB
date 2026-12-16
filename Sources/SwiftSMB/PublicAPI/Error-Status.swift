@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// Error-Status.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 public extension SMB {
     enum SMBStatusSeverity: UInt32, Equatable, CaseIterable, CustomDebugStringConvertible, Sendable {
         case success = 0x0000_0000
@@ -1607,7 +1599,7 @@ public extension SMB {
         }
 
         public var severity: SMBStatusSeverity {
-            SMBStatusSeverity(rawValue: rawValue & SMBStatusSeverity.mask)!
+            .init(rawValue: rawValue & SMBStatusSeverity.mask)!
         }
 
         public var debugDescription: String {

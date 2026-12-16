@@ -1,11 +1,3 @@
-//
-// Part of SwiftSMB
-// OpenFileRegistry.swift
-//
-// Licensed under Apache License v2.0
-// Copyright its respective authors
-//
-
 /// The files open with one cache attachment, across the connection it was attached to and the forks that inherited it,
 /// with the path each one reports under.
 ///
@@ -481,7 +473,7 @@ private extension OpenFileRegistry {
         mutating func beginChange() -> ChangeTicket {
             nextChangeID += 1
             changes[nextChangeID] = OpenChange(snapshot: sequence)
-            return ChangeTicket(id: nextChangeID)
+            return .init(id: nextChangeID)
         }
 
         mutating func endChange(_ change: ChangeTicket) -> [String] {
@@ -572,7 +564,7 @@ private extension OpenFileRegistry {
                 }
             }
 
-            return Rename(from: from, to: to, files: moving, orphanedStrayPaths: orphaned)
+            return .init(from: from, to: to, files: moving, orphanedStrayPaths: orphaned)
         }
 
         mutating func finishRename(_ rename: Rename) -> [String] {
