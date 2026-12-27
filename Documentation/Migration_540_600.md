@@ -24,6 +24,8 @@ it cannot report are few, so check them first.
   calls it.
 - **Errors about the files of a transfer have a type of their own.** A missing source or an existing destination throws
   `SMBFileTransferErrors`, which `catch let error as SMBError` does not catch.
+- **The text of `SMBCredentials` includes the password.** It used to be redacted. See
+  [`debugDescription` is removed](#debugdescription-is-removed).
 
 ## Update the dependency
 
@@ -260,8 +262,10 @@ The types no longer conform to `CustomDebugStringConvertible`. Use `String(descr
 Swift then writes its own description. The text changes: an option set, for example, shows its `rawValue` instead of the names of
 its flags, and `SMBSecurityIdentifier` its fields instead of `S-1-1-0`.
 
-`SMBError`, `SMBStatus`, `SMBLocation`, and `SMBLibraryVersion` keep their `description`. `SMBCredentials` keeps its
-`debugDescription`, which leaves the password out.
+`SMBError`, `SMBStatus`, `SMBLocation`, and `SMBLibraryVersion` keep their `description`.
+
+**Printing or logging an `SMBCredentials` now shows its password.** Its `debugDescription` used to write `<redacted>` instead.
+Look for places that log credentials, or a value that holds them, before you update.
 
 ### `ReferenceCache.close()` is removed
 

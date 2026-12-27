@@ -37,7 +37,9 @@ public struct SMBLocation: Codable, Hashable, Equatable, Sendable {
 }
 
 /// Credentials used to authenticate with an SMB server.
-public struct SMBCredentials: Codable, CustomDebugStringConvertible, Equatable, Hashable, Sendable {
+///
+/// Printing or logging a value shows its password.
+public struct SMBCredentials: Codable, Equatable, Hashable, Sendable {
     /// The user name to authenticate as.
     public var user: String?
 
@@ -67,10 +69,6 @@ public struct SMBCredentials: Codable, CustomDebugStringConvertible, Equatable, 
         self.password = password
         self.domain = domain
         self.workstation = workstation
-    }
-
-    public var debugDescription: String {
-        "SMBCredentials(user: \(user ?? "nil"), password: <redacted>, domain: \(domain ?? "nil"), workstation: \(workstation ?? "nil"))"
     }
 }
 
