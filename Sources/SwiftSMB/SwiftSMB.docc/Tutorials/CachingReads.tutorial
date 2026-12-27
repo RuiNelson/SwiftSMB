@@ -78,8 +78,8 @@
 
         @Steps {
             @Step {
-                Detach it from the connection, then close it once the files that use it are closed. The control
-                connection is yours as well: disconnect it last.
+                Detach it from the connection and let it go: the storage evicts its bytes as it evicts any others, or
+                call `removeAll()` to drop them at once. The control connection is yours: close it last.
 
                 @Code(name: "main.swift", file: cache-5-1.swift)
             }

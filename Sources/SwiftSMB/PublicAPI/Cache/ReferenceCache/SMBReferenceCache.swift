@@ -17,7 +17,6 @@ import Foundation
 /// connection.attachCache(cache)
 /// // …
 /// connection.detachCache()
-/// await cache.close()
 /// try await control.close()
 /// ```
 ///
@@ -56,8 +55,14 @@ import Foundation
 ///
 /// Checks against the server need a connection of the cache's own, given to
 /// ``init(storage:controlConnection:configuration:)``. The caller opens that connection, typically by forking the
-/// connection the cache is for before attaching the cache, and disconnects it after closing the cache: neither
-/// ``close()`` nor disconnecting the connections the cache is attached to disconnects it.
+/// connection the cache is for before attaching the cache, and closes it once the cache is detached from every
+/// connection: closing the connections the cache is attached to does not close it. Checks still running when it closes
+/// fail, as checks the server could not answer do.
+///
+/// ## Lifetime
+///
+/// The cache has no `close()`. Releasing it leaves the bytes it stored in its ``SMBCacheStorage``, which evicts them as
+/// it evicts any others. Call ``removeAll()`` first to drop them at once.
 public actor SMBReferenceCache: SMBBlockLevelReadCache {
     // MARK: Limits
 
@@ -107,8 +112,6 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
     var checks: [String: RunningCheck] = [:]
     var nextCheckToken: UInt64 = 0
 
-    var isClosed = false
-
     #if canImport(Darwin)
         let memoryPressureObserver: MemoryPressureObserver
     #endif
@@ -137,8 +140,8 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
     /// before attaching any cache to that connection: a fork made while a cache is attached starts with that cache,
     /// and the control connection must not use one. Use `control` for nothing else afterwards.
     ///
-    /// `control` stays the caller's: the cache never disconnects it. Disconnect it after ``close()``, once the
-    /// cache is done with it.
+    /// `control` stays the caller's: the cache never closes it. Close it once the cache is detached from every
+    /// connection.
     ///
     /// - Parameters:
     ///   - storage: Where the bytes of cached files are kept. A new ``SMBInMemoryCacheStorage`` by default.
@@ -174,31 +177,6 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
                 }
             }
         #endif
-    }
-
-    /// Drops everything cached, its files' bytes in the storage included, and waits for the checks in flight to
-    /// finish.
-    ///
-    /// Call this when done with the cache, after detaching it from every connection; then disconnect the control
-    /// connection, if the cache has one, which this does not disconnect. Once this returns, the cache no longer
-    /// uses the control connection. A cache still attached goes on storing and answering, but every check that
-    /// needs the control connection fails from then on, dropping the bytes it was about. Closing more than once
-    /// does nothing.
-    public func close() async {
-        guard !isClosed else {
-            return
-        }
-
-        isClosed = true
-        let running = checks.values.map(\.task)
-        for task in running {
-            task.cancel()
-        }
-        removeAll()
-
-        for task in running {
-            await task.value
-        }
     }
 
     // MARK: BlockLevelReadCache: Blocks
@@ -584,8 +562,12 @@ extension SMBReferenceCache {
         listings.removeAll()
     }
 
-    /// Drops everything cached.
-    func removeAll() {
+    /// Drops everything cached, its files' bytes in the storage included. Reads already on their way when it does are
+    /// not kept when they arrive.
+    ///
+    /// The cache goes on working: what the connections read next is cached again. Releasing a cache does not do this:
+    /// its bytes stay in the storage until the storage evicts them.
+    public func removeAll() {
         for entry in files.values {
             storage.remove(entry.id)
         }

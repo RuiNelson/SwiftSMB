@@ -37,7 +37,6 @@ struct ReferenceCacheIntegrationTests {
             #expect(await retrieve(cache, path: path) == nil)
             #expect(await cache.cachedRanges(path: path) == [])
 
-            await cache.close()
             try await control.close()
         }
     }
@@ -59,7 +58,6 @@ struct ReferenceCacheIntegrationTests {
             try await connection.delete(path: path)
             #expect(await retrieve(cache, path: path) == nil)
 
-            await cache.close()
             try await control.close()
         }
     }
@@ -86,7 +84,6 @@ struct ReferenceCacheIntegrationTests {
 
             #expect(await retrieve(cache, path: path) == nil)
 
-            await cache.close()
             try await control.close()
         }
     }
@@ -115,13 +112,12 @@ struct ReferenceCacheIntegrationTests {
             #expect(await retrieve(cache, path: path, upTo: 100) == nil)
             #expect(await cache.cachedRanges(path: path) == [])
 
-            await cache.close()
             try await control.close()
         }
     }
 
-    @Test("closing the cache leaves the control connection open, and checks fail from then on")
-    func closeLeavesTheControlConnectionOpen() async throws {
+    @Test("checks fail once the control connection closes, and drop the bytes they were about")
+    func checksFailWithoutTheControlConnection() async throws {
         try await withReferenceCacheDirectory { connection, directory in
             let path = "\(directory)/file.bin"
             try await connection.dumpToFile(Self.payload, path: path)
@@ -132,16 +128,39 @@ struct ReferenceCacheIntegrationTests {
                 configuration: .init(trustPolicy: .statOnServer, revalidationInterval: 0)
             )
             try await feed(cache, from: connection, path: path)
+
+            // Dropping everything leaves the control connection open, and the cache working.
+            await cache.removeAll()
+            #expect(await retrieve(cache, path: path) == nil)
+            #expect(!control.closed)
+            try await feed(cache, from: connection, path: path)
             #expect(await retrieve(cache, path: path) == Self.payload)
 
-            await cache.close()
+            // Still attached somewhere, the cache stores, but cannot vouch for what it stores.
+            try await control.close()
+            #expect(await retrieve(cache, path: path) == nil)
+            #expect(await cache.cachedRanges(path: path) == [])
+        }
+    }
+
+    @Test("releasing the cache leaves its control connection open for the caller to close")
+    func releaseLeavesTheControlConnectionOpen() async throws {
+        try await withReferenceCacheDirectory { connection, directory in
+            let path = "\(directory)/file.bin"
+            try await connection.dumpToFile(Self.payload, path: path)
+
+            let control = try await connection.fork()
+            do {
+                let cache = SMBReferenceCache(
+                    controlConnection: control,
+                    configuration: .init(trustPolicy: .statOnServer, revalidationInterval: 0)
+                )
+                try await feed(cache, from: connection, path: path)
+                #expect(await retrieve(cache, path: path) == Self.payload)
+            }
+
             #expect(!control.closed)
             #expect(try await control.stat(path: path).size == UInt64(Self.payload.count))
-
-            // Still attached somewhere, the cache stores, but cannot vouch for what it stores.
-            try await feed(cache, from: connection, path: path)
-            #expect(await retrieve(cache, path: path) == nil)
-
             try await control.close()
         }
     }

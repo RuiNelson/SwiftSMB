@@ -76,7 +76,7 @@ extension SMBReferenceCache {
             return
         }
         let snapshot = CheckSnapshot(entry)
-        guard let control, !isClosed else {
+        guard let control, !control.closed else {
             failCheck(key, snapshot)
             return
         }

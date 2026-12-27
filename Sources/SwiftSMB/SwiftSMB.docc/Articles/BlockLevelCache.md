@@ -106,15 +106,15 @@ A file keeps the cache that was attached when it was opened until it closes. Det
 one, changes nothing for files already open; only files opened afterwards use no cache, or the new one.
 `hasCacheAttached()` tells you whether a connection has a cache attached.
 
-When you are done, detach the cache and close it once the files that use it are closed:
+When you are done, detach the cache and let it go:
 
 ```swift
 connection.detachCache()
-await cache.close()
 ```
 
-``SMBClient/close()`` and ``SMBClient/closeGracefully()`` detach the cache but do not close it,
-since other connections may still use it.
+``SMBClient/close()`` and ``SMBClient/closeGracefully()`` detach the cache as well. A cache has no `close()`: releasing it
+leaves the bytes it stored in its storage, which evicts them as it evicts any others. Call `await cache.removeAll()` to
+drop them at once; the cache goes on working afterwards.
 
 ### A configured cache with a control connection
 
@@ -155,12 +155,11 @@ Line by line:
 - `pathMatching: .caseInsensitive` lets `Photos/A.jpg` and `photos/a.JPG` share what is cached; see
   [Paths on SMB shares](#paths-on-smb-shares) for when that is right.
 
-The control connection stays yours: neither disconnecting the connection the cache is attached to nor `cache.close()`
-disconnects it. When done, detach the cache, close it, then disconnect the control connection:
+The control connection stays yours: closing the connection the cache is attached to does not close it. When done, detach
+the cache, then close the control connection:
 
 ```swift
 connection.detachCache()
-await cache.close()
 try await control.close()
 ```
 
@@ -436,7 +435,7 @@ stops reporting: the connection neither asks the cache about it nor hands over a
 ### Talking to the server
 
 A cache that checks files against the server needs a connection of its own. Fork the connection **before** attaching
-your cache, so that fork does not go through the cache itself, and disconnect it when you close the cache:
+your cache, so that fork does not go through the cache itself, and close it when you are done with the cache:
 
 ```swift
 let control = try await connection.fork()

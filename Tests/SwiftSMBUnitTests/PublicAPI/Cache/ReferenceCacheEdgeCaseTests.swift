@@ -369,8 +369,8 @@ struct ReferenceCacheBudgetTests {
         #expect(await cache.invariantViolations() == [])
     }
 
-    @Test("closing drops everything, refuses what was in flight, can be repeated, and leaves a working cache")
-    func close() async {
+    @Test("dropping everything refuses what was in flight, can be repeated, and leaves a working cache")
+    func removeAll() async {
         let cache = CacheFuzz.makeCache(metadata: .answer(for: 60, includingMissing: true))
         await CacheFuzz.cacheFile(cache, path: "f", contents: CacheFuzz.bytes(40))
         await cache.storeStat(CacheFuzz.file(size: 100), path: "f", request: nil)
@@ -378,8 +378,8 @@ struct ReferenceCacheBudgetTests {
         let inFlight = SMBCacheRequestID()
         _ = await cache.retrieveBlock(path: "f", offset: 50, upTo: 10, request: inFlight)
 
-        await cache.close()
-        await cache.close()
+        await cache.removeAll()
+        await cache.removeAll()
         #expect(await cache.files.isEmpty)
         #expect(await cache.stats.isEmpty)
         #expect(await cache.storedByteCount == 0)
@@ -400,8 +400,8 @@ struct ReferenceCacheBudgetTests {
 @Suite("ReferenceCache: more stores out of order")
 struct ReferenceCacheLateStoreTests {
     @Test(
-        "bytes read before a write, an append, or a close are refused when they arrive after it",
-        arguments: ["write", "append", "close"]
+        "bytes read before a write, an append, or dropping everything are refused when they arrive after it",
+        arguments: ["write", "append", "removeAll"]
     )
     func storeAfterChange(change: String) async {
         let cache = CacheFuzz.makeCache()
@@ -419,7 +419,7 @@ struct ReferenceCacheLateStoreTests {
             await cache.didAppend(path: path, byteCount: 5)
 
         default:
-            await cache.close()
+            await cache.removeAll()
             await CacheFuzz.stat(cache, CacheFuzz.file(size: 100), path: path)
         }
 

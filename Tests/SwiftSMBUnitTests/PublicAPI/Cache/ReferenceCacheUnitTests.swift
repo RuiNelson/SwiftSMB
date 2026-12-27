@@ -168,7 +168,9 @@ struct ReferenceCacheBlockStorageTests {
         #expect(await cache.storedByteCount == 0)
     }
 
-    @Test("caches sharing a storage keep their files apart, share its budget, and close without touching each other")
+    @Test(
+        "caches sharing a storage keep their files apart, share its budget, and drop everything without touching each other"
+    )
     func sharedStorage() async {
         let storage = SMBInMemoryCacheStorage(byteBudget: 100)
         let first = SMBReferenceCache(storage: storage, configuration: .init())
@@ -192,11 +194,29 @@ struct ReferenceCacheBlockStorageTests {
         #expect(await first.cachedRanges(path: "f") == [0 ..< 40])
         #expect(await second.cachedRanges(path: "f") == [])
 
-        // Closing drops only the closed cache's bytes.
-        await first.close()
+        // Dropping everything drops only that cache's bytes.
+        await first.removeAll()
         #expect(await second.cachedRanges(path: "g") == [0 ..< 40])
         #expect(await second.invariantViolations() == [])
         #expect(storage.byteCount == 40)
+    }
+
+    @Test("a released cache leaves its bytes in the storage, which evicts them as any others")
+    func releasedCache() async {
+        let storage = SMBInMemoryCacheStorage(byteBudget: 100)
+        weak var released: SMBReferenceCache?
+        do {
+            let cache = SMBReferenceCache(storage: storage, configuration: .init())
+            released = cache
+            await Fuzz.cacheFile(cache, path: "f", contents: bytes(80))
+        }
+        #expect(released == nil)
+        #expect(storage.byteCount == 80)
+
+        let next = SMBReferenceCache(storage: storage, configuration: .init())
+        await Fuzz.cacheFile(next, path: "f", contents: bytes(40, from: 100))
+        #expect(storage.byteCount == 40)
+        #expect(await Fuzz.retrieve(next, path: "f", upTo: 40) == bytes(40, from: 100))
     }
 }
 

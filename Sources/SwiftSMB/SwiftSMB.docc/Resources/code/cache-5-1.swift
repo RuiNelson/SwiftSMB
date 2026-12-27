@@ -46,8 +46,7 @@ try await other.dumpToFile(Data(repeating: 0x2B, count: 4 * 1024 * 1024), path: 
 let changed = try await connection.loadFile(path: "Tutorial/cache-demo.bin")
 print("Sees the new bytes: \(changed.first == 0x2B)")
 
-// Detach the cache, close it once the files that use it are closed, and only then disconnect its control connection.
+// Detach the cache before its control connection closes. Released, it leaves its bytes for the storage to evict.
 connection.detachCache()
-await cache.close()
 
 try await connection.delete(path: "Tutorial")

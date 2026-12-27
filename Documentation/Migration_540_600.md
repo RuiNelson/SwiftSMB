@@ -210,6 +210,31 @@ let revision = try await client.negotiatedDialectKind.rawValue
 
 Stored configurations need no migration: `SMBConfiguration` still encodes and decodes the `requiresSigning` key.
 
+### `ReferenceCache.close()` is removed
+
+- **Affects:** code that uses `SMB.ReferenceCache`
+- **Compiler error:** yes
+
+A cache no longer has `close()`, as in SwiftSFTP. Releasing it leaves the bytes it stored in its storage, which evicts
+them as it evicts any others. To drop them at once, call `removeAll()`, which is now public; the cache keeps working
+afterwards.
+
+```swift
+// 5.4.0
+connection.detachCache()
+await cache.close()
+try await control.disconnect()
+
+// 6.0.0
+client.detachCache()
+await cache.removeAll() // optional
+try await control.close()
+```
+
+The control connection is still yours to close. `close()` used to wait for the checks running over it; now those that are
+still running when you close it fail, as checks the server could not answer do. If several caches share a storage and you
+relied on `close()` to free the budget, call `removeAll()`.
+
 ## New in 6.0.0
 
 - `SMBClientProtocol`, `SMBFileProtocol`, and `SMBClientWithCache` describe the client and the file, so that you can write

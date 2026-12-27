@@ -285,7 +285,6 @@ func withCachedConnections(
 
     gated.openAll()
     try? await connection.close()
-    await cache.close()
     try? await control?.close()
     try? await truth.delete(path: directory)
     try? await truth.close()

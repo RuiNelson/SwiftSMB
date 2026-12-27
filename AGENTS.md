@@ -117,7 +117,7 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 │       │   ├── CacheReportsTests.swift       # Operation → cache calls, including failure paths.
 │       │   ├── EXIFKit+Cache.swift           # EXIFKit edits through a cached connection.
 │       │   ├── GatedCache.swift              # ReferenceCache wrapper that holds chosen calls; withCachedConnections helpers.
-│       │   ├── ReferenceCacheIntegrationTests.swift # statOnServer/sampleBlocks checks and close() against the server.
+│       │   ├── ReferenceCacheIntegrationTests.swift # statOnServer/sampleBlocks checks and the control connection's lifetime against the server.
 │       │   ├── ReferenceCacheRaceIntegrationTests.swift # Orderings forced with GatedCache on the live server.
 │       │   ├── ReferenceCacheDifferentialIntegrationTests.swift # Random operations, cached vs uncached connection.
 │       │   ├── ReferenceCachePolicyIntegrationTests.swift # Trust and metadata policies through a live connection.
@@ -246,6 +246,7 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 - A cache never makes an operation fail: on any doubt the connection reads from the server or reports an invalidation.
 - While a cache is attached, every readable open fstats the file (the ReferenceCache needs its version and size; libsmb2's handle keeps no times), and closing a written file stats it first. Samba refuses fstat on write-only handles, so that final stat goes by the file's current registry path. With no cache attached there is no extra round trip.
 - `OpenFileRegistry` matches renames and deletes byte by byte, but counts changes (and relates changes to renames) across paths that differ only in case or Unicode normalization.
+- `SMBReferenceCache` has no `close()`, like SwiftSFTP's: releasing it leaves its bytes in the storage, `removeAll()` drops them and keeps the cache working, and checks fail once the caller closes the control connection.
 - `ReferenceCache` keys paths per `PathMatching` (`.exact` by default), but every change drops all spellings that may name the same entry (equivalence key: case-folded and NFC). Lookups use `PathIndex` subtrees; never add a scan over every tracked file. `samplePlan` must stay proportional to the cached blocks, not the file's block grid.
 - `didRename` with identical `from` and `to` is a real change: Samba allows case-only renames and respells the stored name, so it drops metadata around the path (blocks are kept).
 - Samba refuses to rename or delete open files (SHARING_VIOLATION), so the orderings that need it are covered only by the simulation in `Tests/SwiftSMBUnitTests/PublicAPI/Cache`. Fuzz and simulation runs honour `SWIFTSMB_CACHE_FUZZ_SEED`, `_SCALE` and `_LOG_LINES`. For a long run (`_SCALE`), build them optimized, about four times as fast: `swift test -c release -Xswiftc -enable-testing --traits EXIFKit --filter 'Fuzz|Simulation'`. Checks made after every step go through `CheckedState`, which only saves working out again what did not change: keep new ones as cheap, as they run hundreds of thousands of times.
