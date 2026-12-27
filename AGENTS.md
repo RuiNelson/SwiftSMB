@@ -248,7 +248,7 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 - `OpenFileRegistry` matches renames and deletes byte by byte, but counts changes (and relates changes to renames) across paths that differ only in case or Unicode normalization.
 - `ReferenceCache` keys paths per `PathMatching` (`.exact` by default), but every change drops all spellings that may name the same entry (equivalence key: case-folded and NFC). Lookups use `PathIndex` subtrees; never add a scan over every tracked file. `samplePlan` must stay proportional to the cached blocks, not the file's block grid.
 - `didRename` with identical `from` and `to` is a real change: Samba allows case-only renames and respells the stored name, so it drops metadata around the path (blocks are kept).
-- Samba refuses to rename or delete open files (SHARING_VIOLATION), so the orderings that need it are covered only by the simulation in `Tests/SwiftSMBUnitTests/PublicAPI/Cache`. Fuzz and simulation runs honour `SWIFTSMB_CACHE_FUZZ_SEED`, `_SCALE` and `_LOG_LINES`.
+- Samba refuses to rename or delete open files (SHARING_VIOLATION), so the orderings that need it are covered only by the simulation in `Tests/SwiftSMBUnitTests/PublicAPI/Cache`. Fuzz and simulation runs honour `SWIFTSMB_CACHE_FUZZ_SEED`, `_SCALE` and `_LOG_LINES`. For a long run (`_SCALE`), build them optimized, about four times as fast: `swift test -c release -Xswiftc -enable-testing --traits EXIFKit --filter 'Fuzz|Simulation'`. Checks made after every step go through `CheckedState`, which only saves working out again what did not change: keep new ones as cheap, as they run hundreds of thousands of times.
 
 ## AVFoundation Integration
 

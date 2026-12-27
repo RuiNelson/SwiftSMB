@@ -98,9 +98,12 @@ struct ReferenceCacheInvariantFuzzTests {
         var open: [SMBCacheRequestID] = []
         var ended: [SMBCacheRequestID] = []
         var calls: [String] = []
+        var checked = CheckedState()
 
-        // Every byte ever handed over, by key and position: the cache can answer with nothing else.
-        var given: [String: [UInt64: Set<UInt8>]] = [:]
+        // Every run of bytes ever handed over, and which of them were for each key: the cache can answer with nothing
+        // else.
+        var runs: [(offset: UInt64, bytes: [UInt8])] = []
+        var given: [String: Set<Int>] = [:]
 
         func fail(_ step: Int, _ message: String) -> String {
             """
@@ -151,9 +154,21 @@ struct ReferenceCacheInvariantFuzzTests {
                         return fail(step, "an answer that runs past the file's known size of \(size)")
                     }
 
-                    let known = given[key] ?? [:]
-                    for (index, byte) in answer.enumerated()
-                        where known[offset + UInt64(index)]?.contains(byte) != true {
+                    let answered = [UInt8](answer)
+                    var isKnown = [Bool](repeating: false, count: answered.count)
+                    for run in given[key] ?? [] {
+                        let (start, bytes) = runs[run]
+                        let first = max(start, offset)
+                        let end = min(start + UInt64(bytes.count), offset + UInt64(answered.count))
+                        var position = first
+                        while position < end {
+                            if bytes[Int(position - start)] == answered[Int(position - offset)] {
+                                isKnown[Int(position - offset)] = true
+                            }
+                            position += 1
+                        }
+                    }
+                    if let index = isKnown.firstIndex(of: false) {
                         return fail(step, "byte \(offset + UInt64(index)) of the answer was never handed to the cache")
                     }
                 }
@@ -162,9 +177,8 @@ struct ReferenceCacheInvariantFuzzTests {
                 let data = generator.bytes(generator.pick([0, 1, 5, 30, 80]))
                 let isUpload = generator.chance(0.45)
                 let stored = isUpload ? nil : request(&generator)
-                for (index, byte) in data.enumerated() {
-                    given[key, default: [:]][offset + UInt64(index), default: []].insert(byte)
-                }
+                runs.append((offset, [UInt8](data)))
+                given[key, default: []].insert(runs.count - 1)
 
                 await cache.storeBlock(
                     data,
@@ -232,11 +246,8 @@ struct ReferenceCacheInvariantFuzzTests {
 
                 // The bytes of everything at or under the source may now be answered under the destination.
                 if !CachePath.sameBytes(CachePath.normalize(path), CachePath.normalize(destination)) {
-                    for (source, bytes) in given where CachePath.isPath(source, atOrUnder: key) {
-                        let moved = CachePath.rebase(source, from: key, to: target)
-                        for (position, values) in bytes {
-                            given[moved, default: [:]][position, default: []].formUnion(values)
-                        }
+                    for (source, handed) in given where CachePath.isPath(source, atOrUnder: key) {
+                        given[CachePath.rebase(source, from: key, to: target), default: []].formUnion(handed)
                     }
                 }
                 await cache.didRename(from: path, to: destination)
@@ -261,7 +272,7 @@ struct ReferenceCacheInvariantFuzzTests {
                 calls.append("close()")
             }
 
-            let violations = await cache.invariantViolations()
+            let violations = await cache.invariantViolations(checked: &checked)
             if !violations.isEmpty {
                 return fail(step, violations.joined(separator: "; "))
             }

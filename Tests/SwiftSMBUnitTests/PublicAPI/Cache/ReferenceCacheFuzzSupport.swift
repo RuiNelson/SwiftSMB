@@ -315,6 +315,69 @@ enum CacheFuzz {
 
 // MARK: Invariants
 
+/// What was worked out about a cache when its invariants were last checked, so that a test can check them after every
+/// call: most calls change little of what the checks look at.
+///
+/// It only saves working out the same thing twice, and lets nothing through unchecked. Where a path is filed depends on
+/// nothing but the path and the cache's configuration, and how many items an index holds on nothing but the index.
+struct CheckedState {
+    /// Where tracked files were found rightly filed, by key.
+    private var locations: [String: (key: String, path: String, equivalenceKey: String)] = [:]
+
+    /// The indexes last counted.
+    private var fileTree = CountedIndex()
+    private var equivalents = CountedIndex()
+
+    private struct CountedIndex {
+        var index = PathIndex()
+        var count = 0
+
+        /// How many items can be reached from the root of `current`.
+        mutating func count(of current: PathIndex) -> Int {
+            // Comparing with a copy costs nothing until one of the two changes.
+            if current != index {
+                index = current
+                count = current.items(atOrUnder: CachePath.root).count
+            }
+            return count
+        }
+    }
+
+    mutating func fileTreeCount(_ index: PathIndex) -> Int {
+        fileTree.count(of: index)
+    }
+
+    mutating func equivalentsCount(_ index: PathIndex) -> Int {
+        equivalents.count(of: index)
+    }
+
+    /// Whether these very bytes were found right before.
+    func contains(key: String, path: String, equivalenceKey: String) -> Bool {
+        guard let known = locations[key] else {
+            return false
+        }
+        // `==` takes two Unicode normalizations of a name for the same.
+        return Self.sameBytes(known.key, key) && Self.sameBytes(known.path, path)
+            && Self.sameBytes(known.equivalenceKey, equivalenceKey)
+    }
+
+    mutating func insert(key: String, path: String, equivalenceKey: String) {
+        locations[key] = (key, path, equivalenceKey)
+    }
+
+    /// `CachePath.sameBytes(_:_:)` without its generic code, which is slow in a debug build.
+    private static func sameBytes(_ first: String, _ second: String) -> Bool {
+        var first = first
+        var second = second
+        return first.withUTF8 { first in
+            second.withUTF8 { second in
+                first.count == second.count
+                    && (first.isEmpty || memcmp(first.baseAddress!, second.baseAddress!, first.count) == 0)
+            }
+        }
+    }
+}
+
 extension FileBlocks {
     /// What is wrong with the runs, whatever was stored before: nothing, unless there is a bug.
     func invariantViolations() -> [String] {
@@ -362,13 +425,25 @@ extension SMBReferenceCache {
     /// What is wrong with the cache's state between two calls, whatever was called before: nothing, unless there is a
     /// bug.
     func invariantViolations() -> [String] {
+        var checked = CheckedState()
+        return invariantViolations(checked: &checked)
+    }
+
+    /// What is wrong with the cache's state, as ``invariantViolations()``, for a test that asks after every call.
+    ///
+    /// - Parameter checked: What the checks before this one worked out. Always the same one for one cache, and never
+    /// one that served another.
+    func invariantViolations(checked: inout CheckedState) -> [String] {
         var violations: [String] = []
         var identifiers = Set<SMBCacheFileID>()
 
         for (key, entry) in files {
             let ranges = storage.ranges(of: entry.id)
             if let blocks = memoryStorage.blocks(of: entry.id) {
-                violations += blocks.invariantViolations().map { "\(key): \($0)" }
+                let broken = blocks.invariantViolations()
+                if !broken.isEmpty {
+                    violations += broken.map { "\(key): \($0)" }
+                }
             }
 
             if !identifiers.insert(entry.id).inserted {
@@ -396,31 +471,43 @@ extension SMBReferenceCache {
             }
 
             // The entry is filed where its path says.
-            let location = locate(normalized: entry.path)
-            if !CachePath.sameBytes(location.key, key) {
-                violations.append("\(key): filed under another key than its path \(entry.path) has")
+            if !checked.contains(key: key, path: entry.path, equivalenceKey: entry.equivalenceKey) {
+                let location = locate(normalized: entry.path)
+                let isKeyRight = CachePath.sameBytes(location.key, key)
+                let isPathNormalized = CachePath.sameBytes(CachePath.normalize(entry.path), entry.path)
+                let isEquivalenceKeyRight = entry.equivalenceKey == location.equivalenceKey
+
+                if !isKeyRight {
+                    violations.append("\(key): filed under another key than its path \(entry.path) has")
+                }
+                if !isPathNormalized {
+                    violations.append("\(key): the path \(entry.path) is not normalized")
+                }
+                if !isEquivalenceKeyRight {
+                    violations.append("\(key): equivalence key \(entry.equivalenceKey), its path has another")
+                }
+                if isKeyRight, isPathNormalized, isEquivalenceKeyRight {
+                    checked.insert(key: key, path: entry.path, equivalenceKey: entry.equivalenceKey)
+                }
             }
-            if !CachePath.sameBytes(CachePath.normalize(entry.path), entry.path) {
-                violations.append("\(key): the path \(entry.path) is not normalized")
-            }
-            if entry.equivalenceKey != location.equivalenceKey {
-                violations.append("\(key): equivalence key \(entry.equivalenceKey), its path has another")
-            }
-            if fileTree.items(at: key) != [key] {
-                violations.append("\(key): the file tree holds \(fileTree.items(at: key)) at the key")
+            let filed = fileTree.items(at: key)
+            if filed.count != 1 || !filed.contains(key) {
+                violations.append("\(key): the file tree holds \(filed) at the key")
             }
             if !equivalents.items(at: entry.equivalenceKey).contains(key) {
                 violations.append("\(key): not filed under its equivalence key")
             }
         }
 
-        let filed = fileTree.items(atOrUnder: CachePath.root)
-        if filed.count != files.count || Set(filed) != Set(files.keys) {
-            violations.append("the file tree holds \(filed.count) keys, \(files.count) files are tracked")
+        // Every tracked file was found at its place in both indexes above: with as many items as files, neither holds
+        // anything else, nor loses one on the way down from the root.
+        let filedCount = checked.fileTreeCount(fileTree)
+        if filedCount != files.count {
+            violations.append("the file tree holds \(filedCount) keys, \(files.count) files are tracked")
         }
-        let equivalent = equivalents.items(atOrUnder: CachePath.root)
-        if equivalent.count != files.count || Set(equivalent) != Set(files.keys) {
-            violations.append("the equivalence index holds \(equivalent.count) keys, \(files.count) files are tracked")
+        let equivalentCount = checked.equivalentsCount(equivalents)
+        if equivalentCount != files.count {
+            violations.append("the equivalence index holds \(equivalentCount) keys, \(files.count) files are tracked")
         }
 
         let orphans = memoryStorage.storedFiles.subtracting(identifiers)

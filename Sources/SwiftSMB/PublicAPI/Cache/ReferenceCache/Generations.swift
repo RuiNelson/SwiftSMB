@@ -145,7 +145,7 @@ struct RequestLog {
 ///
 /// The ``SMBReferenceCache`` files its tracked files by key, and again by equivalence key, so that a change reaches
 /// every file whose path may name the changed one at the cost of the files there.
-struct PathIndex {
+struct PathIndex: Equatable {
     /// Items filed at each path.
     private var items: [String: Set<String>] = [:]
 

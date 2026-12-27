@@ -187,7 +187,7 @@ final class CacheSimulation {
 
     let seed: UInt64
     let options: Options
-    let cache: SMBReferenceCache
+    private let uncheckedCache: SMBReferenceCache
     let registry = OpenFileRegistry()
     private(set) var server: SimulatedServer
     private var generator: SeededGenerator
@@ -203,6 +203,16 @@ final class CacheSimulation {
     private var nextIdentifier = 0
     private var lastOpened: Handle?
     private var isAuditing = false
+
+    /// Whether the cache was called since its invariants were last checked: its state changes in no other way.
+    private var isCacheUnchecked = true
+    private var checkedState = CheckedState()
+
+    /// The cache, for a call to it, whose invariants are to be checked afterwards.
+    var cache: SMBReferenceCache {
+        isCacheUnchecked = true
+        return uncheckedCache
+    }
 
     private(set) var log: [String] = []
     private(set) var violations: [String] = []
@@ -244,7 +254,7 @@ final class CacheSimulation {
             names.map { directory.isEmpty ? $0 : "\(directory)/\($0)" }
         }
 
-        cache = SMBReferenceCache(
+        uncheckedCache = SMBReferenceCache(
             storage: SMBInMemoryCacheStorage(
                 byteBudget: options.limits.byteBudget,
                 maximumFileSize: options.limits.maximumFileSize
@@ -340,7 +350,12 @@ final class CacheSimulation {
         guard !isAuditing || operation.isFinished else {
             return
         }
-        let broken = await cache.invariantViolations()
+        // Many steps are taken at the server or the registry, and leave the cache as it was found last.
+        guard isCacheUnchecked else {
+            return
+        }
+        isCacheUnchecked = false
+        let broken = await uncheckedCache.invariantViolations(checked: &checkedState)
         if !broken.isEmpty {
             violate("after a step of [\(operation.id) \(operation.name)]: \(broken.joined(separator: "; "))")
         }
