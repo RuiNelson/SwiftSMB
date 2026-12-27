@@ -76,19 +76,6 @@ public extension SMB {
             context?.isAlive == true
         }
 
-        /// The negotiated SMB dialect, as its raw revision number.
-        ///
-        /// - Throws: ``SMB/Error`` if the connection is already closed.
-        @available(*, deprecated, message: "Use negotiatedDialectKind; its rawValue is the raw dialect revision.")
-        public var negotiatedDialect: UInt16 {
-            get async throws {
-                try await self.withOperation {
-                    let context = try requireContext()
-                    return try await Bridge.dialect(context: context).rawValue
-                }
-            }
-        }
-
         /// The negotiated SMB dialect, as a known dialect case.
         ///
         /// - Throws: ``SMB/Error`` if the connection is already closed.

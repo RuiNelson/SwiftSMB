@@ -175,16 +175,6 @@ public extension SMB {
             }
         }
 
-        /// Whether SMB signing is required.
-        ///
-        /// `nil`, `false`, and `true` stand for ``Signing/automatic``, ``Signing/disabled``, and
-        /// ``Signing/required``.
-        @available(*, deprecated, message: "Use signing, which has the same three states as encryption.")
-        public var requiresSigning: Bool? {
-            get { signingRequirement }
-            set { signingRequirement = newValue }
-        }
-
         /// The authentication mechanism to request.
         public var authentication: AuthenticationMethod?
 
@@ -259,45 +249,6 @@ public extension SMB {
             self.authentication = authentication
             self.transferBlockSize = transferBlockSize
             self.pathValidation = pathValidation
-        }
-
-        /// Creates an SMB connection configuration with the signing requirement as a `Bool?`.
-        ///
-        /// - Parameters:
-        ///   - timeout: The command timeout, in seconds.
-        ///   - dialect: The SMB dialect negotiation preference.
-        ///   - securityMode: The SMB signing negotiation flags.
-        ///   - encryption: The SMB encryption negotiation policy.
-        ///   - requiresSigning: Whether SMB signing is required.
-        ///   - authentication: The authentication mechanism to request.
-        ///   - transferBlockSize: The preferred read/write block size.
-        ///   - pathValidation: How strictly paths are checked before they are sent to the server.
-        @available(
-            *,
-            deprecated,
-            message: "Use init(timeout:dialect:securityMode:encryption:signing:authentication:transferBlockSize:pathValidation:)."
-        )
-        public init(
-            timeout: Int? = nil,
-            dialect: Dialect? = nil,
-            securityMode: SecurityMode? = nil,
-            encryption: Encryption = .automatic,
-            requiresSigning: Bool?,
-            authentication: AuthenticationMethod? = nil,
-            transferBlockSize: Int? = nil,
-            pathValidation: PathValidation = .smb
-        ) {
-            self.init(
-                timeout: timeout,
-                dialect: dialect,
-                securityMode: securityMode,
-                encryption: encryption,
-                signing: .automatic,
-                authentication: authentication,
-                transferBlockSize: transferBlockSize,
-                pathValidation: pathValidation
-            )
-            signingRequirement = requiresSigning
         }
 
         /// Decodes a configuration.

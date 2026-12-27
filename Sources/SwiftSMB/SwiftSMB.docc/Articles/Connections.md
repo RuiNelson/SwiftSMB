@@ -73,8 +73,7 @@ try await connection.setTimeout(0)
 let configuration = SMB.Configuration(signing: .required)
 ```
 
-`requiresSigning` (a `Bool?`) is deprecated in favour of `signing`; configurations stored with the old
-`requiresSigning` key still decode.
+Configurations stored by earlier versions, with the `requiresSigning` key, still decode.
 
 ## Choosing an authentication method
 

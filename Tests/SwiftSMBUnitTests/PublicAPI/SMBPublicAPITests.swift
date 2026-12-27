@@ -110,21 +110,6 @@ struct SMBPublicAPITests {
         #expect(try JSONDecoder().decode(SMB.Configuration.self, from: encoded).signing == .required)
     }
 
-    @available(*, deprecated)
-    @Test("the deprecated requiresSigning API still maps to signing")
-    func deprecatedRequiresSigningMapsToSigning() {
-        var configuration = SMB.Configuration(requiresSigning: false)
-        #expect(configuration.signing == .disabled)
-        #expect(configuration.requiresSigning == false)
-
-        configuration.signing = .required
-        #expect(configuration.requiresSigning == true)
-
-        configuration.requiresSigning = nil
-        #expect(configuration.signing == .automatic)
-        #expect(SMB.Configuration(requiresSigning: true).signing == .required)
-    }
-
     @Test(
         "path validation round-trips under the pathValidation key",
         arguments: SMB.Configuration.PathValidation.allCases
