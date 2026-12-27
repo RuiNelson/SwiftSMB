@@ -65,6 +65,59 @@ extension Bridge {
             return Int32(pfd.revents)
         #endif
     }
+
+    /// The descriptor that stands for no socket (`SMB2_INVALID_SOCKET`).
+    static var noSocket: t_socket {
+        #if os(Windows)
+            INVALID_SOCKET
+        #else
+            -1
+        #endif
+    }
+
+    /// Whether `socket` is a socket rather than ``noSocket``.
+    static func isValidSocket(_ socket: t_socket) -> Bool {
+        #if os(Windows)
+            socket != INVALID_SOCKET
+        #else
+            socket >= 0
+        #endif
+    }
+
+    /// Whether the events a wait returned for a socket say that it failed: its connection attempt, while it connects.
+    static func isSocketFailure(events: Int32) -> Bool {
+        events & (Int32(POLLERR) | Int32(POLLHUP) | Int32(POLLNVAL)) != 0
+    }
+
+    /// Waits until one of `sockets` is ready for `events`, or `timeoutMilliseconds` pass, and returns the events of
+    /// each, in the same order.
+    ///
+    /// An interrupted wait returns no events, so the caller checks its deadline and waits again. `sockets` must not be
+    /// empty.
+    ///
+    /// - Parameter failureMessage: The message of the error thrown when the wait itself fails.
+    static func waitForEvents(
+        sockets: [t_socket],
+        events: Int32,
+        timeoutMilliseconds: Int32,
+        failureMessage: String
+    ) throws -> [Int32] {
+        #if os(Windows)
+            var descriptors = sockets.map { WSAPOLLFD(fd: $0, events: SHORT(truncatingIfNeeded: events), revents: 0) }
+            if WSAPoll(&descriptors, ULONG(descriptors.count), timeoutMilliseconds) == SOCKET_ERROR {
+                throw SMBError.posix(code: WSAGetLastError(), operation: "poll", message: failureMessage)
+            }
+        #else
+            var descriptors = sockets.map { pollfd(fd: $0, events: Int16(truncatingIfNeeded: events), revents: 0) }
+            if poll(&descriptors, nfds_t(descriptors.count), timeoutMilliseconds) < 0 {
+                guard errno == EINTR else {
+                    throw SMBError.posix(code: errno, operation: "poll", message: failureMessage)
+                }
+                return sockets.map { _ in 0 }
+            }
+        #endif
+        return descriptors.map { Int32($0.revents) }
+    }
 }
 
 extension Bridge {

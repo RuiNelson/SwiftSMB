@@ -1,0 +1,432 @@
+// The local listeners use POSIX sockets.
+#if !os(Windows)
+    @testable import SwiftSMB
+    #if canImport(Android)
+        import Android
+    #endif
+    import Foundation
+    import Testing
+
+    /// Connects against local listeners that never speak SMB, so no server is needed.
+    @Suite("Connecting", .serialized, .timeLimit(.minutes(1)))
+    struct ConnectTests {
+        /// Far less than any connect deadline in these tests, and enough for a busy runner.
+        private static let promptly = 3.0
+
+        private static func elapsed(since start: DispatchTime) -> Double {
+            Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000_000
+        }
+
+        /// Starts `operation`, cancels it after a moment, and checks that it ends at once with `CancellationError`.
+        private static func expectPromptCancellation(
+            _ operation: @escaping @Sendable () async throws -> Void
+        ) async throws {
+            let task = Task { try await operation() }
+            try await Task.sleep(nanoseconds: 300_000_000)
+            let start = DispatchTime.now()
+            task.cancel()
+            let result = await task.result
+            #expect(elapsed(since: start) < promptly)
+            #expect(throws: CancellationError.self) { try result.get() }
+        }
+
+        /// What an open client does not need a server for: a client around a context that is not connected.
+        private static func makeUnconnectedClient(server: SMBLocation) throws -> SMBClient {
+            try SMBClient(
+                server: server,
+                share: "share",
+                configuration: SMBConfiguration(),
+                credentials: nil,
+                context: Bridge.createContext(),
+                negotiatedDialect: .smb3_11,
+                serverGUID: Foundation.UUID(),
+                sessionID: 1,
+                maxReadSize: 65536,
+                maxWriteSize: 65536
+            )
+        }
+
+        @Test("a refused connection fails at once with ECONNREFUSED")
+        func refusedConnection() async throws {
+            let port = try #require(LocalListener(isListening: false))
+            let start = DispatchTime.now()
+            let error = await #expect(throws: SMBError.self) {
+                _ = try await SMBClient(port.location, share: "share")
+            }
+            #expect(error?.posixCode == ECONNREFUSED)
+            #expect(error?.operation == "smb2_connect_share")
+            #expect(Self.elapsed(since: start) < Self.promptly)
+        }
+
+        @Test("a name that does not resolve fails without a connection")
+        func unresolvableName() async {
+            let error = await #expect(throws: SMBError.self) {
+                _ = try await SMBClient(SMBLocation(host: "no-such-host.invalid"), share: "share")
+            }
+            #expect(error?.operation == "smb2_connect_share")
+        }
+
+        @Test("the command timeout bounds a server that accepts and never answers")
+        func timeoutWithMuteServer() async throws {
+            let listener = try #require(LocalListener())
+            let start = DispatchTime.now()
+            let error = await #expect(throws: SMBError.self) {
+                _ = try await SMBClient(
+                    listener.location,
+                    share: "share",
+                    configuration: SMBConfiguration(timeout: 1)
+                )
+            }
+            #expect(error?.ntStatus == .ioTimeout)
+            #expect(Self.elapsed(since: start) >= 1)
+            #expect(Self.elapsed(since: start) < 1 + Self.promptly)
+        }
+
+        @Test("the command timeout bounds an address that never answers")
+        func timeoutWithSilentAddress() async throws {
+            let listener = try #require(LocalListener())
+            guard listener.fillBacklog() else { return }
+            let start = DispatchTime.now()
+            let error = await #expect(throws: SMBError.self) {
+                _ = try await SMBClient(
+                    listener.location,
+                    share: "share",
+                    configuration: SMBConfiguration(timeout: 1)
+                )
+            }
+            // What smb2_connect_share reported, which callers tell from other failures by its message.
+            #expect(error?.ntStatus == .shutdown)
+            #expect(error?.message?.localizedCaseInsensitiveContains("timeout") == true)
+            #expect(Self.elapsed(since: start) >= 1)
+            #expect(Self.elapsed(since: start) < 1 + Self.promptly)
+        }
+
+        @Test("cancelling the task interrupts init, and closes its socket")
+        func cancelInit() async throws {
+            let listener = try #require(LocalListener())
+            let location = listener.location
+            try await Self.expectPromptCancellation {
+                _ = try await SMBClient(location, share: "share")
+            }
+            #expect(await listener.peerClosesConnection(withinSeconds: Self.promptly))
+        }
+
+        @Test("cancelling the task interrupts init while no address answers")
+        func cancelInitWithSilentAddress() async throws {
+            let listener = try #require(LocalListener())
+            guard listener.fillBacklog() else { return }
+            let location = listener.location
+            try await Self.expectPromptCancellation {
+                _ = try await SMBClient(location, share: "share")
+            }
+        }
+
+        @Test("cancelling the task interrupts listShares, and closes its socket")
+        func cancelListShares() async throws {
+            let listener = try #require(LocalListener())
+            let location = listener.location
+            try await Self.expectPromptCancellation {
+                _ = try await SMBClient.listShares(location)
+            }
+            #expect(await listener.peerClosesConnection(withinSeconds: Self.promptly))
+        }
+
+        @Test("cancelling the task interrupts fork, and leaves the original client open")
+        func cancelFork() async throws {
+            let listener = try #require(LocalListener())
+            let client = try Self.makeUnconnectedClient(server: listener.location)
+            try await Self.expectPromptCancellation {
+                _ = try await client.fork()
+            }
+            #expect(!client.closed)
+            #expect(await listener.peerClosesConnection(withinSeconds: Self.promptly))
+            try? await client.close()
+        }
+
+        @Test("a cancelled task does not connect")
+        func alreadyCancelled() async throws {
+            let listener = try #require(LocalListener())
+            let location = listener.location
+            let task = Task {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                _ = try await SMBClient(location, share: "share")
+            }
+            task.cancel()
+            let result = await task.result
+            #expect(throws: CancellationError.self) { try result.get() }
+            #expect(!listener.hasPendingConnection(withinMilliseconds: 200))
+        }
+
+        /// Stands for a name lookup, which nothing can interrupt.
+        @Test("cancelling does not wait for work that cannot be interrupted, and destroys the context after it")
+        func cancelDuringUninterruptibleWork() async throws {
+            let context = try Bridge.createContext()
+            let start = DispatchTime.now()
+            let task = Task {
+                try await Bridge.performConnecting(context: context) { _ in
+                    Thread.sleep(forTimeInterval: 1.5)
+                }
+            }
+            try await Task.sleep(nanoseconds: 200_000_000)
+            task.cancel()
+            let result = await task.result
+            #expect(Self.elapsed(since: start) < 1.4)
+            #expect(throws: CancellationError.self) { try result.get() }
+
+            Bridge.destroyContextInBackground(context: context)
+            await Bridge.waitForPendingOperations(context: context)
+            #expect(!context.isAlive)
+        }
+
+        @Test("destroying a context interrupts its connect")
+        func destroyInterruptsConnect() async throws {
+            let listener = try #require(LocalListener())
+            let address = listener.location.address
+            let context = try Bridge.createContext()
+            let task = Task {
+                try await Bridge.connectShare(context: context, server: address, share: "share")
+            }
+            try await Task.sleep(nanoseconds: 300_000_000)
+            let start = DispatchTime.now()
+            await Bridge.destroyContext(context: context)
+            let result = await task.result
+            #expect(Self.elapsed(since: start) < Self.promptly)
+            #expect(throws: SMBError.connectionClosed) { try result.get() }
+        }
+
+        /// `localhost` has two addresses on most machines. The first one stays silent, and the second one accepts.
+        @Test("an address that does not answer does not keep the next one from being tried")
+        func triesNextAddress() async throws {
+            let families = LocalListener.addressFamilies(ofHost: "localhost")
+            guard families.count == 2,
+                  let (silent, answering) = LocalListener.pair(families[0], families[1]),
+                  silent.fillBacklog() else {
+                return
+            }
+            let location = SMBLocation(host: "localhost", port: Int(silent.port))
+            let start = DispatchTime.now()
+            let task = Task { _ = try await SMBClient(location, share: "share") }
+            #expect(answering.hasPendingConnection(withinMilliseconds: 3000))
+            #expect(Self.elapsed(since: start) < Self.promptly)
+            task.cancel()
+            _ = await task.result
+        }
+
+        /// The first address refuses, so the second one is tried without waiting for anything.
+        @Test("an address that refuses does not keep the next one from being tried")
+        func triesNextAddressAfterRefusal() async throws {
+            let families = LocalListener.addressFamilies(ofHost: "localhost")
+            guard families.count == 2,
+                  let (_, answering) = LocalListener.pair(families[0], families[1], isFirstListening: false) else {
+                return
+            }
+            let location = SMBLocation(host: "localhost", port: Int(answering.port))
+            let task = Task { _ = try await SMBClient(location, share: "share") }
+            #expect(answering.hasPendingConnection(withinMilliseconds: 3000))
+            task.cancel()
+            _ = await task.result
+        }
+
+        /// The second address refuses while the first is still silent. That must not end the connect early.
+        @Test("a refusal does not give up on an address that may still answer")
+        func refusalKeepsPendingAddress() async throws {
+            let families = LocalListener.addressFamilies(ofHost: "localhost")
+            guard families.count == 2,
+                  let (silent, _) = LocalListener.pair(families[0], families[1], isSecondListening: false),
+                  silent.fillBacklog() else {
+                return
+            }
+            let location = SMBLocation(host: "localhost", port: Int(silent.port))
+            let start = DispatchTime.now()
+            let error = await #expect(throws: SMBError.self) {
+                _ = try await SMBClient(location, share: "share", configuration: SMBConfiguration(timeout: 2))
+            }
+            #expect(error?.ntStatus == .shutdown)
+            #expect(Self.elapsed(since: start) >= 2)
+        }
+    }
+
+    // MARK: - Local listeners
+
+    /// A listening socket on a loopback address that accepts nothing by itself.
+    private final class LocalListener: @unchecked Sendable {
+        let port: UInt16
+        private let family: Int32
+        private let socket: Int32
+        private var fillers: [Int32] = []
+
+        #if canImport(Glibc)
+            private static let streamType = Int32(SOCK_STREAM.rawValue)
+        #else
+            private static let streamType = Int32(SOCK_STREAM)
+        #endif
+
+        /// - Parameters:
+        ///   - port: The port to bind, or `0` for any that is free.
+        ///   - isListening: Whether connections are accepted by the system. Otherwise the port is let go again, so they
+        /// are refused: macOS ignores connections to a socket that is bound and does not listen.
+        init?(family: Int32 = AF_INET, port: UInt16 = 0, isListening: Bool = true) {
+            let descriptor = Self.makeSocket(family: family)
+            guard descriptor >= 0 else { return nil }
+            let isBound = Self.withLoopback(family: family, port: port) { bind(descriptor, $0, $1) } == 0
+            guard isBound, !isListening || listen(descriptor, 1) == 0,
+                  let boundPort = Self.boundPort(of: descriptor) else {
+                Self.closeSocket(descriptor)
+                return nil
+            }
+            if isListening {
+                socket = descriptor
+            }
+            else {
+                Self.closeSocket(descriptor)
+                socket = -1
+            }
+            self.family = family
+            self.port = boundPort
+        }
+
+        deinit {
+            fillers.forEach(Self.closeSocket)
+            Self.closeSocket(socket)
+        }
+
+        /// Two sockets on the same port, one for each family.
+        static func pair(
+            _ first: Int32,
+            _ second: Int32,
+            isFirstListening: Bool = true,
+            isSecondListening: Bool = true
+        ) -> (LocalListener, LocalListener)? {
+            for _ in 0 ..< 20 {
+                if let one = LocalListener(family: first, isListening: isFirstListening),
+                   let other = LocalListener(family: second, port: one.port, isListening: isSecondListening) {
+                    return (one, other)
+                }
+            }
+            return nil
+        }
+
+        /// The families of a host's addresses, in the order they are tried.
+        static func addressFamilies(ofHost host: String) -> [Int32] {
+            var list: UnsafeMutablePointer<addrinfo>?
+            guard getaddrinfo(host, "445", nil, &list) == 0 else { return [] }
+            defer { freeaddrinfo(list) }
+            var families: [Int32] = []
+            var next = list
+            while let info = next {
+                if !families.contains(info.pointee.ai_family) {
+                    families.append(info.pointee.ai_family)
+                }
+                next = info.pointee.ai_next
+            }
+            return families
+        }
+
+        var location: SMBLocation {
+            SMBLocation(host: family == AF_INET6 ? "::1" : "127.0.0.1", port: Int(port))
+        }
+
+        /// Fills the queue of connections nobody accepts, so that the address stops answering. Returns `false` where
+        /// the system goes on accepting them, or refuses them.
+        func fillBacklog() -> Bool {
+            for _ in 0 ..< 64 {
+                let descriptor = Self.makeSocket(family: family)
+                guard descriptor >= 0 else { return false }
+                fillers.append(descriptor)
+                _ = fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL, 0) | O_NONBLOCK)
+                _ = Self.withLoopback(family: family, port: port) { connect(descriptor, $0, $1) }
+                if Self.wait(for: descriptor, events: Int16(POLLOUT), milliseconds: 150) == 0 {
+                    return true
+                }
+            }
+            return false
+        }
+
+        func hasPendingConnection(withinMilliseconds milliseconds: Int32) -> Bool {
+            Self.wait(for: socket, events: Int16(POLLIN), milliseconds: milliseconds) > 0
+        }
+
+        /// Accepts the pending connection and waits for its peer to close it.
+        func peerClosesConnection(withinSeconds seconds: Double) async -> Bool {
+            guard hasPendingConnection(withinMilliseconds: 1000) else { return false }
+            let descriptor = accept(socket, nil, nil)
+            guard descriptor >= 0 else { return false }
+            defer { Self.closeSocket(descriptor) }
+            let deadline = DispatchTime.now().uptimeNanoseconds + UInt64(seconds * 1_000_000_000)
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while DispatchTime.now().uptimeNanoseconds < deadline {
+                if Self.wait(for: descriptor, events: Int16(POLLIN), milliseconds: 0) > 0,
+                   recv(descriptor, &buffer, buffer.count, 0) <= 0 {
+                    return true
+                }
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+            return false
+        }
+
+        private static func makeSocket(family: Int32) -> Int32 {
+            #if canImport(Darwin)
+                Darwin.socket(family, streamType, 0)
+            #elseif canImport(Glibc)
+                Glibc.socket(family, streamType, 0)
+            #elseif canImport(Android)
+                Android.socket(family, streamType, 0)
+            #else
+                -1
+            #endif
+        }
+
+        private static func closeSocket(_ descriptor: Int32) {
+            guard descriptor >= 0 else { return }
+            close(descriptor)
+        }
+
+        private static func wait(for descriptor: Int32, events: Int16, milliseconds: Int32) -> Int32 {
+            var descriptor = pollfd(fd: descriptor, events: events, revents: 0)
+            return poll(&descriptor, 1, milliseconds)
+        }
+
+        private static func withLoopback(
+            family: Int32,
+            port: UInt16,
+            _ body: (UnsafePointer<sockaddr>, socklen_t) -> Int32
+        ) -> Int32 {
+            if family == AF_INET6 {
+                var address = sockaddr_in6()
+                address.sin6_family = sa_family_t(AF_INET6)
+                address.sin6_port = port.bigEndian
+                address.sin6_addr = in6addr_loopback
+                return withSocketAddress(address, body)
+            }
+            var address = sockaddr_in()
+            address.sin_family = sa_family_t(AF_INET)
+            address.sin_port = port.bigEndian
+            address.sin_addr.s_addr = UInt32(0x7F00_0001).bigEndian
+            return withSocketAddress(address, body)
+        }
+
+        private static func withSocketAddress(
+            _ address: some Any,
+            _ body: (UnsafePointer<sockaddr>, socklen_t) -> Int32
+        ) -> Int32 {
+            withUnsafeBytes(of: address) { bytes in
+                body(bytes.baseAddress!.assumingMemoryBound(to: sockaddr.self), socklen_t(bytes.count))
+            }
+        }
+
+        private static func boundPort(of descriptor: Int32) -> UInt16? {
+            var storage = sockaddr_storage()
+            var length = socklen_t(MemoryLayout<sockaddr_storage>.size)
+            return withUnsafeMutablePointer(to: &storage) { pointer -> UInt16? in
+                let isKnown = pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    getsockname(descriptor, $0, &length)
+                } == 0
+                guard isKnown else { return nil }
+                // The port is at the same offset for both families.
+                return pointer.withMemoryRebound(to: sockaddr_in.self, capacity: 1) {
+                    UInt16(bigEndian: $0.pointee.sin_port)
+                }
+            }
+        }
+    }
+#endif

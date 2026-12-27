@@ -57,6 +57,11 @@ extension Bridge {
             raw.pointee.timeout
         }
 
+        /// Whether a TCP connection is established, rather than still being attempted.
+        var hasConnectedSocket: Bool {
+            isValidSocket(raw.pointee.fd)
+        }
+
         /// The signing negotiation flags configured with `smb2_set_security_mode`.
         var configuredSecurityMode: SecurityMode {
             .init(rawValue: raw.pointee.security_mode)

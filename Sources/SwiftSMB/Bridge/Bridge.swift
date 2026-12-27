@@ -53,7 +53,7 @@ class Bridge {
     /// libsmb2 keeps both until another failure overwrites them, and ``SMBError/fromBridge(_:operation:status:)``
     /// prefers the NT status over the status an operation reports. Clearing them before each operation keeps a failure
     /// from being reported with the status and message of an earlier, unrelated one.
-    private static func clearError(context: Context) {
+    static func clearError(context: Context) {
         context.clearError()
     }
 
@@ -135,6 +135,15 @@ class Bridge {
             try? await perform(context: context) {
                 _destroyContext(context: context)
             }
+        }
+    }
+
+    /// Destroys a context without waiting for what its queue is doing, such as a name lookup that cannot be
+    /// interrupted.
+    static func destroyContextInBackground(context: Context) {
+        context.markClosing()
+        performInBackground(context: context) {
+            _destroyContext(context: context)
         }
     }
 
@@ -242,7 +251,7 @@ class Bridge {
         }
     }
 
-    private static func _dialect(context: Context) -> DialectRevision {
+    static func _dialect(context: Context) -> DialectRevision {
         .init(rawValue: smb2_get_dialect(context.raw))
     }
 
@@ -380,109 +389,6 @@ class Bridge {
     }
 
     // MARK: - Connection
-
-    /// The connection deadline, in seconds, used while connecting a context whose command timeout is `0`.
-    ///
-    /// `smb2_connect_share` gives up once `time(NULL)` has advanced past the command timeout while the TCP connection
-    /// is still pending, and it checks that before handling the event that completes the connection. With a timeout of
-    /// `0` it therefore fails any connect that crosses a wall-clock second boundary, which becomes likely when many
-    /// connections are opened concurrently.
-    static let defaultConnectTimeoutSeconds: Int32 = 30
-
-    /// Connects to a share. With a `dialectRequirement`, a server that does not meet it always fails with the
-    /// error of `unsupportedDialectError`, and the context is left disconnected.
-    static func _connectShare(
-        context: Context,
-        server: String,
-        share: String,
-        user: String? = nil,
-        dialectRequirement: DialectRequirement? = nil
-    ) throws {
-        // A command timeout of 0 means "no command timeout", but libsmb2 would also treat it as a connection window
-        // that ends at the next wall-clock second. Connect with a real deadline, then restore the configured value.
-        let commandTimeout = context.commandTimeoutSeconds
-        if commandTimeout == 0 {
-            smb2_set_timeout(context.raw, defaultConnectTimeoutSeconds)
-        }
-        defer {
-            if commandTimeout == 0 {
-                smb2_set_timeout(context.raw, 0)
-            }
-        }
-
-        let status = server.withCString { serverPointer in
-            share.withCString { sharePointer in
-                user.withOptionalCString { userPointer in
-                    smb2_connect_share(context.raw, serverPointer, sharePointer, userPointer)
-                }
-            }
-        }
-
-        do {
-            try check(status, context: context, operation: "smb2_connect_share")
-        }
-        catch {
-            throw unsupportedDialectError(
-                requirement: dialectRequirement,
-                negotiated: _dialect(context: context),
-                connectError: error as? SMBError
-            ) ?? error
-        }
-        if let error = unsupportedDialectError(
-            requirement: dialectRequirement,
-            negotiated: _dialect(context: context)
-        ) {
-            try? _disconnectShare(context: context)
-            throw error
-        }
-    }
-
-    /// The `EPROTONOSUPPORT` error of a server that does not meet `requirement`, or `nil` when that is not the problem.
-    ///
-    /// Such a server shows itself in two ways: it refuses the negotiation with `STATUS_NOT_SUPPORTED`, because it
-    /// supports none of the dialects offered, or it picks an unacceptable one of a wider offer. In the second case, the
-    /// dialect is the problem to report even if the connection failed later for another reason (`connectError`).
-    static func unsupportedDialectError(
-        requirement: DialectRequirement?,
-        negotiated: DialectRevision,
-        connectError: SMBError? = nil
-    ) -> SMBError? {
-        guard let requirement else { return nil }
-        let message: String
-        if negotiated.rawValue == 0 {
-            // Nothing was negotiated: a later STATUS_NOT_SUPPORTED (session or tree) comes with a dialect.
-            guard connectError?.ntStatus == .notSupported else { return nil }
-            message = "The server does not support \(requirement)"
-        }
-        else {
-            guard !requirement.isMet(by: negotiated) else { return nil }
-            message = "The server negotiated \(negotiated), but the configuration requires \(requirement)"
-        }
-        return .posix(
-            code: POSIXErrorCode.EPROTONOSUPPORT.rawValue,
-            operation: "smb2_connect_share",
-            message: message
-        )
-    }
-
-    /// Connects a context to a share on a server.
-    static func connectShare(
-        context: Context,
-        server: String,
-        share: String,
-        user: String? = nil,
-        dialectRequirement: DialectRequirement? = nil
-    ) async throws {
-        try await perform(context: context) {
-            try _connectShare(
-                context: context,
-                server: server,
-                share: share,
-                user: user,
-                dialectRequirement: dialectRequirement
-            )
-        }
-    }
 
     static func _disconnectShare(context: Context) throws {
         try check(smb2_disconnect_share(context.raw), context: context, operation: "smb2_disconnect_share")
@@ -1372,14 +1278,22 @@ class Bridge {
     ///
     /// With a `cancellation`, the loop polls more often and withdraws the request with an SMB2 CANCEL when asked to; it
     /// still waits for the request's final reply, which callers check against ``RequestCancellation/reason``.
+    ///
+    /// With a `signal`, tripping it gives the request up, and the context with it: this throws `CancellationError`.
     static func serviceUntilFinished(
         context: Context,
         state: some PendingOperationState,
-        cancellation: RequestCancellation? = nil
+        cancellation: RequestCancellation? = nil,
+        abandonedBy signal: CancellationSignal? = nil
     ) throws {
-        let pollTimeoutMilliseconds = cancellation == nil ? 1000 : RequestCancellation.pollIntervalMilliseconds
+        let pollTimeoutMilliseconds = cancellation == nil && signal == nil
+            ? 1000
+            : RequestCancellation.pollIntervalMilliseconds
         do {
             while !state.isFinished {
+                if signal?.isCancelled == true {
+                    throw CancellationError()
+                }
                 try cancellation?.withdrawIfRequested(context: context)
                 let revents = try waitForConnectionEvents(
                     context: context,

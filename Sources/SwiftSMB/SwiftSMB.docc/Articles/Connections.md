@@ -63,8 +63,23 @@ let connection = try await SMBClient(
 
 Use ``SMBClient/timeout`` to read or change the timeout for subsequent operations on an existing connection. Assign
 `.infinity` to disable command timeouts. For transfers, blocks of data and metadata queries, the timeout is how long the
-connection may go without progress, not how long each block may take. Establishing a connection always has a deadline: the configured timeout when
-it is finite, otherwise 30 seconds.
+connection may go without progress, not how long each block may take.
+
+Establishing a connection always has a deadline: the configured timeout when it is finite, otherwise 30 seconds. It
+covers the whole connection, from the first address of the server to the share, but not the lookup of the server's name.
+When a name has several addresses, such as an IPv6 and an IPv4 one, an address that does not answer does not use the
+deadline up: the next one is tried after a moment, and the first to connect is used.
+
+Cancelling the task interrupts ``SMBClient/init(_:share:credentials:configuration:)``, ``SMBClient/fork()`` and
+``SMBClient/listShares(_:credentials:configuration:includeHidden:detail:)`` at once, with `CancellationError`:
+
+```swift
+let connecting = Task {
+    try await SMBClient(server, share: "Documents", credentials: credentials)
+}
+// The user changed their mind
+connecting.cancel()
+```
 
 ```swift
 connection.timeout = 10

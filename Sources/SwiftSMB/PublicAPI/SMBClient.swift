@@ -214,9 +214,11 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// which shares it with this one: renames and deletes through either connection reach the files the other has
     /// open with that cache. To run operations without the cache, detach it from the new connection.
     ///
+    /// Cancelling the task interrupts the new connection, and leaves this one as it is.
+    ///
     /// - Returns: A new connection to ``share``.
-    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if this connection is closed, or ``SMBError`` if the new
-    /// connection cannot be established.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if this connection is closed, `CancellationError` when the
+    /// task is cancelled, or ``SMBError`` if the new connection cannot be established.
     public func fork() async throws -> SMBClient {
         try await self.withOperation {
             _ = try requireContext()

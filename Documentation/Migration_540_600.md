@@ -42,6 +42,11 @@ change that the compiler reports. The ones it cannot report are listed first —
   to `ExpressibleByStringLiteral`, passing a string literal to `SMBLocation("bad:host:port")` invokes
   `init(stringLiteral:)` (non-optional) rather than `init?(_ string: String)`. Pass a `String` variable to validate
   untrusted input.
+- **Cancelling a task interrupts a connection being established.** `SMBClient.init`, `fork()` and `listShares` throw
+  `CancellationError` at once. They used to ignore the cancellation until the server answered or the timeout expired.
+- **`SMBConfiguration.timeout` bounds a connection as a whole.** Each step of the negotiation used to have the timeout to
+  itself, so connecting could take several times as long. An address that does not answer no longer uses it up when the
+  server's name has others: the next one is tried after a moment.
 - **The text of `SMBCredentials` includes the password.** It used to be redacted. See
   [`debugDescription` is removed](#debugdescription-is-removed).
 - **`SMBConfiguration` Codable format changed.** Legacy `requiresSigning` and `requiresEncryption` JSON keys are removed;

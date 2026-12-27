@@ -4,9 +4,9 @@ import Testing
 
 @Suite(.tags(.integration), .serverConcurrencyLimit)
 struct SMBConcurrencyTests {
-    /// Connections run on their own queues, so many connects overlap. With `libsmb2`'s default timeout of 0, a connect
-    /// whose TCP handshake crossed a wall-clock second boundary could fail with "Timeout expired and no connection
-    /// exists"; `Bridge.defaultConnectTimeoutSeconds` prevents that.
+    /// Connections run on their own queues, so many connects overlap. With a timeout of 0, `smb2_connect_share` failed
+    /// a connect whose TCP handshake crossed a wall-clock second boundary, with "Timeout expired and no connection
+    /// exists"; `Bridge._connectShare` has a monotonic deadline of its own.
     @Test("many concurrent connects with the default configuration succeed")
     func manyConcurrentConnectsWithDefaultConfigurationSucceed() async throws {
         for _ in 0 ..< 4 {

@@ -4,7 +4,7 @@ public extension SMBClient {
     /// Lists disk shares advertised by a server.
     ///
     /// The method connects to the server's `IPC$` share, enumerates shares through SRVSVC, filters the result to disk
-    /// shares, and disconnects before returning.
+    /// shares, and disconnects before returning. Cancelling the task interrupts it, also while it connects.
     ///
     /// - Parameters:
     ///   - server: The server to query.
@@ -14,8 +14,9 @@ public extension SMBClient {
     ///   - detail: How much information to request about each share. ``SMBShare/Detail/full`` adds each share's path,
     /// permissions and user counts, but Windows servers only return it to administrators and operators.
     /// - Returns: The server's visible disk shares.
-    /// - Throws: ``SMBError`` when context creation, authentication, connection, enumeration, or disconnection fails.
-    /// A server that refuses ``SMBShare/Detail/full`` to the current user fails with ``SMBStatus/accessDenied``.
+    /// - Throws: `CancellationError` when the task is cancelled, or ``SMBError`` when context creation, authentication,
+    /// connection, enumeration, or disconnection fails. A server that refuses ``SMBShare/Detail/full`` to the current
+    /// user fails with ``SMBStatus/accessDenied``.
     static func listShares(
         _ server: SMBLocation,
         credentials: SMBCredentials? = nil,
@@ -28,7 +29,8 @@ public extension SMBClient {
             credentials: credentials,
             server: server
         )
-        defer { await Bridge.destroyContext(context: context) }
+        // Without waiting: the task may have been cancelled during a name lookup, which nothing can interrupt.
+        defer { Bridge.destroyContextInBackground(context: context) }
 
         return try await Bridge.listShares(
             context: context,
@@ -45,12 +47,17 @@ public extension SMBClient {
     /// A client that exists is connected: the initializer negotiates, authenticates, and connects to `share` before it
     /// returns. The client closes itself when it is released; call ``close()`` when the moment matters.
     ///
+    /// When the server's name has several addresses, the next one is tried as soon as the previous ones take more than
+    /// a moment to answer, and the first to connect is used. Connecting has a deadline,
+    /// ``SMBConfiguration/timeout``, and cancelling the task interrupts it.
+    ///
     /// - Parameters:
     ///   - server: The server hosting the share.
     ///   - share: The share name to connect to.
     ///   - credentials: Optional credentials for the connection.
     ///   - configuration: SMB negotiation and transfer options.
-    /// - Throws: ``SMBError`` when the context cannot be created or the share connection fails.
+    /// - Throws: `CancellationError` when the task is cancelled, or ``SMBError`` when the context cannot be created or
+    /// the share connection fails.
     convenience init(
         _ server: SMBLocation,
         share: String,
@@ -94,7 +101,8 @@ public extension SMBClient {
             maxWriteSize = try await FileSize(Bridge.maxWriteSize(context: context))
         }
         catch {
-            await Bridge.destroyContext(context: context)
+            // Without waiting: the task may have been cancelled during a name lookup, which nothing can interrupt.
+            Bridge.destroyContextInBackground(context: context)
             throw error
         }
         self.init(
