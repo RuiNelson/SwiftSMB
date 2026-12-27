@@ -386,11 +386,14 @@ class Bridge {
     /// connections are opened concurrently.
     static let defaultConnectTimeoutSeconds: Int32 = 30
 
+    /// Connects to a share. With a `dialectRequirement`, a server that does not meet it always fails with the
+    /// error of `unsupportedDialectError`, and the context is left disconnected.
     static func _connectShare(
         context: Context,
         server: String,
         share: String,
-        user: String? = nil
+        user: String? = nil,
+        dialectRequirement: DialectRequirement? = nil
     ) throws {
         // A command timeout of 0 means "no command timeout", but libsmb2 would also treat it as a connection window
         // that ends at the next wall-clock second. Connect with a real deadline, then restore the configured value.
@@ -412,7 +415,51 @@ class Bridge {
             }
         }
 
-        try check(status, context: context, operation: "smb2_connect_share")
+        do {
+            try check(status, context: context, operation: "smb2_connect_share")
+        }
+        catch {
+            throw unsupportedDialectError(
+                requirement: dialectRequirement,
+                negotiated: _dialect(context: context),
+                connectError: error as? SMBError
+            ) ?? error
+        }
+        if let error = unsupportedDialectError(
+            requirement: dialectRequirement,
+            negotiated: _dialect(context: context)
+        ) {
+            try? _disconnectShare(context: context)
+            throw error
+        }
+    }
+
+    /// The `EPROTONOSUPPORT` error of a server that does not meet `requirement`, or `nil` when that is not the problem.
+    ///
+    /// Such a server shows itself in two ways: it refuses the negotiation with `STATUS_NOT_SUPPORTED`, because it
+    /// supports none of the dialects offered, or it picks an unacceptable one of a wider offer. In the second case, the
+    /// dialect is the problem to report even if the connection failed later for another reason (`connectError`).
+    static func unsupportedDialectError(
+        requirement: DialectRequirement?,
+        negotiated: DialectRevision,
+        connectError: SMBError? = nil
+    ) -> SMBError? {
+        guard let requirement else { return nil }
+        let message: String
+        if negotiated.rawValue == 0 {
+            // Nothing was negotiated: a later STATUS_NOT_SUPPORTED (session or tree) comes with a dialect.
+            guard connectError?.ntStatus == .notSupported else { return nil }
+            message = "The server does not support \(requirement)"
+        }
+        else {
+            guard !requirement.isMet(by: negotiated) else { return nil }
+            message = "The server negotiated \(negotiated), but the configuration requires \(requirement)"
+        }
+        return .posix(
+            code: POSIXErrorCode.EPROTONOSUPPORT.rawValue,
+            operation: "smb2_connect_share",
+            message: message
+        )
     }
 
     /// Connects a context to a share on a server.
@@ -420,10 +467,17 @@ class Bridge {
         context: Context,
         server: String,
         share: String,
-        user: String? = nil
+        user: String? = nil,
+        dialectRequirement: DialectRequirement? = nil
     ) async throws {
         try await perform(context: context) {
-            try _connectShare(context: context, server: server, share: share, user: user)
+            try _connectShare(
+                context: context,
+                server: server,
+                share: share,
+                user: user,
+                dialectRequirement: dialectRequirement
+            )
         }
     }
 

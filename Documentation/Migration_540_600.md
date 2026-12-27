@@ -42,9 +42,14 @@ change that the compiler reports. The ones it cannot report are listed first —
   to `ExpressibleByStringLiteral`, passing a string literal to `SMBLocation("bad:host:port")` invokes
   `init(stringLiteral:)` (non-optional) rather than `init?(_ string: String)`. Pass a `String` variable to validate
   untrusted input.
+- **The text of `SMBCredentials` includes the password.** It used to be redacted. See
+  [`debugDescription` is removed](#debugdescription-is-removed).
 - **`SMBConfiguration` Codable format changed.** Legacy `requiresSigning` and `requiresEncryption` JSON keys are removed;
   `encryption` and `signing` now encode directly as their `String` raw values (`"automatic"`, `"disabled"`, `"required"`),
-  and `transferBlockSize` is now `blockSize`.
+  and `transferBlockSize` is now `blockSize`. The old keys are ignored, so a configuration stored with
+  `"requiresEncryption": true` decodes with `encryption` set to `.automatic`. `dialect` was a number and is now a
+  string; a stored number throws a `DecodingError`. Convert stored configurations before you decode them. See
+  [Configuration and credentials](#configuration-and-credentials).
 
 ## Update the dependency
 
@@ -78,7 +83,7 @@ types:
 | `SMB.ParsedURL`, `SMB.parseURL(_:)` | `SMBURL`, `SMBURL(_:)` |
 | `SMB.SMBStatus`, `SMB.SMBStatusSeverity` | `SMBStatus` (struct), `SMBStatus.Severity` |
 | `SMB.Offset` | `FileOffset`, and `FileSize` for sizes; both are `UInt64` |
-| `SMB.Dialect` | `SMBDialect` (concrete dialect struct) and `SMBConfiguration.Dialect` (`.any`, `.anySMB2`, `.anySMB3`, `.exact(SMBDialect)`) |
+| `SMB.Dialect` | `SMBConfiguration.Dialect` (concrete dialect enum, including `.unknown(UInt16)`) and `SMBConfiguration.DialectPreference` (`.anyDialect`, `.atLeast(Dialect)`, `.exact(Dialect)`) |
 | `SMB.AuthenticationMethod` | `SMBConfiguration.Authentication` |
 | `SMB.SecurityMode` | Removed; use `SMBConfiguration.signing` |
 | `SMB.KeepAliveConfiguration`, `SMB.KeepAliveProblem` | `SMBKeepAlive.Configuration`, `SMBKeepAlive.Problem` |
@@ -120,15 +125,30 @@ let parsed = try SMBURL("smb://user@nas.local/Documents/file.txt")
 - **Affects:** code using `SMBConfiguration` or `SMBCredentials`
 - **Compiler error:** yes (except JSON Codable layout)
 
-- `SMBConfiguration.dialect` (`SMBConfiguration.Dialect = .any`, with `.anySMB2`, `.anySMB3`, and `.exact(SMBDialect)`)
-  and `authentication` (`SMBConfiguration.Authentication = .automatic`) are no longer optional.
+- `SMBConfiguration.dialect` (`SMBConfiguration.DialectPreference = .anyDialect`, with `.atLeast(Dialect)` and
+  `.exact(Dialect)`) and `authentication` (`SMBConfiguration.Authentication = .automatic`) are no longer optional. The
+  table below has the replacement of each dialect.
 - `SMBConfiguration.Authentication.kerberos` is removed (libsmb2 in SwiftSMB has no GSSAPI/Kerberos support).
 - `SMBConfiguration.securityMode` and `SMBSecurityMode` are removed; use `SMBConfiguration.signing`.
 - `SMBConfiguration.timeout` is now `TimeInterval?` (`nil` or `.infinity` disables command timeouts; `<= 0` or `NaN`
   traps with `precondition`).
 - `SMBConfiguration.transferBlockSize` is renamed to `blockSize: FileSize?` (`0` traps with `precondition`).
-- `SMBCredentials` conforms to `CustomStringConvertible` and `CustomDebugStringConvertible` and redacts `password` as
-  `<redacted>`.
+- `SMBCredentials` no longer conforms to `CustomDebugStringConvertible`: printing or logging it shows the password.
+
+| `SMB.Dialect` | In JSON | `SMBConfiguration.DialectPreference` | In JSON |
+|---|---|---|---|
+| `nil` | no key | `.anyDialect` | `"anyDialect"`, or no key |
+| `.any` | `0` | `.anyDialect` | `"anyDialect"` |
+| `.anySMB2` | `2` | Removed, see below | |
+| `.anySMB3` | `3` | `.atLeast(.smb3_00)` | `"atLeast:smb3_00"` |
+| `.smb2_02` | `202` | `.exact(.smb2_02)` | `"exact:smb2_02"` |
+| `.smb2_10` | `210` | `.exact(.smb2_10)` | `"exact:smb2_10"` |
+| `.smb3_00` | `300` | `.exact(.smb3_00)` | `"exact:smb3_00"` |
+| `.smb3_02` | `302` | `.exact(.smb3_02)` | `"exact:smb3_02"` |
+| `.smb3_11` | `311` | `.exact(.smb3_11)` | `"exact:smb3_11"` |
+
+`.anySMB2` has no equivalent: a preference can no longer offer both SMB 2 dialects without SMB 3. Use
+`.exact(.smb2_10)` or `.exact(.smb2_02)` to stay on SMB 2, or `.anyDialect` to let the server choose.
 
 ### Negotiated client properties are synchronous, and `setTimeout` is a property
 
@@ -137,7 +157,7 @@ let parsed = try SMBURL("smb://user@nas.local/Documents/file.txt")
 
 Negotiated session properties are read once during `SMBClient.init` and exposed synchronously (no `try await`):
 
-- `client.negotiatedDialect` (`SMBDialect`)
+- `client.negotiatedDialect` (`SMBConfiguration.Dialect`)
 - `client.serverGUID` (`UUID`)
 - `client.sessionID` (`UInt64`)
 - `client.maxReadSize` (`FileSize`)
@@ -371,20 +391,22 @@ directory, matching `upload` and `download`.
 
 | Removed | Use instead |
 |---|---|
-| `SMB.Connection.negotiatedDialect`, a `UInt16` | `client.negotiatedDialect` (synchronous `SMBDialect`; `.rawValue` is the raw revision) |
+| `SMB.Connection.negotiatedDialect`, a `UInt16` | `client.negotiatedDialect` (synchronous `SMBConfiguration.Dialect`; `.rawValue` is the raw revision) |
 | `SMB.Configuration.requiresSigning` | `SMBConfiguration.signing` |
 | `SMB.Configuration` initializer with `requiresSigning:` | `SMBConfiguration(signing:)` |
 
-### `debugDescription` is removed (except `SMBCredentials`)
+### `debugDescription` is removed
 
 - **Affects:** code that calls `debugDescription`, or compares the printed text of a value
 - **Compiler error:** only for calls to `debugDescription`
 
-Most value types no longer conform to `CustomDebugStringConvertible`. Use `String(describing:)`, or put the value in a
+The value types no longer conform to `CustomDebugStringConvertible`. Use `String(describing:)`, or put the value in a
 string: Swift then writes its own description.
 
-`SMBCredentials` **keeps** redacting its password in both `description` and `debugDescription` (`password: <redacted>`),
-and `SMBSecurityDescriptor.SID` conforms to `CustomStringConvertible` (`"S-1-1-0"`) with `init?(_ string: String)`.
+**Printing or logging an `SMBCredentials` now shows its password.** Its `debugDescription` used to write `<redacted>`
+instead. Look for places that log credentials, or a value that holds them, before you update.
+
+`SMBSecurityDescriptor.SID` conforms to `CustomStringConvertible` (`"S-1-1-0"`) with `init?(_ string: String)`.
 
 `SMBError`, `SMBFileTransferErrors`, `SMBMisuseError`, `SMBStatus`, `SMBLocation`, `SMBSecurityDescriptor.SID`, and
 `SMBLibraryVersion` provide `description`.

@@ -35,7 +35,8 @@ public extension SMBClient {
             server: server.address,
             user: credentials?.user,
             includeHidden: includeHidden,
-            level: detail.bridgeValue
+            level: detail.bridgeValue,
+            dialectRequirement: configuration.dialect.bridgeRequirement
         ).map(SMBShare.init)
     }
 
@@ -64,7 +65,7 @@ public extension SMBClient {
             server: server
         )
 
-        let negotiatedDialect: SMBDialect
+        let negotiatedDialect: SMBConfiguration.Dialect
         let serverGUID: UUID
         let sessionID: UInt64
         let maxReadSize: FileSize
@@ -74,9 +75,10 @@ public extension SMBClient {
                 context: context,
                 server: server.address,
                 share: share,
-                user: credentials?.user
+                user: credentials?.user,
+                dialectRequirement: configuration.dialect.bridgeRequirement
             )
-            negotiatedDialect = try await SMBDialect(rawValue: Bridge.dialect(context: context).rawValue)
+            negotiatedDialect = try await SMBConfiguration.Dialect(rawValue: Bridge.dialect(context: context).rawValue)
             serverGUID = try await Bridge.serverGUID(context: context)
             sessionID = try await Bridge.sessionID(context: context)
             maxReadSize = try await FileSize(Bridge.maxReadSize(context: context))
@@ -126,10 +128,12 @@ public extension SMBClient {
             try await Bridge.setTimeout(context: context, seconds: timeoutSeconds)
         }
 
-        if configuration.dialect != .any {
-            guard let bridgeDialect = configuration.dialect.bridgeValue else {
-                preconditionFailure("dialect must be .any, .anySMB2, .anySMB3, or a known SMBDialect")
-            }
+        guard let bridgeDialect = configuration.dialect.bridgeValue else {
+            preconditionFailure(
+                "dialect must be .anyDialect, or .atLeast / .exact with a known SMBConfiguration.Dialect"
+            )
+        }
+        if bridgeDialect != .any {
             try await Bridge.setDialect(context: context, dialect: bridgeDialect)
         }
 

@@ -11,16 +11,16 @@ struct SMBEncryptionTests {
     private static let payloadSize = 3 * 1024 * 1024 + 37
 
     @Test("an encrypted session reads back what it wrote", arguments: [
-        SMBDialect.smb3_00,
+        SMBConfiguration.Dialect.smb3_00,
         .smb3_02,
         .smb3_11,
     ])
-    func encryptedRoundTrip(dialect: SMBDialect) async throws {
+    func encryptedRoundTrip(dialect: SMBConfiguration.Dialect) async throws {
         try await roundTrip(configuration: SMBConfiguration(dialect: .exact(dialect), encryption: .required))
     }
 
-    @Test("a signed session reads back what it wrote", arguments: [SMBDialect.smb3_00, .smb3_11])
-    func signedRoundTrip(dialect: SMBDialect) async throws {
+    @Test("a signed session reads back what it wrote", arguments: [SMBConfiguration.Dialect.smb3_00, .smb3_11])
+    func signedRoundTrip(dialect: SMBConfiguration.Dialect) async throws {
         try await roundTrip(
             configuration: SMBConfiguration(dialect: .exact(dialect), encryption: .disabled, signing: .required)
         )

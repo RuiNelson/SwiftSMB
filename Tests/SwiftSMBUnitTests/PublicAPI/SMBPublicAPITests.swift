@@ -66,7 +66,7 @@ struct SMBPublicAPITests {
     @Test("public configuration can express connection options") func publicConfigurationCanExpressConnectionOptions() {
         let configuration = SMBConfiguration(
             timeout: 30,
-            dialect: .anySMB3,
+            dialect: .atLeast(.smb3_00),
             encryption: .disabled,
             signing: .disabled,
             authentication: .ntlmssp,
@@ -74,7 +74,7 @@ struct SMBPublicAPITests {
         )
 
         #expect(configuration.timeout == 30)
-        #expect(configuration.dialect == .anySMB3)
+        #expect(configuration.dialect == .atLeast(.smb3_00))
         #expect(configuration.encryption == .disabled)
         #expect(configuration.signing == .disabled)
         #expect(configuration.authentication == .ntlmssp)
@@ -138,7 +138,7 @@ struct SMBPublicAPITests {
         #expect(decoded == configuration)
         #expect(try JSONDecoder().decode(SMBConfiguration.self, from: Data("{}".utf8)) == SMBConfiguration())
 
-        for preference in SMBConfiguration.Dialect.allCases {
+        for preference in SMBConfiguration.DialectPreference.allCases {
             let encoded = try JSONEncoder().encode(SMBConfiguration(dialect: preference))
             #expect(try JSONDecoder().decode(SMBConfiguration.self, from: encoded).dialect == preference)
         }
@@ -151,7 +151,7 @@ struct SMBPublicAPITests {
         #expect(decoded.timeout == nil)
     }
 
-    @Test("public server and credentials are separate and redact passwords")
+    @Test("public server and credentials are separate")
     func publicServerAndCredentialsAreSeparate() {
         let server = SMBLocation(host: "example.test", port: 445, domain: "CORP")
         let credentials = SMBCredentials(
@@ -166,9 +166,6 @@ struct SMBPublicAPITests {
         #expect(credentials.user == "alice")
         #expect(credentials.password == "super-secret-password")
         #expect(credentials.workstation == "LAPTOP")
-        #expect(!credentials.description.contains("super-secret-password"))
-        #expect(credentials.description.contains("<redacted>"))
-        #expect(!credentials.debugDescription.contains("super-secret-password"))
     }
 
     @Test("public open flags compose") func publicOpenFlagsCompose() {
@@ -191,30 +188,54 @@ struct SMBPublicAPITests {
         #expect(!unknown.description.contains("\t"))
     }
 
-    @Test("dialect maps known and unknown raw values") func dialectMapsRawValues() {
-        #expect(SMBDialect(rawValue: 0x0202) == .smb2_02)
-        #expect(SMBDialect(rawValue: 0x0210) == .smb2_10)
-        #expect(SMBDialect(rawValue: 0x0300) == .smb3_00)
-        #expect(SMBDialect(rawValue: 0x0302) == .smb3_02)
-        #expect(SMBDialect(rawValue: 0x0311) == .smb3_11)
-        #expect(SMBDialect.smb2_10.isKnown)
-        #expect(SMBDialect.smb2_10.isSMB2)
-        #expect(!SMBDialect.smb2_10.isSMB3)
-        #expect(SMBDialect.smb3_11.isKnown)
-        #expect(SMBDialect.smb3_11.isSMB3)
-        #expect(SMBDialect.smb3_11.description == "SMB 3.1.1")
+    @Test("dialect maps known and unknown raw values, compares, and round-trips Codable")
+    func dialectMapsRawValues() throws {
+        #expect(SMBConfiguration.Dialect(rawValue: 0x0202) == .smb2_02)
+        #expect(SMBConfiguration.Dialect(rawValue: 0x0210) == .smb2_10)
+        #expect(SMBConfiguration.Dialect(rawValue: 0x0300) == .smb3_00)
+        #expect(SMBConfiguration.Dialect(rawValue: 0x0302) == .smb3_02)
+        #expect(SMBConfiguration.Dialect(rawValue: 0x0311) == .smb3_11)
+        #expect(SMBConfiguration.Dialect.smb2_10.isKnown)
+        #expect(SMBConfiguration.Dialect.smb2_10.isSMB2)
+        #expect(!SMBConfiguration.Dialect.smb2_10.isSMB3)
+        #expect(SMBConfiguration.Dialect.smb3_11.isKnown)
+        #expect(SMBConfiguration.Dialect.smb3_11.isSMB3)
+        #expect(SMBConfiguration.Dialect.smb3_11.description == "SMB 3.1.1")
+        #expect(SMBConfiguration.Dialect.smb2_02 < .smb2_10)
+        #expect(SMBConfiguration.Dialect.smb2_10 < .smb3_00)
+        #expect(SMBConfiguration.Dialect.smb3_00 < .smb3_02)
+        #expect(SMBConfiguration.Dialect.smb3_02 < .smb3_11)
 
-        let unknown = SMBDialect(rawValue: 0x9999)
+        let unknown = SMBConfiguration.Dialect(rawValue: 0x9999)
+        #expect(unknown == .unknown(0x9999))
         #expect(!unknown.isKnown)
         #expect(unknown.rawValue == 0x9999)
         #expect(unknown.description == "SMB 0x9999")
+
+        for dialect in SMBConfiguration.Dialect.allKnown + [.unknown(0x9999)] {
+            let encoded = try JSONEncoder().encode(dialect)
+            #expect(try JSONDecoder().decode(SMBConfiguration.Dialect.self, from: encoded) == dialect)
+        }
     }
 
-    @Test("dialect round-trips its raw value and covers allCases on configuration") func dialectRoundTripsRawValue() {
+    @Test("dialect round-trips its raw value and covers allCases on configuration")
+    func dialectRoundTripsRawValue() {
         for raw: UInt16 in [0x0202, 0x0210, 0x0300, 0x0302, 0x0311, 0x9999] {
-            #expect(SMBDialect(rawValue: raw).rawValue == raw)
+            #expect(SMBConfiguration.Dialect(rawValue: raw).rawValue == raw)
         }
-        #expect(SMBConfiguration.Dialect.allCases.count == 3 + SMBDialect.allKnown.count)
+        #expect(SMBConfiguration.DialectPreference.allCases.count == 1 + 2 * SMBConfiguration.Dialect.allKnown.count)
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(
+                SMBConfiguration.DialectPreference.self,
+                from: Data(#""atLeast:0x9999""#.utf8)
+            )
+        }
+        #expect(throws: EncodingError.self) {
+            try JSONEncoder().encode(SMBConfiguration.DialectPreference.atLeast(.unknown(0x9999)))
+        }
+        #expect(throws: EncodingError.self) {
+            try JSONEncoder().encode(SMBConfiguration.DialectPreference.exact(.unknown(0x9999)))
+        }
     }
 
     @Test("security values model an Everyone full-control DACL and SID string conversion")

@@ -164,7 +164,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
     let server: SMBLocation
     let share: String
     let configuration: SMBConfiguration
-    let negotiatedDialect: SMBDialect = .smb3_11
+    let negotiatedDialect: SMBConfiguration.Dialect = .smb3_11
     let serverGUID = UUID()
     let sessionID: UInt64 = 1
     let maxReadSize: FileSize = 65536

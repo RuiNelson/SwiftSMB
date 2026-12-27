@@ -131,7 +131,7 @@ struct SMBPublicAPIIntegrationTests {
 
     @Test("fork keeps the rest of the configuration")
     func forkKeepsTheRestOfTheConfiguration() async throws {
-        let configuration = SMBConfiguration(dialect: .anySMB3, encryption: .disabled)
+        let configuration = SMBConfiguration(dialect: .atLeast(.smb3_00), encryption: .disabled)
         let connection = try await SMBClient(
             SMBLocation(host: testServerHost),
             share: TestShare.public,

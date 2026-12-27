@@ -71,6 +71,73 @@ struct ContextConfigurationTests {
         }
     }
 
+    @Test("dialect preference configures libsmb2 version and dialect requirement")
+    func dialectPreferenceConfiguresLibSMB2Version() async throws {
+        let expectations: [(SMBConfiguration.DialectPreference, smb2_negotiate_version, Bridge.DialectRequirement?)] = [
+            (.anyDialect, SMB2_VERSION_ANY, nil),
+            (.atLeast(.smb2_02), SMB2_VERSION_ANY, .atLeast(.smb2_02)),
+            (.atLeast(.smb2_10), SMB2_VERSION_ANY, .atLeast(.smb2_10)),
+            (.atLeast(.smb3_00), SMB2_VERSION_ANY3, .atLeast(.smb3_00)),
+            (.atLeast(.smb3_02), SMB2_VERSION_ANY3, .atLeast(.smb3_02)),
+            (.atLeast(.smb3_11), SMB2_VERSION_0311, .atLeast(.smb3_11)),
+            (.exact(.smb2_02), SMB2_VERSION_0202, .exact(.smb2_02)),
+            (.exact(.smb2_10), SMB2_VERSION_0210, .exact(.smb2_10)),
+            (.exact(.smb3_00), SMB2_VERSION_0300, .exact(.smb3_00)),
+            (.exact(.smb3_02), SMB2_VERSION_0302, .exact(.smb3_02)),
+            (.exact(.smb3_11), SMB2_VERSION_0311, .exact(.smb3_11)),
+        ]
+
+        for (preference, expectedVersion, expectedRequirement) in expectations {
+            try await withFreshContext { ctx in
+                try await SMBClient.configure(ctx, with: SMBConfiguration(dialect: preference))
+                #expect(ctx.raw.pointee.version == expectedVersion)
+                #expect(preference.bridgeRequirement == expectedRequirement)
+            }
+        }
+    }
+
+    @Test("a server without an acceptable dialect always fails with EPROTONOSUPPORT")
+    func unsupportedDialectErrorIsUniform() {
+        func error(
+            _ requirement: Bridge.DialectRequirement?,
+            negotiated: Bridge.DialectRevision = Bridge.DialectRevision(rawValue: 0),
+            status: SMBStatus? = nil
+        ) -> SMBError? {
+            Bridge.unsupportedDialectError(
+                requirement: requirement,
+                negotiated: negotiated,
+                connectError: status.map {
+                    .ntStatus($0, posixCode: nil, operation: "smb2_connect_share", message: "")
+                }
+            )
+        }
+
+        let unsupported = [
+            // Refused every dialect offered.
+            error(.atLeast(.smb3_11), status: .notSupported),
+            error(.exact(.smb3_11), status: .notSupported),
+            // Picked an unacceptable dialect, and connected or failed later.
+            error(.atLeast(.smb3_02), negotiated: .smb3_00),
+            error(.atLeast(.smb3_02), negotiated: .smb3_00, status: .logonFailure),
+            error(.exact(.smb3_00), negotiated: .smb3_11),
+        ]
+        for error in unsupported {
+            #expect(error?.posixCode == POSIXErrorCode.EPROTONOSUPPORT.rawValue)
+            #expect(error?.operation == "smb2_connect_share")
+        }
+
+        let unrelated = [
+            error(nil, status: .notSupported),
+            error(.atLeast(.smb3_02), status: .accessDenied),
+            error(.exact(.smb3_02), status: .accessDenied),
+            error(.atLeast(.smb3_02), negotiated: .smb3_02),
+            error(.exact(.smb3_02), negotiated: .smb3_02),
+            error(.atLeast(.smb3_02), negotiated: .smb3_11, status: .notSupported),
+            error(.exact(.smb3_11), negotiated: .smb3_11, status: .notSupported),
+        ]
+        #expect(unrelated.allSatisfy { $0 == nil })
+    }
+
     @Test("operations on a destroyed context throw instead of touching it")
     func operationsOnDestroyedContextThrow() async throws {
         let ctx = try Bridge.createContext()

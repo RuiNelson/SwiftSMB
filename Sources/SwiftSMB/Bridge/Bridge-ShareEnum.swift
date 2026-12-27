@@ -10,13 +10,20 @@ extension Bridge {
         server: String,
         user: String? = nil,
         includeHidden: Bool = false,
-        level: ShareEnumerationLevel = .detailed
+        level: ShareEnumerationLevel = .detailed,
+        dialectRequirement: DialectRequirement? = nil
     ) throws -> [Share] {
         // SRVSVC enumeration needs signing enabled, but keep any stricter mode (e.g. signingRequired) the caller
         // configured instead of overwriting it.
         let configuredMode = context.configuredSecurityMode
         _setSecurityMode(context: context, mode: configuredMode.union(.signingEnabled))
-        try _connectShare(context: context, server: server, share: "IPC$", user: user)
+        try _connectShare(
+            context: context,
+            server: server,
+            share: "IPC$",
+            user: user,
+            dialectRequirement: dialectRequirement
+        )
 
         do {
             let shares = try filterForUserVisibleDiskShares(
@@ -40,7 +47,8 @@ extension Bridge {
         server: String,
         user: String? = nil,
         includeHidden: Bool = false,
-        level: ShareEnumerationLevel = .detailed
+        level: ShareEnumerationLevel = .detailed,
+        dialectRequirement: DialectRequirement? = nil
     ) async throws -> [Share] {
         try await perform(context: context) {
             try _listShares(
@@ -48,7 +56,8 @@ extension Bridge {
                 server: server,
                 user: user,
                 includeHidden: includeHidden,
-                level: level
+                level: level,
+                dialectRequirement: dialectRequirement
             )
         }
     }

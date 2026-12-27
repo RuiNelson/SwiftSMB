@@ -244,7 +244,7 @@ extension Bridge {
     }
 
     /// The dialect revision a context negotiated (MS-SMB2 2.2.4 `DialectRevision`), `0` before it connects.
-    struct DialectRevision: RawRepresentable, Hashable, Sendable {
+    struct DialectRevision: RawRepresentable, Hashable, CustomStringConvertible, Sendable {
         let rawValue: UInt16
 
         static let smb2_02 = DialectRevision(rawValue: UInt16(SMB2_VERSION_0202.rawValue))
@@ -256,6 +256,38 @@ extension Bridge {
         /// Whether this is an SMB 3 dialect.
         var isSMB3: Bool {
             rawValue >= Self.smb3_00.rawValue
+        }
+
+        var description: String {
+            switch self {
+            case .smb2_02: "SMB 2.0.2"
+            case .smb2_10: "SMB 2.1"
+            case .smb3_00: "SMB 3.0"
+            case .smb3_02: "SMB 3.0.2"
+            case .smb3_11: "SMB 3.1.1"
+            default: "SMB 0x\(String(rawValue, radix: 16, uppercase: true))"
+            }
+        }
+    }
+
+    /// What a connection requires of the dialect the server negotiates.
+    enum DialectRequirement: Equatable, CustomStringConvertible, Sendable {
+        case atLeast(DialectRevision)
+        case exact(DialectRevision)
+
+        /// Whether `negotiated` is acceptable.
+        func isMet(by negotiated: DialectRevision) -> Bool {
+            switch self {
+            case let .atLeast(minimum): negotiated.rawValue >= minimum.rawValue
+            case let .exact(dialect): negotiated == dialect
+            }
+        }
+
+        var description: String {
+            switch self {
+            case let .atLeast(minimum): "\(minimum) or newer"
+            case let .exact(dialect): "\(dialect)"
+            }
         }
     }
 
