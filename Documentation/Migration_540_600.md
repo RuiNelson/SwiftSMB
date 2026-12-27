@@ -311,6 +311,18 @@ let canBeSparse = stat.flags & 0x40 != 0
 let canBeSparse = stat.flags.contains(.sparseFiles)
 ```
 
+### Access-control entries
+
+- **Affects:** code that uses `SMBSecurityDescriptor.AccessControlEntry.Kind`
+- **Compiler error:** yes, in a `switch` without a `default`
+
+`Kind` is a `RawRepresentable` `struct` instead of an `enum`, because `SMBClient.securityDescriptor(path:)` now reads the
+entries of a server, which can be of kinds that SwiftSMB has no name for. `.allowed`, `.denied` and `.systemAudit` keep
+their names. `Kind(rawValue:)` no longer returns an optional.
+
+`AccessControlList` adds `isProtected` and `isAutoInherited`, `false` by default. When you change a list that you read,
+pass on what it says.
+
 ### Offsets and sizes
 
 - **Affects:** code that passes or keeps byte counts in variables

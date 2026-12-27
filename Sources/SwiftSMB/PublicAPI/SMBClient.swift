@@ -314,6 +314,24 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
         protectedCommandTimeout.current.seconds
     }
 
+    /// Returns the owner, group, and discretionary access-control list of an item.
+    ///
+    /// The descriptor can be changed and handed to ``setSecurityDescriptor(_:path:)``. Leave out the components you did
+    /// not change: setting the owner or the group takes rights that reading them does not.
+    ///
+    /// - Parameter path: The path to the item, relative to the share root. An empty path is the share root.
+    /// - Returns: The security descriptor, without the system access-control list, which takes a privilege to read.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError`` if the item
+    /// does
+    /// not exist or the server does not let the user read its descriptor.
+    public func securityDescriptor(path: String) async throws -> SMBSecurityDescriptor {
+        try await self.withOperation {
+            let path = try self.validatePath(path, operation: "SMBClient.securityDescriptor", allowRoot: true)
+            let context = try requireContext()
+            return try await SMBSecurityDescriptor(Bridge.securityDescriptor(context: context, path: path))
+        }
+    }
+
     /// Sets the owner, group, or discretionary access-control list for an item.
     ///
     /// Only non-`nil` descriptor components are sent. Supplying an empty access-control list sets an empty DACL; it

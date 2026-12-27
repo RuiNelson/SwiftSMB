@@ -71,6 +71,20 @@ COPY --chmod=644 <<'SMB_CONF' /etc/samba/smb.conf
     force user = smbuser
     create mask = 0644
     directory mask = 0755
+
+# Keeps what a Windows server does with each file: its access-control list, named streams, and previous versions. The
+# lists are in a user attribute because the container may not write the security ones.
+[windows]
+    path = /shares/windows
+    browseable = yes
+    read only = no
+    guest ok = no
+    valid users = smbuser
+    vfs objects = shadow_copy2 acl_xattr streams_xattr
+    acl_xattr:ignore system acls = yes
+    acl_xattr:security_acl_name = user.NTACL
+    shadow:mountpoint = /shares/windows
+    shadow:snapdir = /shares/windows-snapshots
 SMB_CONF
 
 # Create Samba users
@@ -83,7 +97,8 @@ RUN mkdir -p /shares/public && \
     mkdir -p /shares/private && \
     mkdir -p /shares/readonly && \
     mkdir -p /shares/hidden && \
-    mkdir -p /shares/documents
+    mkdir -p /shares/documents && \
+    mkdir -p /shares/windows /shares/windows-snapshots
 
 # Set ownership and permissions
 RUN chown -R smbuser:smbuser /shares/private && \
@@ -91,6 +106,7 @@ RUN chown -R smbuser:smbuser /shares/private && \
     chown -R smbadmin:smbadmin /shares/readonly && \
     chown -R smbuser:smbuser /shares/hidden && \
     chown -R smbuser:smbuser /shares/documents && \
+    chown -R smbuser:smbuser /shares/windows && \
     chmod -R 755 /shares && \
     chmod 555 /shares/readonly
 
@@ -118,6 +134,19 @@ RUN mkdir -p /shares/public/testdir/subdir && \
     printf '\x00\x01\x02\x03' > /shares/documents/data.bin && \
     ln -s /shares/documents/report.pdf /shares/documents/shortcuts/projects && \
     echo "old report" > /shares/documents/Anna/Inbox/old_report.pdf
+
+# Two snapshots of the "windows" share, as directories: the file system of a container has none of its own
+RUN cd /shares && \
+    for snapshot in "@GMT-2026.01.02-03.04.05" "@GMT-2026.06.07-08.09.10"; do \
+        mkdir -p "windows-snapshots/$snapshot/Reports" && \
+        printf 'as of %s' "$snapshot" > "windows-snapshots/$snapshot/report.txt" && \
+        ln -s report.txt "windows-snapshots/$snapshot/link.txt" && \
+        chown -R smbuser:smbuser "windows-snapshots/$snapshot"; \
+    done && \
+    printf 'deleted since' > "windows-snapshots/@GMT-2026.01.02-03.04.05/Reports/deleted.txt" && \
+    mkdir -p windows/Reports && \
+    printf 'as of now' > windows/report.txt && \
+    chown -R smbuser:smbuser windows windows-snapshots
 
 EXPOSE 445
 

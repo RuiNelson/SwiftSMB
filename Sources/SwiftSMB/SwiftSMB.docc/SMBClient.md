@@ -111,6 +111,7 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 - ``attributes(path:)``
 - ``changeAttributes(path:_:)``
 - ``changeDate(path:creation:modification:change:access:)``
+- ``securityDescriptor(path:)``
 - ``setSecurityDescriptor(_:path:)``
 
 ### Watching for changes

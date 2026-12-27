@@ -161,7 +161,17 @@ let probablySame = try await connection.compareFiles(
 )
 ```
 
-## Setting access control
+## Reading and setting access control
+
+``SMBClient/securityDescriptor(path:)`` returns the owner, the group, and the access-control list (DACL) of a file or
+directory:
+
+```swift
+let descriptor = try await connection.securityDescriptor(path: "Shared/report.pdf")
+for entry in descriptor.discretionaryAccessControlList?.entries ?? [] where entry.kind == .allowed {
+    print("\(entry.trustee) can write: \(entry.accessMask.contains(.writeData))")
+}
+```
 
 ``SMBClient/setSecurityDescriptor(_:path:)`` updates the non-`nil` owner, group, and DACL components of a security
 descriptor. This example grants Everyone full control:
@@ -178,6 +188,30 @@ let descriptor = SMBSecurityDescriptor(
 )
 
 try await connection.setSecurityDescriptor(descriptor, path: "Shared/report.pdf")
+```
+
+To change a list instead of replacing it, start from the one the item has. Keep what it says about inheritance: a list
+that is ``SMBSecurityDescriptor/AccessControlList/isProtected`` stays apart from the parent directory's.
+
+```swift
+let path = "Shared/report.pdf"
+if let list = try await connection.securityDescriptor(path: path).discretionaryAccessControlList {
+    let readers = SMBSecurityDescriptor.AccessControlEntry(
+        kind: .allowed,
+        accessMask: [.readData, .readAttributes, .readControl],
+        trustee: .everyone
+    )
+    let extended = SMBSecurityDescriptor.AccessControlList(
+        revision: list.revision,
+        entries: list.entries + [readers],
+        isProtected: list.isProtected,
+        isAutoInherited: list.isAutoInherited
+    )
+    try await connection.setSecurityDescriptor(
+        SMBSecurityDescriptor(discretionaryAccessControlList: extended),
+        path: path
+    )
+}
 ```
 
 An empty access-control list installs an empty DACL and therefore denies access; it does not leave the existing DACL

@@ -2,269 +2,81 @@
     import Android
 #endif
 import Foundation
-import SMB2
-import SMB2.Raw
+
+// Security descriptors are encoded and decoded here instead of by libsmb2, whose structures lose what a descriptor
+// needs
+// to be read, changed and sent back: the flags that say how the list inherits, and the data of conditional entries.
 
 extension Bridge {
-    private final class SecurityDescriptorState: PendingOperationState {
-        var status: Int32 = SMB2_STATUS_SUCCESS
-        var isFinished = false
+    // MARK: - Types
+
+    /// A security identifier (MS-DTYP 2.4.2).
+    struct SecurityIdentifier: Equatable, Sendable {
+        /// The most subauthorities an identifier has.
+        static let maximumSubauthorityCount = 15
+
+        let revision: UInt8
+        let identifierAuthority: UInt64
+        let subauthorities: [UInt32]
     }
 
-    private final class SIDStorage {
-        let pointer: UnsafeMutablePointer<smb2_sid>
+    /// An access-control entry (MS-DTYP 2.4.4). Every type starts with an access mask, and has a trustee.
+    struct AccessControlEntry: Equatable, Sendable {
+        let kind: UInt8
+        let flags: UInt8
+        let accessMask: UInt32
+        /// What an entry about the objects of a directory service has between the mask and the trustee.
+        var objectData = Data()
+        let trustee: SecurityIdentifier
+        /// What follows the trustee, such as the condition of a conditional entry.
+        var applicationData = Data()
+    }
 
-        init(_ sid: SecurityIdentifier) {
-            let byteCount = MemoryLayout<smb2_sid>.size + sid.subauthorities.count * MemoryLayout<UInt32>.size
-            let raw = UnsafeMutableRawPointer.allocate(
-                byteCount: byteCount,
-                alignment: MemoryLayout<smb2_sid>.alignment
+    /// A discretionary access-control list (MS-DTYP 2.4.5), with the flags of its descriptor that are about it.
+    struct AccessControlList: Equatable, Sendable {
+        let revision: UInt8
+        let entries: [AccessControlEntry]
+        var isProtected = false
+        var isAutoInherited = false
+    }
+
+    /// The parts of a security descriptor (MS-DTYP 2.4.6) that SwiftSMB reads and sets.
+    struct SecurityDescriptor: Equatable, Sendable {
+        let owner: SecurityIdentifier?
+        let group: SecurityIdentifier?
+        let discretionaryAccessControlList: AccessControlList?
+    }
+
+    /// The control flags of a security descriptor (MS-DTYP 2.4.6).
+    private struct SecurityDescriptorControl: OptionSet {
+        let rawValue: UInt16
+
+        static let hasDACL = SecurityDescriptorControl(rawValue: 0x0004)
+        /// Asks the server to keep ``isDACLAutoInherited``, which it otherwise clears.
+        static let requestsDACLAutoInheritance = SecurityDescriptorControl(rawValue: 0x0100)
+        static let isDACLAutoInherited = SecurityDescriptorControl(rawValue: 0x0400)
+        static let isDACLProtected = SecurityDescriptorControl(rawValue: 0x1000)
+        /// The offsets in the descriptor count from its start.
+        static let isSelfRelative = SecurityDescriptorControl(rawValue: 0x8000)
+    }
+
+    // MARK: - Reading and Setting
+
+    /// Returns the owner, the group and the DACL of an item.
+    static func securityDescriptor(context: Context, path: String) async throws -> SecurityDescriptor {
+        try await ask(context: context, requestCount: 3) { context in
+            let compound = try Compound(
+                context: context,
+                operation: "securityDescriptor",
+                opening: OpenRequest(path: path, access: .readControl)
             )
-            raw.initializeMemory(as: UInt8.self, repeating: 0, count: byteCount)
-            pointer = raw.bindMemory(to: smb2_sid.self, capacity: 1)
-            pointer.pointee.revision = sid.revision
-            pointer.pointee.sub_auth_count = UInt8(sid.subauthorities.count)
-
-            withUnsafeMutableBytes(of: &pointer.pointee.id_auth) { authorityBytes in
-                for index in 0 ..< 6 {
-                    let shift = UInt64((5 - index) * 8)
-                    authorityBytes[index] = UInt8(truncatingIfNeeded: sid.identifierAuthority >> shift)
-                }
-            }
-
-            let subauthorities = raw
-                .advanced(by: MemoryLayout<smb2_sid>.size)
-                .bindMemory(to: UInt32.self, capacity: sid.subauthorities.count)
-            for (index, subauthority) in sid.subauthorities.enumerated() {
-                subauthorities[index] = subauthority
-            }
-        }
-
-        deinit {
-            UnsafeMutableRawPointer(pointer).deallocate()
-        }
-    }
-
-    private final class SecurityDescriptorStorage {
-        let descriptor: UnsafeMutablePointer<smb2_security_descriptor>
-
-        private let owner: SIDStorage?
-        private let group: SIDStorage?
-        private let trustees: [SIDStorage]
-        private let entries: UnsafeMutablePointer<smb2_ace>?
-        private let dacl: UnsafeMutablePointer<smb2_acl>?
-
-        init(_ value: SecurityDescriptor) {
-            owner = value.owner.map(SIDStorage.init)
-            group = value.group.map(SIDStorage.init)
-
-            if let list = value.discretionaryAccessControlList {
-                trustees = list.entries.map { SIDStorage($0.trustee) }
-                if list.entries.isEmpty {
-                    entries = nil
-                }
-                else {
-                    let buffer = UnsafeMutablePointer<smb2_ace>.allocate(capacity: list.entries.count)
-                    buffer.initialize(repeating: smb2_ace(), count: list.entries.count)
-                    for (index, entry) in list.entries.enumerated() {
-                        buffer[index].next = index + 1 < list.entries.count ? buffer.advanced(by: index + 1) : nil
-                        buffer[index].ace_type = entry.kind
-                        buffer[index].ace_flags = entry.flags
-                        buffer[index].mask = entry.accessMask
-                        buffer[index].sid = trustees[index].pointer
-                    }
-                    entries = buffer
-                }
-
-                let acl = UnsafeMutablePointer<smb2_acl>.allocate(capacity: 1)
-                acl.initialize(to: smb2_acl(
-                    revision: list.revision,
-                    ace_count: UInt16(list.entries.count),
-                    aces: entries
-                ))
-                dacl = acl
-            }
-            else {
-                trustees = []
-                entries = nil
-                dacl = nil
-            }
-
-            descriptor = UnsafeMutablePointer<smb2_security_descriptor>.allocate(capacity: 1)
-            descriptor.initialize(to: smb2_security_descriptor(
-                revision: 1,
-                control: dacl == nil ? 0 : UInt16(SMB2_SD_CONTROL_DP),
-                owner: owner?.pointer,
-                group: group?.pointer,
-                dacl: dacl
-            ))
-        }
-
-        deinit {
-            descriptor.deinitialize(count: 1)
-            descriptor.deallocate()
-            dacl?.deinitialize(count: 1)
-            dacl?.deallocate()
-            if let entries {
-                entries.deinitialize(count: trustees.count)
-                entries.deallocate()
-            }
-        }
-    }
-
-    private static let setSecurityCreateCallback: smb2_command_cb = { _, status, _, callbackData in
-        guard let callbackData else { return }
-        Unmanaged<SecurityDescriptorState>.fromOpaque(callbackData).takeUnretainedValue().recordStatus(status)
-    }
-
-    private static let setSecurityInfoCallback: smb2_command_cb = { _, status, _, callbackData in
-        guard let callbackData else { return }
-        Unmanaged<SecurityDescriptorState>.fromOpaque(callbackData).takeUnretainedValue().recordStatus(status)
-    }
-
-    private static let setSecurityCloseCallback: smb2_command_cb = { _, status, _, callbackData in
-        guard let callbackData else { return }
-        Unmanaged<SecurityDescriptorState>.fromOpaque(callbackData).takeUnretainedValue().finish(status)
-    }
-
-    private static func validate(_ sid: SecurityIdentifier) throws {
-        guard sid.identifierAuthority <= 0xFFFF_FFFF_FFFF else {
-            throw SMBError.invalidArgument(
-                .securityIdentifierAuthorityOutOfRange,
-                operation: "SMBClient.setSecurityDescriptor"
+            let descriptor = try compound.query(
+                .security([.owner, .group, .discretionaryAccessControlList]),
+                maximumLength: 65536,
+                decode: SecurityDescriptor.init
             )
-        }
-        guard sid.subauthorities.count <= 15 else {
-            throw SMBError.invalidArgument(
-                .securityIdentifierHasTooManySubauthorities(sid.subauthorities.count),
-                operation: "SMBClient.setSecurityDescriptor"
-            )
-        }
-    }
-
-    private static func validate(_ descriptor: SecurityDescriptor) throws {
-        guard descriptor.owner != nil || descriptor.group != nil || descriptor.discretionaryAccessControlList != nil else {
-            throw SMBError.invalidArgument(
-                .securityDescriptorHasNoComponents,
-                operation: "SMBClient.setSecurityDescriptor"
-            )
-        }
-        if let owner = descriptor.owner {
-            try validate(owner)
-        }
-        if let group = descriptor.group {
-            try validate(group)
-        }
-        if let entries = descriptor.discretionaryAccessControlList?.entries {
-            guard entries.count <= Int(UInt16.max) else {
-                throw SMBError.invalidArgument(
-                    .accessControlListHasTooManyEntries(entries.count),
-                    operation: "SMBClient.setSecurityDescriptor"
-                )
-            }
-            for entry in entries {
-                try validate(entry.trustee)
-            }
-            // ACL size, in addition to ACE count, is a 16-bit wire field. libsmb2's encoder truncates that size if a
-            // descriptor contains too many bytes, even when its number of entries fits in UInt16.
-            let wireSize = entries.reduce(8) { size, entry in
-                size + 16 + entry.trustee.subauthorities.count * 4
-            }
-            guard wireSize <= Int(UInt16.max) else {
-                throw SMBError.posix(
-                    code: POSIXErrorCode.EINVAL.rawValue,
-                    operation: "SMBClient.setSecurityDescriptor",
-                    message: "Access-control list exceeds the maximum SMB wire size"
-                )
-            }
-        }
-    }
-
-    private static func _setSecurityDescriptor(
-        context: Context,
-        path: String,
-        descriptor value: SecurityDescriptor
-    ) throws {
-        try validate(value)
-        let storage = SecurityDescriptorStorage(value)
-        let state = SecurityDescriptorState()
-        let callbackData = Unmanaged.passRetained(state).toOpaque()
-        var isQueued = false
-        defer {
-            if !isQueued {
-                state.isFinished = true
-            }
-            releaseWhenFinished(state, callbackData)
-        }
-
-        var desiredAccess: UInt32 = 0
-        var additionalInformation: UInt32 = 0
-        if value.owner != nil {
-            desiredAccess |= UInt32(SMB2_WRITE_OWNER)
-            additionalInformation |= UInt32(SMB2_OWNER_SECURITY_INFORMATION)
-        }
-        if value.group != nil {
-            desiredAccess |= UInt32(SMB2_WRITE_OWNER)
-            additionalInformation |= UInt32(SMB2_GROUP_SECURITY_INFORMATION)
-        }
-        if value.discretionaryAccessControlList != nil {
-            desiredAccess |= UInt32(SMB2_WRITE_DACL)
-            additionalInformation |= UInt32(SMB2_DACL_SECURITY_INFORMATION)
-        }
-
-        var createRequest = smb2_create_request()
-        createRequest.requested_oplock_level = UInt8(SMB2_OPLOCK_LEVEL_NONE)
-        createRequest.impersonation_level = UInt32(SMB2_IMPERSONATION_IMPERSONATION)
-        createRequest.desired_access = desiredAccess
-        createRequest.share_access = UInt32(SMB2_FILE_SHARE_READ | SMB2_FILE_SHARE_WRITE | SMB2_FILE_SHARE_DELETE)
-        createRequest.create_disposition = UInt32(SMB2_FILE_OPEN)
-
-        try path.withCString { pathPointer in
-            createRequest.name = pathPointer
-            guard let pdu = smb2_cmd_create_async(
-                context.raw,
-                &createRequest,
-                setSecurityCreateCallback,
-                callbackData
-            ) else {
-                throw SMBError.fromBridge(context, operation: "smb2_cmd_create_async")
-            }
-
-            var setInfoRequest = smb2_set_info_request()
-            setInfoRequest.info_type = UInt8(SMB2_0_INFO_SECURITY)
-            setInfoRequest.additional_information = additionalInformation
-            setInfoRequest.file_id = FileID.allOnes.raw
-            setInfoRequest.input_data = UnsafeMutableRawPointer(storage.descriptor)
-
-            guard let setInfoPDU = smb2_cmd_set_info_async(
-                context.raw,
-                &setInfoRequest,
-                setSecurityInfoCallback,
-                callbackData
-            ) else {
-                smb2_free_pdu(context.raw, pdu)
-                throw SMBError.fromBridge(context, operation: "smb2_cmd_set_info_async")
-            }
-            smb2_add_compound_pdu(context.raw, pdu, setInfoPDU)
-
-            var closeRequest = smb2_close_request(flags: 0, file_id: FileID.allOnes.raw)
-            guard let closePDU = smb2_cmd_close_async(
-                context.raw,
-                &closeRequest,
-                setSecurityCloseCallback,
-                callbackData
-            ) else {
-                smb2_free_pdu(context.raw, pdu)
-                throw SMBError.fromBridge(context, operation: "smb2_cmd_close_async")
-            }
-            smb2_add_compound_pdu(context.raw, pdu, closePDU)
-            smb2_queue_pdu(context.raw, pdu)
-            isQueued = true
-            try serviceUntilFinished(context: context, state: state)
-        }
-
-        if state.status != SMB2_STATUS_SUCCESS {
-            throw SMBError.fromBridge(context, operation: "SMB2_0_INFO_SECURITY", status: state.status)
+            try compound.close()
+            return (compound, descriptor.get)
         }
     }
 
@@ -274,8 +86,255 @@ extension Bridge {
         path: String,
         descriptor: SecurityDescriptor
     ) async throws {
-        try await perform(context: context) {
-            try _setSecurityDescriptor(context: context, path: path, descriptor: descriptor)
+        try validate(descriptor)
+
+        var access: AccessRights = []
+        var information: SecurityInformation = []
+        if descriptor.owner != nil {
+            access.insert(.writeOwner)
+            information.insert(.owner)
+        }
+        if descriptor.group != nil {
+            access.insert(.writeOwner)
+            information.insert(.group)
+        }
+        if descriptor.discretionaryAccessControlList != nil {
+            access.insert(.writeDACL)
+            information.insert(.discretionaryAccessControlList)
+        }
+
+        try await perform(context: context) { [access, information] in
+            let compound = try Compound(
+                context: context,
+                operation: "setSecurityDescriptor",
+                opening: OpenRequest(path: path, access: access)
+            )
+            try compound.set(.security(information), to: descriptor.encoded())
+            try compound.close()
+            try compound.run()
+        }
+    }
+
+    // MARK: - Validation
+
+    private static let validationOperation = "SMBClient.setSecurityDescriptor"
+
+    private static func validate(_ sid: SecurityIdentifier) throws {
+        guard sid.identifierAuthority <= 0xFFFF_FFFF_FFFF else {
+            throw SMBError.invalidArgument(.securityIdentifierAuthorityOutOfRange, operation: validationOperation)
+        }
+        guard sid.subauthorities.count <= SecurityIdentifier.maximumSubauthorityCount else {
+            throw SMBError.invalidArgument(
+                .securityIdentifierHasTooManySubauthorities(sid.subauthorities.count),
+                operation: validationOperation
+            )
+        }
+    }
+
+    private static func validate(_ descriptor: SecurityDescriptor) throws {
+        guard descriptor.owner != nil || descriptor.group != nil || descriptor.discretionaryAccessControlList != nil else {
+            throw SMBError.invalidArgument(.securityDescriptorHasNoComponents, operation: validationOperation)
+        }
+        if let owner = descriptor.owner {
+            try validate(owner)
+        }
+        if let group = descriptor.group {
+            try validate(group)
+        }
+        if let list = descriptor.discretionaryAccessControlList {
+            guard list.entries.count <= Int(UInt16.max) else {
+                throw SMBError.invalidArgument(
+                    .accessControlListHasTooManyEntries(list.entries.count),
+                    operation: validationOperation
+                )
+            }
+            for entry in list.entries {
+                try validate(entry.trustee)
+            }
+            // The size of the list, and so that of each entry, is a 16-bit field too.
+            guard list.encodedLength <= Int(UInt16.max) else {
+                throw SMBError.posix(
+                    code: POSIXErrorCode.EINVAL.rawValue,
+                    operation: validationOperation,
+                    message: "Access-control list exceeds the maximum SMB wire size"
+                )
+            }
+        }
+    }
+}
+
+// MARK: - Encoding
+
+extension Bridge.SecurityIdentifier {
+    var encodedLength: Int {
+        8 + subauthorities.count * 4
+    }
+
+    fileprivate func encode(into data: inout Data) {
+        data.append(revision)
+        data.append(UInt8(subauthorities.count))
+        // The authority is the only big-endian number of a descriptor.
+        for shift in stride(from: 40, through: 0, by: -8) {
+            data.append(UInt8(truncatingIfNeeded: identifierAuthority >> UInt64(shift)))
+        }
+        for subauthority in subauthorities {
+            data.appendLittleEndian(subauthority)
+        }
+    }
+
+    /// Decodes the identifier at `offset`.
+    init(_ reply: Bridge.ReplyReader, at offset: Int) throws {
+        revision = try reply.integer(at: offset)
+        let count = try Int(reply.integer(at: offset + 1, as: UInt8.self))
+        guard count <= Self.maximumSubauthorityCount else {
+            throw reply.malformed("Server returned a security identifier with \(count) subauthorities")
+        }
+        identifierAuthority = try reply.bytes(at: offset + 2, count: 6).reduce(0) { $0 << 8 | UInt64($1) }
+        subauthorities = try (0 ..< count).map { try reply.integer(at: offset + 8 + $0 * 4) }
+    }
+}
+
+extension Bridge.AccessControlEntry {
+    private static let headerLength = 8
+
+    /// The length of the entry on the wire, which is a multiple of 4.
+    var encodedLength: Int {
+        (Self.headerLength + objectData.count + trustee.encodedLength + applicationData.count + 3) & ~3
+    }
+
+    fileprivate func encode(into data: inout Data) {
+        let end = data.count + encodedLength
+        data.append(kind)
+        data.append(flags)
+        data.appendLittleEndian(UInt16(encodedLength))
+        data.appendLittleEndian(accessMask)
+        data.append(objectData)
+        trustee.encode(into: &data)
+        data.append(applicationData)
+        data.append(Data(count: end - data.count))
+    }
+
+    /// Decodes the entry at `offset`, which takes `length` bytes.
+    fileprivate init(_ reply: Bridge.ReplyReader, at offset: Int, length: Int) throws {
+        let entry = try Bridge.ReplyReader(reply.bytes(at: offset, count: length), operation: reply.operation)
+        let kind = try entry.integer(at: 0, as: UInt8.self)
+        let objectData = try Self.objectData(of: entry, kind: kind)
+        let trusteeOffset = Self.headerLength + objectData.count
+        let trustee = try Bridge.SecurityIdentifier(entry, at: trusteeOffset)
+        let end = trusteeOffset + trustee.encodedLength
+        try self.init(
+            kind: kind,
+            flags: entry.integer(at: 1),
+            accessMask: entry.integer(at: 4),
+            objectData: objectData,
+            trustee: trustee,
+            applicationData: Data(entry.bytes(at: end, count: entry.count - end))
+        )
+    }
+
+    /// The flags and object types of an entry about the objects of a directory service (MS-DTYP 2.4.4.3), or nothing
+    /// for
+    /// any other kind.
+    private static func objectData(of entry: Bridge.ReplyReader, kind: UInt8) throws -> Data {
+        switch kind {
+        case 0x05 ... 0x08, 0x0B, 0x0C, 0x0F, 0x10:
+            let presence = try entry.integer(at: headerLength, as: UInt32.self) & 0x3
+            return try Data(entry.bytes(at: headerLength, count: 4 + presence.nonzeroBitCount * 16))
+        default:
+            return Data()
+        }
+    }
+}
+
+extension Bridge.AccessControlList {
+    private static let headerLength = 8
+
+    var encodedLength: Int {
+        entries.reduce(Self.headerLength) { $0 + $1.encodedLength }
+    }
+
+    fileprivate func encode(into data: inout Data) {
+        data.append(revision)
+        data.append(0)
+        data.appendLittleEndian(UInt16(encodedLength))
+        data.appendLittleEndian(UInt16(entries.count))
+        data.appendLittleEndian(UInt16(0))
+        for entry in entries {
+            entry.encode(into: &data)
+        }
+    }
+
+    /// Decodes the list at `offset`.
+    fileprivate init(
+        _ reply: Bridge.ReplyReader,
+        at offset: Int,
+        isProtected: Bool,
+        isAutoInherited: Bool
+    ) throws {
+        let length = try Int(reply.integer(at: offset + 2, as: UInt16.self))
+        let list = try Bridge.ReplyReader(reply.bytes(at: offset, count: length), operation: reply.operation)
+        let count = try list.integer(at: 4, as: UInt16.self)
+        var entries: [Bridge.AccessControlEntry] = []
+        var position = Self.headerLength
+        for _ in 0 ..< count {
+            let length = try Int(list.integer(at: position + 2, as: UInt16.self))
+            try entries.append(Bridge.AccessControlEntry(list, at: position, length: length))
+            position += length
+        }
+        try self.init(
+            revision: list.integer(at: 0),
+            entries: entries,
+            isProtected: isProtected,
+            isAutoInherited: isAutoInherited
+        )
+    }
+}
+
+extension Bridge.SecurityDescriptor {
+    /// The descriptor as the server takes it, with offsets from its start.
+    func encoded() -> Data {
+        var control: Bridge.SecurityDescriptorControl = .isSelfRelative
+        if let list = discretionaryAccessControlList {
+            control.insert(.hasDACL)
+            if list.isProtected {
+                control.insert(.isDACLProtected)
+            }
+            if list.isAutoInherited {
+                control.formUnion([.isDACLAutoInherited, .requestsDACLAutoInheritance])
+            }
+        }
+
+        let ownerOffset = 20
+        let groupOffset = ownerOffset + (owner?.encodedLength ?? 0)
+        let listOffset = groupOffset + (group?.encodedLength ?? 0)
+        var data = Data([1, 0])
+        data.appendLittleEndian(control.rawValue)
+        data.appendLittleEndian(UInt32(owner == nil ? 0 : ownerOffset))
+        data.appendLittleEndian(UInt32(group == nil ? 0 : groupOffset))
+        data.appendLittleEndian(UInt32(0))
+        data.appendLittleEndian(UInt32(discretionaryAccessControlList == nil ? 0 : listOffset))
+        owner?.encode(into: &data)
+        group?.encode(into: &data)
+        discretionaryAccessControlList?.encode(into: &data)
+        return data
+    }
+
+    /// Decodes a descriptor. A part whose offset is zero is missing.
+    init(_ reply: Bridge.ReplyReader) throws {
+        let control = try Bridge.SecurityDescriptorControl(rawValue: reply.integer(at: 2))
+        func offset(at position: Int) throws -> Int? {
+            let offset = try reply.length(at: position)
+            return offset == 0 ? nil : offset
+        }
+        owner = try offset(at: 4).map { try Bridge.SecurityIdentifier(reply, at: $0) }
+        group = try offset(at: 8).map { try Bridge.SecurityIdentifier(reply, at: $0) }
+        discretionaryAccessControlList = try offset(at: 16).map {
+            try Bridge.AccessControlList(
+                reply,
+                at: $0,
+                isProtected: control.contains(.isDACLProtected),
+                isAutoInherited: control.contains(.isDACLAutoInherited)
+            )
         }
     }
 }

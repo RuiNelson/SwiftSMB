@@ -13,6 +13,8 @@ enum TestShare {
     static let `private` = "private"
     static let readonly = "readonly"
     static let hidden = "hidden$"
+    /// Keeps Windows access-control lists, named streams, and previous versions.
+    static let windows = "windows"
 }
 
 enum TestCredentials {
@@ -88,6 +90,15 @@ func withPrivateShare<T>(_ body: (Bridge.Context) async throws -> T) async throw
 @discardableResult
 func withReadonlyShare<T>(_ body: (Bridge.Context) async throws -> T) async throws -> T {
     try await withShare(TestShare.readonly, body: body)
+}
+
+/// Connects to the share that keeps what a Windows server does.
+func windowsShareConnection() async throws -> SMBClient {
+    try await SMBClient(
+        SMBLocation(host: testServerHost),
+        share: TestShare.windows,
+        credentials: SMBCredentials(user: TestCredentials.user, password: TestCredentials.password)
+    )
 }
 
 // MARK: - Directory helpers

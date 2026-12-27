@@ -192,6 +192,38 @@ struct CookbookFileManagementTests {
         #expect(linkStat.linkCount >= 2)
     }
 
+    @Test("reading and extending an access-control list compiles and runs")
+    func accessControl() async throws {
+        let connection = try await windowsShareConnection()
+        defer { try? await connection.close() }
+        let path = uniquePath("cookbook-access") + ".pdf"
+        try await connection.dumpToFile(Data("x".utf8), path: path)
+        defer { try? await connection.deleteFile(path: path) }
+
+        let descriptor = try await connection.securityDescriptor(path: path)
+        for entry in descriptor.discretionaryAccessControlList?.entries ?? [] where entry.kind == .allowed {
+            _ = "\(entry.trustee) can write: \(entry.accessMask.contains(.writeData))"
+        }
+
+        let list = try #require(try await connection.securityDescriptor(path: path).discretionaryAccessControlList)
+        let readers = SMBSecurityDescriptor.AccessControlEntry(
+            kind: .allowed,
+            accessMask: [.readData, .readAttributes, .readControl],
+            trustee: .everyone
+        )
+        let extended = SMBSecurityDescriptor.AccessControlList(
+            revision: list.revision,
+            entries: list.entries + [readers],
+            isProtected: list.isProtected,
+            isAutoInherited: list.isAutoInherited
+        )
+        try await connection.setSecurityDescriptor(
+            SMBSecurityDescriptor(discretionaryAccessControlList: extended),
+            path: path
+        )
+        #expect(try await connection.securityDescriptor(path: path).discretionaryAccessControlList == extended)
+    }
+
     @Test("statFilesystem compiles and runs")
     func filesystemStat() async throws {
         let connection = try await cookbookConnection()

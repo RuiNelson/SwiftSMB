@@ -1,6 +1,9 @@
 import Foundation
 
 /// Owner, group, and discretionary access-control information for an SMB item.
+///
+/// ``SMBClient/securityDescriptor(path:)`` reads one, and ``SMBClient/setSecurityDescriptor(_:path:)`` sets the
+/// components that are not `nil`. A descriptor that is read, changed and set again loses nothing of the entries it had.
 public struct SMBSecurityDescriptor: Equatable, Hashable, Sendable {
     /// A Windows security identifier (SID), such as `S-1-1-0`.
     public struct SID: Equatable, Hashable, CustomStringConvertible, Sendable {
@@ -78,6 +81,14 @@ public struct SMBSecurityDescriptor: Equatable, Hashable, Sendable {
                 subauthorities: subauthorities
             )
         }
+
+        init(_ bridgeValue: Bridge.SecurityIdentifier) {
+            self.init(
+                revision: bridgeValue.revision,
+                identifierAuthority: bridgeValue.identifierAuthority,
+                subauthorities: bridgeValue.subauthorities
+            )
+        }
     }
 
     /// Access rights carried by an access-control entry.
@@ -135,13 +146,29 @@ public struct SMBSecurityDescriptor: Equatable, Hashable, Sendable {
     /// An entry in a discretionary access-control list.
     public struct AccessControlEntry: Equatable, Hashable, Sendable {
         /// The effect of an access-control entry.
-        public enum Kind: UInt8, Equatable, Hashable, Sendable {
+        ///
+        /// Windows defines more kinds than the ones named here. An entry of another kind keeps its ``rawValue``, the
+        /// type
+        /// of the entry in [MS-DTYP] 2.4.4.1.
+        public struct Kind: RawRepresentable, Equatable, Hashable, Sendable {
+            /// The type of the entry, as the server sends it.
+            public let rawValue: UInt8
+
             /// Grants the selected permissions.
-            case allowed = 0x00
+            public static let allowed = Kind(rawValue: 0x00)
             /// Denies the selected permissions.
-            case denied = 0x01
+            public static let denied = Kind(rawValue: 0x01)
             /// Audits attempts to use the selected permissions.
-            case systemAudit = 0x02
+            public static let systemAudit = Kind(rawValue: 0x02)
+            /// Grants the selected permissions when the condition in ``AccessControlEntry/applicationData`` holds.
+            public static let conditionallyAllowed = Kind(rawValue: 0x09)
+            /// Denies the selected permissions when the condition in ``AccessControlEntry/applicationData`` holds.
+            public static let conditionallyDenied = Kind(rawValue: 0x0A)
+
+            /// Creates a kind from the type of an entry.
+            public init(rawValue: UInt8) {
+                self.rawValue = rawValue
+            }
         }
 
         /// Inheritance and auditing behavior attached to an entry.
@@ -173,6 +200,11 @@ public struct SMBSecurityDescriptor: Equatable, Hashable, Sendable {
         /// Whether the entry allows, denies, or audits access.
         public let kind: Kind
 
+        /// What an entry read from the server has between its mask and its trustee, which only entries about the
+        /// objects
+        /// of a directory service do. Kept so that the entry can be sent back.
+        private let objectData: Data
+
         /// Inheritance and auditing flags.
         public let flags: Flags
 
@@ -182,17 +214,24 @@ public struct SMBSecurityDescriptor: Equatable, Hashable, Sendable {
         /// The user or group to which the entry applies.
         public let trustee: SID
 
+        /// The data that follows the trustee, such as the condition of a ``Kind/conditionallyAllowed`` entry. Empty for
+        /// the other kinds named in ``Kind``.
+        public let applicationData: Data
+
         /// Creates an access-control entry.
         public init(
             kind: Kind,
             flags: Flags = [],
             accessMask: AccessMask,
-            trustee: SID
+            trustee: SID,
+            applicationData: Data = Data()
         ) {
             self.kind = kind
             self.flags = flags
             self.accessMask = accessMask
             self.trustee = trustee
+            self.applicationData = applicationData
+            objectData = Data()
         }
 
         var bridgeValue: Bridge.AccessControlEntry {
@@ -200,8 +239,19 @@ public struct SMBSecurityDescriptor: Equatable, Hashable, Sendable {
                 kind: kind.rawValue,
                 flags: flags.rawValue,
                 accessMask: accessMask.rawValue,
-                trustee: trustee.bridgeValue
+                objectData: objectData,
+                trustee: trustee.bridgeValue,
+                applicationData: applicationData
             )
+        }
+
+        init(_ bridgeValue: Bridge.AccessControlEntry) {
+            kind = Kind(rawValue: bridgeValue.kind)
+            flags = Flags(rawValue: bridgeValue.flags)
+            accessMask = AccessMask(rawValue: bridgeValue.accessMask)
+            objectData = bridgeValue.objectData
+            trustee = SID(bridgeValue.trustee)
+            applicationData = bridgeValue.applicationData
         }
     }
 
@@ -221,27 +271,71 @@ public struct SMBSecurityDescriptor: Equatable, Hashable, Sendable {
         /// The ordered access-control entries.
         public let entries: [AccessControlEntry]
 
+        /// Whether the list is kept apart from the parent directory's: its inheritable entries don't reach this item.
+        public let isProtected: Bool
+
+        /// Whether the server put entries of the parent directory in the list, and updates them when the parent's
+        /// change. Those are the entries flagged ``AccessControlEntry/Flags/inherited``.
+        public let isAutoInherited: Bool
+
         /// Creates a discretionary access-control list.
-        public init(revision: Revision = .standard, entries: [AccessControlEntry]) {
+        ///
+        /// - Parameters:
+        ///   - revision: The ACL wire-format revision.
+        ///   - entries: The entries, in the order they are evaluated.
+        ///   - isProtected: Whether to keep the parent directory's inheritable entries out.
+        ///   - isAutoInherited: Whether the list has entries that the server keeps in step with the parent directory's.
+        /// Pass on what a list that was read says.
+        public init(
+            revision: Revision = .standard,
+            entries: [AccessControlEntry],
+            isProtected: Bool = false,
+            isAutoInherited: Bool = false
+        ) {
             self.revision = revision
             self.entries = entries
+            self.isProtected = isProtected
+            self.isAutoInherited = isAutoInherited
         }
 
         var bridgeValue: Bridge.AccessControlList {
-            .init(revision: revision.rawValue, entries: entries.map(\.bridgeValue))
+            .init(
+                revision: revision.rawValue,
+                entries: entries.map(\.bridgeValue),
+                isProtected: isProtected,
+                isAutoInherited: isAutoInherited
+            )
+        }
+
+        init(_ bridgeValue: Bridge.AccessControlList) throws {
+            guard let revision = Revision(rawValue: bridgeValue.revision) else {
+                throw SMBError.ntStatus(
+                    .invalidNetworkResponse,
+                    posixCode: nil,
+                    operation: "securityDescriptor",
+                    message: "Server returned an access-control list of the unknown revision \(bridgeValue.revision)"
+                )
+            }
+            self.init(
+                revision: revision,
+                entries: bridgeValue.entries.map(AccessControlEntry.init),
+                isProtected: bridgeValue.isProtected,
+                isAutoInherited: bridgeValue.isAutoInherited
+            )
         }
     }
 
-    /// The new owner, or `nil` to leave the current owner unchanged.
+    /// The owner. Setting `nil` leaves the current owner unchanged.
     public let owner: SID?
 
-    /// The new primary group, or `nil` to leave the current group unchanged.
+    /// The primary group. Setting `nil` leaves the current group unchanged.
     public let group: SID?
 
-    /// The new DACL, or `nil` to leave the current DACL unchanged.
+    /// The DACL. An item read without one grants everyone full access, while an empty list grants nobody any. Setting
+    /// `nil` leaves the current DACL unchanged.
     public let discretionaryAccessControlList: AccessControlList?
 
-    /// Creates a descriptor containing the security components to update.
+    /// Creates a descriptor with the security components to set.
     public init(
         owner: SID? = nil,
         group: SID? = nil,
@@ -258,5 +352,11 @@ public struct SMBSecurityDescriptor: Equatable, Hashable, Sendable {
             group: group?.bridgeValue,
             discretionaryAccessControlList: discretionaryAccessControlList?.bridgeValue
         )
+    }
+
+    init(_ bridgeValue: Bridge.SecurityDescriptor) throws {
+        owner = bridgeValue.owner.map(SID.init)
+        group = bridgeValue.group.map(SID.init)
+        discretionaryAccessControlList = try bridgeValue.discretionaryAccessControlList.map(AccessControlList.init)
     }
 }

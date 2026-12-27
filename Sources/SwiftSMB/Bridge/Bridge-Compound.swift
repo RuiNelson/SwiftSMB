@@ -23,6 +23,9 @@ extension Bridge {
         static let writeExtendedAttributes = AccessRights(rawValue: UInt32(SMB2_FILE_WRITE_EA))
         static let readAttributes = AccessRights(rawValue: UInt32(SMB2_FILE_READ_ATTRIBUTES))
         static let writeAttributes = AccessRights(rawValue: UInt32(SMB2_FILE_WRITE_ATTRIBUTES))
+        static let readControl = AccessRights(rawValue: UInt32(SMB2_READ_CONTROL))
+        static let writeDACL = AccessRights(rawValue: UInt32(SMB2_WRITE_DACL))
+        static let writeOwner = AccessRights(rawValue: UInt32(SMB2_WRITE_OWNER))
     }
 
     /// What other opens of an item may do while it is open (MS-SMB2 2.2.13).
@@ -55,22 +58,35 @@ extension Bridge {
         var options: CreateOptions = []
     }
 
-    // MARK: - Asking About an Item
+    // MARK: - Information Classes
 
-    /// The file information classes a compound can query (MS-FSCC 2.4).
+    /// The file information classes a compound can query or set (MS-FSCC 2.4).
     enum FileInformation: UInt8, Equatable, Sendable {
         case basic = 0x04
     }
 
-    /// An information class to query (MS-SMB2 2.2.37).
-    enum InformationQuery: Equatable, Sendable {
+    /// The parts of a security descriptor to query or set (MS-SMB2 2.2.37).
+    struct SecurityInformation: OptionSet, Hashable, Sendable {
+        let rawValue: UInt32
+
+        static let owner = SecurityInformation(rawValue: UInt32(SMB2_OWNER_SECURITY_INFORMATION))
+        static let group = SecurityInformation(rawValue: UInt32(SMB2_GROUP_SECURITY_INFORMATION))
+        static let discretionaryAccessControlList = SecurityInformation(
+            rawValue: UInt32(SMB2_DACL_SECURITY_INFORMATION)
+        )
+    }
+
+    /// An information class to query or set (MS-SMB2 2.2.37 and 2.2.39).
+    enum InformationClass: Equatable, Sendable {
         case file(FileInformation)
         case filesystem(FilesystemInformation)
+        case security(SecurityInformation)
 
         fileprivate var infoType: UInt8 {
             switch self {
             case .file: UInt8(SMB2_0_INFO_FILE)
             case .filesystem: UInt8(SMB2_0_INFO_FILESYSTEM)
+            case .security: UInt8(SMB2_0_INFO_SECURITY)
             }
         }
 
@@ -78,6 +94,14 @@ extension Bridge {
             switch self {
             case let .file(information): information.rawValue
             case let .filesystem(information): information.rawValue
+            case .security: 0
+            }
+        }
+
+        fileprivate var additionalInformation: UInt32 {
+            switch self {
+            case .file, .filesystem: 0
+            case let .security(information): information.rawValue
             }
         }
     }
@@ -182,7 +206,7 @@ extension Bridge {
         /// an
         /// error.
         func query<Value>(
-            _ information: InformationQuery,
+            _ information: InformationClass,
             maximumLength: Int = 4096,
             acceptsPartialReply: Bool = false,
             isRequired: Bool = true,
@@ -191,6 +215,7 @@ extension Bridge {
             var request = smb2_query_info_request()
             request.info_type = information.infoType
             request.file_info_class = information.infoClass
+            request.additional_information = information.additionalInformation
             request.output_buffer_length = UInt32(maximumLength)
             request.file_id = FileID.allOnes.raw
             return try append(isRequired: isRequired) { callback, callbackData in
@@ -210,6 +235,29 @@ extension Bridge {
                     offset: Int(reply.output_buffer_offset),
                     count: Int(clamping: reply.output_buffer_length)
                 ) { try decode(ReplyReader($0, operation: operation)) }
+            }
+        }
+
+        /// Sets an information class of the item to `data`, encoded as the server takes it.
+        func set(_ information: InformationClass, to data: Data) throws {
+            var request = smb2_set_info_request()
+            request.info_type = information.infoType
+            request.file_info_class = information.infoClass
+            request.additional_information = information.additionalInformation
+            request.buffer_length = UInt32(data.count)
+            request.file_id = FileID.allOnes.raw
+            _ = try append { callback, callbackData in
+                // In passthrough mode libsmb2 copies the data as it is, instead of encoding a C structure of its own.
+                // Only the encoding of this request sees the mode.
+                smb2_set_passthrough(context.raw, 1)
+                defer { smb2_set_passthrough(context.raw, 0) }
+                var data = data
+                return data.withUnsafeMutableBytes { buffer in
+                    request.input_data = buffer.baseAddress
+                    return smb2_cmd_set_info_async(context.raw, &request, callback, callbackData)
+                }
+            } receive: { [operation] status, _ in
+                guard status == .success else { throw SMBError.fromStatus(status, operation: operation) }
             }
         }
 
