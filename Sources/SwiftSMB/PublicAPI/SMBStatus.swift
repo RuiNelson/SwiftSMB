@@ -1,26 +1,13 @@
-public enum SMBStatusSeverity: UInt32, Equatable, CaseIterable, CustomDebugStringConvertible, Sendable {
+public enum SMBStatusSeverity: UInt32, Equatable, CaseIterable, Sendable {
     case success = 0x0000_0000
     case info = 0x4000_0000
     case warning = 0x8000_0000
     case error = 0xC000_0000
 
     static let mask: UInt32 = 0xC000_0000
-    
-    public var debugDescription: String {
-        switch self {
-        case .success:
-            "Success"
-        case .info:
-            "Info"
-        case .warning:
-            "Warning"
-        case .error:
-            "Error"
-        }
-    }
 }
 
-public enum SMBStatus: UInt32, CaseIterable, CustomStringConvertible, CustomDebugStringConvertible, Sendable {
+public enum SMBStatus: UInt32, CaseIterable, CustomStringConvertible, Sendable {
     case success = 0x0000_0000
     case shutdown = 0xFFFF_FFFF
     case pending = 0x0000_0103
@@ -1593,21 +1580,17 @@ public enum SMBStatus: UInt32, CaseIterable, CustomStringConvertible, CustomDebu
         return lc.prefix(1).uppercased() + lc.dropFirst()
     }
     
-    public var description: String {
-        debugDescription
-    }
-
     public var severity: SMBStatusSeverity {
         .init(rawValue: rawValue & SMBStatusSeverity.mask)!
     }
 
-    public var debugDescription: String {
+    public var description: String {
         [
             name,
             "(\(hex(rawValue)))",
             "\t",
             "Severity:",
-            severity.debugDescription,
+            String(describing: severity),
         ]
             .joined(separator: " ")
     }

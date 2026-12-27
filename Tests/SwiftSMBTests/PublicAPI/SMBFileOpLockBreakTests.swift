@@ -24,7 +24,7 @@ struct SMBFileOpLockBreakTests {
             let opLockBreak = try #require(try await withTimeout(seconds: 10) { try await listener.value })
             #expect(opLockBreak.requiresAcknowledgement)
             guard case let .lease(from, to) = opLockBreak.change else {
-                Issue.record("Expected a lease break, got \(opLockBreak.debugDescription)")
+                Issue.record("Expected a lease break, got \(opLockBreak)")
                 return
             }
             #expect(from == Self.fullLease)
@@ -98,7 +98,7 @@ struct SMBFileOpLockBreakTests {
             let opLockBreak = try #require(try await withTimeout(seconds: 10) { try await listener.value })
             #expect(!opLockBreak.requiresAcknowledgement)
             guard case let .opLock(to) = opLockBreak.change else {
-                Issue.record("Expected an oplock break, got \(opLockBreak.debugDescription)")
+                Issue.record("Expected an oplock break, got \(opLockBreak)")
                 return
             }
             #expect(to == .levelII || to == .none)

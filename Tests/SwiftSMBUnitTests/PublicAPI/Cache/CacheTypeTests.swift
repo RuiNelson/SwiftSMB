@@ -52,13 +52,9 @@ struct CacheIdentifierTests {
         #expect(counter.next() == 3)
     }
 
-    @Test("identifiers describe themselves")
-    func descriptions() {
-        #expect(SMBCacheRequestID().debugDescription.hasPrefix("SMBCacheRequestID("))
-        #expect(SMBCacheFileID().debugDescription.hasPrefix("SMBCacheFileID("))
+    @Test("a file identifier describes itself")
+    func fileIDDescription() {
         #expect(SMBCacheFileID().description.hasPrefix("CacheFileID("))
-        #expect(SMBCacheBlockSource.download.debugDescription == "SMBCacheBlockSource.download")
-        #expect(SMBCachedStat.doesNotExist.debugDescription == "SMBCachedStat.doesNotExist")
     }
 }
 
@@ -107,21 +103,6 @@ struct ReferenceCacheConfigurationTests {
             metadata: .answer(for: 0, includingMissing: false)
         ).validate()
         SMBReferenceCache.Configuration(revalidationInterval: nil).validate()
-    }
-
-    @Test("debug descriptions name every value")
-    func debugDescription() {
-        let configuration = SMBReferenceCache.Configuration(
-            keepsUploads: false,
-            trustPolicy: .sampleBlocks(count: 3, scan: .startToEnd),
-            revalidationInterval: nil,
-            metadata: .answer(for: 5, includingMissing: true),
-            pathMatching: .caseInsensitive
-        )
-        #expect(
-            configuration.debugDescription
-                == "SMBReferenceCache.Configuration(keepsUploads: false, trustPolicy: SMBReferenceCache.TrustPolicy.sampleBlocks(count: 3, scan: SMBFileCompareScan.startToEnd), revalidationInterval: nil, metadata: SMBReferenceCache.MetadataPolicy.answer(for: 5.0, includingMissing: true), pathMatching: SMBReferenceCache.PathMatching.caseInsensitive)"
-        )
     }
 }
 

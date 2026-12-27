@@ -1,7 +1,7 @@
 import Foundation
 
 /// Options that control how a directory watcher is armed.
-public struct SMBNotifyOptions: OptionSet, Equatable, CustomDebugStringConvertible, Sendable {
+public struct SMBNotifyOptions: OptionSet, Equatable, Sendable {
     /// The raw option bitfield.
     public let rawValue: UInt16
 
@@ -23,17 +23,10 @@ public struct SMBNotifyOptions: OptionSet, Equatable, CustomDebugStringConvertib
         }
         return flags
     }
-
-    /// A debug description of the enabled notification options.
-    public var debugDescription: String {
-        describeFlags([
-            (.recursive, "recursive"),
-        ], typeName: "SMBNotifyOptions")
-    }
 }
 
 /// The kinds of directory changes a watcher should report.
-public struct SMBNotifyFilter: OptionSet, Equatable, CustomDebugStringConvertible, Sendable {
+public struct SMBNotifyFilter: OptionSet, Equatable, Sendable {
     /// The raw filter bitfield.
     public let rawValue: UInt32
 
@@ -90,30 +83,12 @@ public struct SMBNotifyFilter: OptionSet, Equatable, CustomDebugStringConvertibl
     var bridgeValue: Bridge.NotifyChangeFilter {
         .init(rawValue: rawValue)
     }
-
-    /// A debug description of the enabled notification filters.
-    public var debugDescription: String {
-        describeFlags([
-            (.fileName, "fileName"),
-            (.directoryName, "directoryName"),
-            (.attributes, "attributes"),
-            (.size, "size"),
-            (.lastWrite, "lastWrite"),
-            (.lastAccess, "lastAccess"),
-            (.creation, "creation"),
-            (.extendedAttributes, "extendedAttributes"),
-            (.security, "security"),
-            (.streamName, "streamName"),
-            (.streamSize, "streamSize"),
-            (.streamWrite, "streamWrite"),
-        ], typeName: "SMBNotifyFilter")
-    }
 }
 
 /// A single change reported by an SMB directory notification.
-public struct SMBNotifyChange: Equatable, CustomDebugStringConvertible, Sendable {
+public struct SMBNotifyChange: Equatable, Sendable {
     /// The action reported for a changed path.
-    public enum Action: Equatable, CustomDebugStringConvertible, Sendable {
+    public enum Action: Equatable, Sendable {
         /// A file or directory was added.
         case added
 
@@ -164,21 +139,6 @@ public struct SMBNotifyChange: Equatable, CustomDebugStringConvertible, Sendable
                 self = .unknown(rawValue)
             }
         }
-
-        /// A debug description of the action.
-        public var debugDescription: String {
-            switch self {
-            case .added: "SMBNotifyChange.Action.added"
-            case .removed: "SMBNotifyChange.Action.removed"
-            case .modified: "SMBNotifyChange.Action.modified"
-            case .renamedOldName: "SMBNotifyChange.Action.renamedOldName"
-            case .renamedNewName: "SMBNotifyChange.Action.renamedNewName"
-            case .addedStream: "SMBNotifyChange.Action.addedStream"
-            case .removedStream: "SMBNotifyChange.Action.removedStream"
-            case .modifiedStream: "SMBNotifyChange.Action.modifiedStream"
-            case let .unknown(rawValue): "SMBNotifyChange.Action.unknown(\(hex(rawValue)))"
-            }
-        }
     }
 
     /// The change action.
@@ -204,11 +164,6 @@ public struct SMBNotifyChange: Equatable, CustomDebugStringConvertible, Sendable
         action = Action(bridgeValue.action)
         name = bridgeValue.name
     }
-
-    /// A debug description of the change.
-    public var debugDescription: String {
-        "SMBNotifyChange(action: \(action.debugDescription), name: \(name))"
-    }
 }
 
 /// An armed directory watcher that reports change batches as an asynchronous sequence.
@@ -233,7 +188,7 @@ public struct SMBNotifyChange: Equatable, CustomDebugStringConvertible, Sendable
 ///
 /// Iterate a watcher from one task at a time. Change batches that arrive while nobody is iterating are buffered
 /// until they are consumed.
-public final class SMBNotifyWatcher: AsyncSequence, CustomDebugStringConvertible, Sendable {
+public final class SMBNotifyWatcher: AsyncSequence, Sendable {
     /// A batch of changes reported by a single SMB change notification.
     public typealias Element = [SMBNotifyChange]
 
@@ -285,11 +240,6 @@ public final class SMBNotifyWatcher: AsyncSequence, CustomDebugStringConvertible
     /// request has been cancelled and the internal directory handle has been closed.
     public func cancel() {
         state.cancel()
-    }
-
-    /// A debug description of the watched path.
-    public var debugDescription: String {
-        "SMBNotifyWatcher(path: \(path))"
     }
 }
 

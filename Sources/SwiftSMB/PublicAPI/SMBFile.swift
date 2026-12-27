@@ -5,7 +5,7 @@ import Dispatch
 import Foundation
 
 /// An open file handle on an SMB share.
-public final class SMBFile: SMBFileProtocol, CustomDebugStringConvertible {
+public final class SMBFile: SMBFileProtocol {
     /// Tells this file apart from any other.
     public let id = Foundation.UUID()
 
@@ -573,9 +573,5 @@ public final class SMBFile: SMBFileProtocol, CustomDebugStringConvertible {
     /// Takes ownership of the handle and marks the file closed.
     private func takeHandle() -> Bridge.FileHandle? {
         protectedHandle.take()
-    }
-
-    public var debugDescription: String {
-        "SMBFile(path: \(path), closed: \(closed))"
     }
 }

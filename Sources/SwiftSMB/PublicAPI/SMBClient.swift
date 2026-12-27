@@ -12,7 +12,7 @@ import PathWorks
 ///
 /// Operations on one connection run one at a time, in the order they were requested, on a queue owned by the
 /// connection. Use separate connections to run operations in parallel.
-public final class SMBClient: SMBClientProtocol, SMBClientWithCache, CustomDebugStringConvertible {
+public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// Tells this client apart from any other.
     public let id = Foundation.UUID()
 
@@ -891,10 +891,6 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache, CustomDebug
             watchers.removeAll()
             return (context, activeWatchers)
         }
-    }
-
-    public var debugDescription: String {
-        "SMBClient(server: \(server.debugDescription), share: \(share), closed: \(closed))"
     }
 }
 

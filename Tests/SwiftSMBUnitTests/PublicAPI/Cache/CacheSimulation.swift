@@ -79,8 +79,8 @@ final class CacheSimulation {
         var description: String {
             """
             budget \(limits.byteBudget), maximumFileSize \(limits.maximumFileSize.map(String.init) ?? "nil"), \
-            keepsUploads \(configuration.keepsUploads), metadata \(configuration.metadata.debugDescription), \
-            pathMatching \(configuration.pathMatching.debugDescription), server [\(server)], \
+            keepsUploads \(configuration.keepsUploads), metadata \(configuration.metadata), \
+            pathMatching \(configuration.pathMatching), server [\(server)], \
             spellsPathsDifferently \(spellsPathsDifferently), concurrency \(concurrency), crowded \(crowded), \
             racesChanges \(racesChanges), splitsReadLookups \(splitsReadLookups), racesOpens \(racesOpens), \
             exposesOverlappedReports \(exposesOverlappedReports), closesDuringRenames \(closesDuringRenames), \

@@ -251,6 +251,18 @@ prints the old `negotiatedDialect` still compiles, and now prints the case.
 
 Stored configurations need no migration: `SMBConfiguration` still encodes and decodes the `requiresSigning` key.
 
+### `debugDescription` is removed
+
+- **Affects:** code that calls `debugDescription`, or shows or compares the text of a value
+- **Compiler error:** only for calls to `debugDescription`
+
+The types no longer conform to `CustomDebugStringConvertible`. Use `String(describing:)`, or put the value in a string:
+Swift then writes its own description. The text changes: an option set, for example, shows its `rawValue` instead of the names of
+its flags, and `SMBSecurityIdentifier` its fields instead of `S-1-1-0`.
+
+`SMBError`, `SMBStatus`, `SMBLocation`, and `SMBLibraryVersion` keep their `description`. `SMBCredentials` keeps its
+`debugDescription`, which leaves the password out.
+
 ### `ReferenceCache.close()` is removed
 
 - **Affects:** code that uses `SMB.ReferenceCache`

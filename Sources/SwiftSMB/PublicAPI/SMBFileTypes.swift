@@ -22,10 +22,6 @@ public enum SMBSeekOrigin: Equatable, Sendable {
             SEEK_END
         }
     }
-
-    public var debugDescription: String {
-        .init(reflecting: self)
-    }
 }
 
 /// The type of byte-range lock to acquire.
@@ -79,7 +75,7 @@ public enum SMBOpLock: Sendable, Equatable {
 /// Caching states for an SMB3 lease.
 ///
 /// These flags control which data the client may cache locally when a lease is granted.
-public struct SMBLeaseState: OptionSet, Sendable, Equatable, CustomDebugStringConvertible {
+public struct SMBLeaseState: OptionSet, Sendable, Equatable {
     /// The raw lease state bitfield.
     public let rawValue: UInt32
 
@@ -97,14 +93,6 @@ public struct SMBLeaseState: OptionSet, Sendable, Equatable, CustomDebugStringCo
         self.rawValue = rawValue
     }
 
-    public var debugDescription: String {
-        describeFlags([
-            (.readCaching, "readCaching"),
-            (.handleCaching, "handleCaching"),
-            (.writeCaching, "writeCaching"),
-        ], typeName: "SMBLeaseState")
-    }
-
     /// The bridge representation for this lease state.
     var bridgeValue: Bridge.LeaseState {
         .init(rawValue: rawValue)
@@ -114,7 +102,7 @@ public struct SMBLeaseState: OptionSet, Sendable, Equatable, CustomDebugStringCo
 /// How a file is opened: what it is opened for, and what happens if it exists or doesn't.
 ///
 /// The flags must include ``read``, ``write``, or both.
-public struct SMBOpenFlags: OptionSet, Equatable, Hashable, CustomDebugStringConvertible, Sendable {
+public struct SMBOpenFlags: OptionSet, Equatable, Hashable, Sendable {
     /// The raw flag bitfield.
     public let rawValue: UInt32
 
@@ -146,18 +134,6 @@ public struct SMBOpenFlags: OptionSet, Equatable, Hashable, CustomDebugStringCon
     /// Creates open flags from a raw bitfield.
     public init(rawValue: UInt32) {
         self.rawValue = rawValue
-    }
-
-    public var debugDescription: String {
-        describeFlags([
-            (.read, "read"),
-            (.write, "write"),
-            (.append, "append"),
-            (.create, "create"),
-            (.truncate, "truncate"),
-            (.exclusive, "exclusive"),
-            (.synchronous, "synchronous"),
-        ], typeName: "SMBOpenFlags")
     }
 
     /// The bridge representation of these flags, or `nil` if they include neither ``read`` nor ``write``.

@@ -5,7 +5,7 @@ import Foundation
 /// The files are divided into the fewest blocks of at most `maximumBlockSize` bytes, all of the same size give or
 /// take one byte, so no short block is left at the end. The order matters only when `minimumCoverage` is below
 /// `1.0`, where it decides which part of the files the comparison covers before it stops.
-public enum SMBFileCompareScan: Equatable, CustomDebugStringConvertible, Sendable {
+public enum SMBFileCompareScan: Equatable, Sendable {
     /// Compares the blocks from the first to the last.
     case startToEnd
 
@@ -19,14 +19,6 @@ public enum SMBFileCompareScan: Equatable, CustomDebugStringConvertible, Sendabl
     /// catches early the usual ways two copies drift apart: truncation, interrupted transfers, appends and changed
     /// headers.
     case bisection
-
-    public var debugDescription: String {
-        switch self {
-        case .startToEnd: "SMBFileCompareScan.startToEnd"
-        case .endToStart: "SMBFileCompareScan.endToStart"
-        case .bisection: "SMBFileCompareScan.bisection"
-        }
-    }
 }
 
 public extension SMBClient {

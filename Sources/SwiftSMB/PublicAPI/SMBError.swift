@@ -4,7 +4,7 @@
 import Foundation
 
 /// Errors thrown by the public SMB API.
-public enum SMBError: Swift.Error, Equatable, CustomStringConvertible, CustomDebugStringConvertible, Sendable {
+public enum SMBError: Swift.Error, Equatable, CustomStringConvertible, Sendable {
     /// A `libsmb2` context could not be created.
     case contextCreationFailed
     
@@ -42,7 +42,7 @@ public enum SMBError: Swift.Error, Equatable, CustomStringConvertible, CustomDeb
     }
 
     /// A human-readable description of the error.
-    public var debugDescription: String {
+    public var description: String {
         switch self {
         case .contextCreationFailed:
             return "Failed to create SMB context"
@@ -73,10 +73,6 @@ public enum SMBError: Swift.Error, Equatable, CustomStringConvertible, CustomDeb
         case let .unknown(operation, message):
             return Self.describe("Unknown SMB error", operation: operation, message: message)
         }
-    }
-
-    public var description: String {
-        debugDescription
     }
 
     /// The POSIX error code that corresponds to this error, if there is one.

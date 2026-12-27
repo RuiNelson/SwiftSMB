@@ -1,5 +1,5 @@
 /// An open directory handle on an SMB share.
-public final class SMBDirectory: CustomDebugStringConvertible, Sendable {
+public final class SMBDirectory: Sendable {
     /// The path used to open the directory.
     public let path: String
 
@@ -104,9 +104,5 @@ public final class SMBDirectory: CustomDebugStringConvertible, Sendable {
     /// Takes ownership of the handle and marks the directory closed.
     private func takeHandle() -> Bridge.DirectoryHandle? {
         protectedHandle.take()
-    }
-
-    public var debugDescription: String {
-        "SMBDirectory(path: \(path), closed: \(closed))"
     }
 }

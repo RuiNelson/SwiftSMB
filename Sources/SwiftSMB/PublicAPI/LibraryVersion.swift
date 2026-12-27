@@ -1,5 +1,5 @@
 /// A semantic version of the libsmb2 C library that SwiftSMB is built on.
-public struct SMBLibraryVersion: Comparable, Hashable, CustomStringConvertible, CustomDebugStringConvertible, Sendable {
+public struct SMBLibraryVersion: Comparable, Hashable, CustomStringConvertible, Sendable {
     /// The major version.
     public let major: Int
 
@@ -27,10 +27,6 @@ public struct SMBLibraryVersion: Comparable, Hashable, CustomStringConvertible, 
     /// The version as `major.minor.patch`.
     public var description: String {
         "\(major).\(minor).\(patch)"
-    }
-
-    public var debugDescription: String {
-        "SMBLibraryVersion(\(description))"
     }
 }
 

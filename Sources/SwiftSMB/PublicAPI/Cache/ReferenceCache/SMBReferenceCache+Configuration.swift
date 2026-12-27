@@ -5,7 +5,7 @@ public extension SMBReferenceCache {
     /// lookups.
     ///
     /// How many bytes are kept is up to the cache's ``SMBCacheStorage``.
-    struct Configuration: Equatable, CustomDebugStringConvertible, Sendable {
+    struct Configuration: Equatable, Sendable {
         /// Whether bytes written through the connection are kept, so reading them back needs no download.
         ///
         /// When `false`, a write drops the cached blocks of the file it writes to.
@@ -55,10 +55,6 @@ public extension SMBReferenceCache {
             self.metadata = metadata
             self.pathMatching = pathMatching
         }
-
-        public var debugDescription: String {
-            "SMBReferenceCache.Configuration(keepsUploads: \(keepsUploads), trustPolicy: \(trustPolicy.debugDescription), revalidationInterval: \(String(describing: revalidationInterval)), metadata: \(metadata.debugDescription), pathMatching: \(pathMatching.debugDescription))"
-        }
     }
 
     /// What an ``SMBReferenceCache`` does to make sure cached blocks still match the file on the server.
@@ -77,7 +73,7 @@ public extension SMBReferenceCache {
     /// because it changed, disappeared, or the check itself failed, loses its cached blocks, and the read goes to the
     /// server; a check that finds a new version treats it like any other stat, keeping what the connection wrote since
     /// the previous one. Only one check of a file runs at a time; reads of the file wait for it.
-    enum TrustPolicy: Equatable, CustomDebugStringConvertible, Sendable {
+    enum TrustPolicy: Equatable, Sendable {
         /// Relies on the stats, listings, and change reports the connection makes. Needs no control connection.
         case trustReports
 
@@ -107,21 +103,10 @@ public extension SMBReferenceCache {
         ///   - scan: The order in which blocks are picked. ``SMBFileCompareScan/bisection`` by default, which spreads
         /// the first checks across the file.
         case sampleBlocks(count: Int, scan: SMBFileCompareScan = .bisection)
-
-        public var debugDescription: String {
-            switch self {
-            case .trustReports:
-                "SMBReferenceCache.TrustPolicy.trustReports"
-            case .statOnServer:
-                "SMBReferenceCache.TrustPolicy.statOnServer"
-            case let .sampleBlocks(count, scan):
-                "SMBReferenceCache.TrustPolicy.sampleBlocks(count: \(count), scan: \(scan.debugDescription))"
-            }
-        }
     }
 
     /// Whether an ``SMBReferenceCache`` answers stats and directory listings itself.
-    enum MetadataPolicy: Equatable, CustomDebugStringConvertible, Sendable {
+    enum MetadataPolicy: Equatable, Sendable {
         /// Never answers: every stat and listing goes to the server.
         ///
         /// Stats and listings made through the connection still compare the files they show with the versions whose
@@ -142,15 +127,6 @@ public extension SMBReferenceCache {
         /// act as if an item that is in fact there were missing: ``SMBClient/itemExists(path:)``, for one, then
         /// returns ``SMBItemExistence/false``.
         case answer(for: TimeInterval, includingMissing: Bool)
-
-        public var debugDescription: String {
-            switch self {
-            case .neverAnswer:
-                "SMBReferenceCache.MetadataPolicy.neverAnswer"
-            case let .answer(maximumAge, includingMissing):
-                "SMBReferenceCache.MetadataPolicy.answer(for: \(maximumAge), includingMissing: \(includingMissing))"
-            }
-        }
     }
 
     /// How an ``SMBReferenceCache`` tells whether two paths name the same file.
@@ -158,7 +134,7 @@ public extension SMBReferenceCache {
     /// Most SMB shares ignore case in names, and some servers, such as macOS, also ignore differences in Unicode
     /// normalization, while Windows and Samba compare those bytes. The cache cannot ask the share which rules it
     /// follows, so it lets you choose.
-    enum PathMatching: Equatable, CustomDebugStringConvertible, Sendable {
+    enum PathMatching: Equatable, Sendable {
         /// Matches paths byte by byte, but lets a change reach every path that may name the same file.
         ///
         /// A file read under `Photos/A.jpg` and under `photos/a.jpg` is cached twice, once per path. A change reported
@@ -176,13 +152,6 @@ public extension SMBReferenceCache {
         /// case-sensitive share, `A.jpg` and `a.jpg` are different files, and the cache could answer a read of one with
         /// the bytes of the other.
         case caseInsensitive
-
-        public var debugDescription: String {
-            switch self {
-            case .exact: "SMBReferenceCache.PathMatching.exact"
-            case .caseInsensitive: "SMBReferenceCache.PathMatching.caseInsensitive"
-            }
-        }
     }
 }
 

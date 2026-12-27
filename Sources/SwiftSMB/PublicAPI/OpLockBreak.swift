@@ -5,7 +5,7 @@ import Foundation
 /// The server breaks an oplock or a lease when another client opens the file in a way that conflicts with what this
 /// client may cache. Data cached under the old state must be written back (for write caching) or dropped (for read
 /// caching) before the client goes on under the new state.
-public struct SMBOpLockBreak: Equatable, Sendable, CustomDebugStringConvertible {
+public struct SMBOpLockBreak: Equatable, Sendable {
     /// What the break changes.
     public enum Change: Equatable, Sendable {
         /// The lease's caching state is lowered from `from` to `to`.
@@ -26,16 +26,6 @@ public struct SMBOpLockBreak: Equatable, Sendable, CustomDebugStringConvertible 
     /// always acknowledged by SwiftSMB, and so are breaks that arrive while nobody iterates
     /// ``SMBFile/opLockBreaks``.
     public let requiresAcknowledgement: Bool
-
-    public var debugDescription: String {
-        switch change {
-        case let .lease(from, to):
-            "SMBOpLockBreak(lease: \(from.debugDescription) -> \(to.debugDescription), "
-                + "requiresAcknowledgement: \(requiresAcknowledgement))"
-        case let .opLock(to):
-            "SMBOpLockBreak(opLock -> \(to))"
-        }
-    }
 }
 
 /// The oplock and lease breaks of one file, as an asynchronous sequence.
@@ -125,7 +115,7 @@ public extension SMBFile {
             guard pending.newState.isSuperset(of: kept) else {
                 opLockBreakState.restorePendingAcknowledgement(pending)
                 throw SMBError.invalidArgument(
-                    cause: .leaseAcknowledgementAddsCaching(kept.debugDescription),
+                    cause: .leaseAcknowledgementAddsCaching(String(describing: kept)),
                     onOperation: .smbFileAcknowledgeOpLockBreak
                 )
             }

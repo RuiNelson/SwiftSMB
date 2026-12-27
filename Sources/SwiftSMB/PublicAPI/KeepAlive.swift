@@ -7,7 +7,7 @@ import Foundation
 ///
 /// The keep-alive sends an SMB echo only when the connection has been idle for ``interval``: every operation on the
 /// connection, from the moment it starts until it finishes, postpones the next echo.
-public struct SMBKeepAliveConfiguration: Sendable, CustomDebugStringConvertible {
+public struct SMBKeepAliveConfiguration: Sendable {
     /// The default for ``interval``, in seconds.
     public static let defaultInterval: TimeInterval = 30
 
@@ -106,17 +106,13 @@ public struct SMBKeepAliveConfiguration: Sendable, CustomDebugStringConvertible 
         self.onProblem = onProblem
     }
 
-    public var debugDescription: String {
-        "SMBKeepAliveConfiguration(interval: \(interval), timeout: \(timeout), slowRoundTrip: \(slowRoundTrip))"
-    }
-
     private static func validate(_ value: TimeInterval, named name: StaticString) {
         precondition(value.isFinite && value > 0, "\(name) must be finite and greater than zero")
     }
 }
 
 /// A problem a connection's keep-alive found.
-public enum SMBKeepAliveProblem: Sendable, CustomDebugStringConvertible {
+public enum SMBKeepAliveProblem: Sendable {
     /// The server answered, but later than ``SMBKeepAliveConfiguration/slowRoundTrip``. The keep-alive goes on.
     case slow(roundTrip: TimeInterval)
 
@@ -130,17 +126,6 @@ public enum SMBKeepAliveProblem: Sendable, CustomDebugStringConvertible {
 
     /// The echo failed. The connection is most likely broken. The keep-alive stops.
     case failed(any Swift.Error)
-
-    public var debugDescription: String {
-        switch self {
-        case let .slow(roundTrip):
-            "SMBKeepAliveProblem.slow(roundTrip: \(roundTrip))"
-        case let .noResponse(timeout):
-            "SMBKeepAliveProblem.noResponse(timeout: \(timeout))"
-        case let .failed(error):
-            "SMBKeepAliveProblem.failed(\(error))"
-        }
-    }
 }
 
 // MARK: - Engine

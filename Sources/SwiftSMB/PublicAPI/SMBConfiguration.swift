@@ -1,7 +1,7 @@
 import SMB2
 
 /// Identifies an SMB server.
-public struct SMBLocation: Codable, Hashable, Equatable, CustomDebugStringConvertible, Sendable {
+public struct SMBLocation: Codable, Hashable, Equatable, Sendable {
     /// The server host name or IP address.
     public var host: String
 
@@ -33,10 +33,6 @@ public struct SMBLocation: Codable, Hashable, Equatable, CustomDebugStringConver
         let bracketedHost = isBareIPv6 ? "[\(host)]" : host
         guard let port else { return bracketedHost }
         return "\(bracketedHost):\(port)"
-    }
-
-    public var debugDescription: String {
-        "SMBLocation(host: \(host), port: \(String(describing: port)), domain: \(String(describing: domain)))"
     }
 }
 
@@ -79,7 +75,7 @@ public struct SMBCredentials: Codable, CustomDebugStringConvertible, Equatable, 
 }
 
 /// Connection options that affect SMB negotiation and transfer behaviour.
-public struct SMBConfiguration: Codable, CustomDebugStringConvertible, Equatable, Hashable, Sendable {
+public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
     /// How SMB encryption is negotiated with the server.
     public enum Encryption: String, Codable, Equatable, Hashable, Sendable {
         /// Advertise encryption support and use it when the server or share requires it.
@@ -267,10 +263,6 @@ public struct SMBConfiguration: Codable, CustomDebugStringConvertible, Equatable
         self.pathValidation = pathValidation.flatMap(PathValidation.init(rawValue:)) ?? .smb
     }
 
-    public var debugDescription: String {
-        "SMBConfiguration(timeout: \(String(describing: timeout)), dialect: \(String(describing: dialect)), securityMode: \(String(describing: securityMode)), encryption: \(encryption), signing: \(signing), authentication: \(String(describing: authentication)), transferBlockSize: \(String(describing: transferBlockSize)), pathValidation: \(pathValidation))"
-    }
-
     private enum CodingKeys: String, CodingKey {
         case timeout
         case dialect
@@ -353,7 +345,7 @@ public enum SMBAuthenticationMethod: Int, Codable, Equatable, Hashable, Sendable
 }
 
 /// SMB signing negotiation flags.
-public struct SMBSecurityMode: OptionSet, Equatable, Hashable, CustomDebugStringConvertible, Codable, Sendable {
+public struct SMBSecurityMode: OptionSet, Equatable, Hashable, Codable, Sendable {
     /// The raw SMB security mode bitfield.
     public let rawValue: UInt16
 
@@ -366,13 +358,6 @@ public struct SMBSecurityMode: OptionSet, Equatable, Hashable, CustomDebugString
     /// Creates a security mode from a raw SMB bitfield.
     public init(rawValue: UInt16) {
         self.rawValue = rawValue
-    }
-
-    public var debugDescription: String {
-        describeFlags([
-            (.signingEnabled, "signingEnabled"),
-            (.signingRequired, "signingRequired"),
-        ], typeName: "SMBSecurityMode")
     }
 
     /// The bridge representation for this security mode.

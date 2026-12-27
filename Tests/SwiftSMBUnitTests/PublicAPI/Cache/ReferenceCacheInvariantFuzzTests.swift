@@ -107,7 +107,7 @@ struct ReferenceCacheInvariantFuzzTests {
 
         func fail(_ step: Int, _ message: String) -> String {
             """
-            seed \(seed) [\(configuration.debugDescription)], call \(step): \(message)
+            seed \(seed) [\(configuration)], call \(step): \(message)
             last calls:
             \(calls.suffix(CacheFuzz.logLines).joined(separator: "\n"))
             """
@@ -195,7 +195,7 @@ struct ReferenceCacheInvariantFuzzTests {
             case 44 ..< 58:
                 let result = stat(&generator)
                 await cache.storeStat(result, path: path, request: request(&generator))
-                calls.append("storeStat(\(result.map(\.debugDescription) ?? "nothing"), \(path.debugDescription))")
+                calls.append("storeStat(\(result.map { "\($0)" } ?? "nothing"), \(path.debugDescription))")
 
             case 58 ..< 64:
                 var entries: [SMBDirectoryEntry] = []
@@ -212,7 +212,7 @@ struct ReferenceCacheInvariantFuzzTests {
                 let lookup = SMBCacheRequestID()
                 open.append(lookup)
                 let answer = await cache.retrieveStat(path: path, request: lookup)
-                calls.append("retrieveStat(\(path.debugDescription)) -> \(answer?.debugDescription ?? "nil")")
+                calls.append("retrieveStat(\(path.debugDescription)) -> \(answer.map { "\($0)" } ?? "nil")")
                 if case .neverAnswer = configuration.metadata, answer != nil {
                     return fail(step, "a stat answered by a cache that never answers")
                 }

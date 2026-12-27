@@ -1,7 +1,7 @@
 import Foundation
 
 /// A Windows security identifier (SID).
-public struct SMBSecurityIdentifier: Equatable, Hashable, CustomDebugStringConvertible, Sendable {
+public struct SMBSecurityIdentifier: Equatable, Hashable, Sendable {
     /// The SID format revision.
     public let revision: UInt8
 
@@ -23,11 +23,6 @@ public struct SMBSecurityIdentifier: Equatable, Hashable, CustomDebugStringConve
         self.subauthorities = subauthorities
     }
 
-    public var debugDescription: String {
-        (["S", String(revision), String(identifierAuthority)] + subauthorities.map(String.init))
-            .joined(separator: "-")
-    }
-
     var bridgeValue: Bridge.SecurityIdentifier {
         .init(
             revision: revision,
@@ -38,7 +33,7 @@ public struct SMBSecurityIdentifier: Equatable, Hashable, CustomDebugStringConve
 }
 
 /// Access rights carried by an access-control entry.
-public struct SMBAccessMask: OptionSet, Equatable, Hashable, CustomDebugStringConvertible, Sendable {
+public struct SMBAccessMask: OptionSet, Equatable, Hashable, Sendable {
     /// The access-mask bits sent to the server.
     public let rawValue: UInt32
 
@@ -87,14 +82,10 @@ public struct SMBAccessMask: OptionSet, Equatable, Hashable, CustomDebugStringCo
     public init(rawValue: UInt32) {
         self.rawValue = rawValue
     }
-
-    public var debugDescription: String {
-        "SMBAccessMask(rawValue: \(hex(rawValue)))"
-    }
 }
 
 /// An entry in a discretionary access-control list.
-public struct SMBAccessControlEntry: Equatable, Hashable, CustomDebugStringConvertible, Sendable {
+public struct SMBAccessControlEntry: Equatable, Hashable, Sendable {
     /// The effect of an access-control entry.
     public enum Kind: UInt8, Equatable, Hashable, Sendable {
         /// Grants the selected permissions.
@@ -106,7 +97,7 @@ public struct SMBAccessControlEntry: Equatable, Hashable, CustomDebugStringConve
     }
 
     /// Inheritance and auditing behavior attached to an entry.
-    public struct Flags: OptionSet, Equatable, Hashable, CustomDebugStringConvertible, Sendable {
+    public struct Flags: OptionSet, Equatable, Hashable, Sendable {
         /// The ACE flag bits sent to the server.
         public let rawValue: UInt8
 
@@ -128,10 +119,6 @@ public struct SMBAccessControlEntry: Equatable, Hashable, CustomDebugStringConve
         /// Creates ACE flags from their SMB flag bits.
         public init(rawValue: UInt8) {
             self.rawValue = rawValue
-        }
-
-        public var debugDescription: String {
-            "SMBAccessControlEntry.Flags(rawValue: \(hex(rawValue)))"
         }
     }
 
@@ -160,10 +147,6 @@ public struct SMBAccessControlEntry: Equatable, Hashable, CustomDebugStringConve
         self.trustee = trustee
     }
 
-    public var debugDescription: String {
-        "SMBAccessControlEntry(kind: \(kind), flags: \(flags.debugDescription), accessMask: \(accessMask.debugDescription), trustee: \(trustee.debugDescription))"
-    }
-
     var bridgeValue: Bridge.AccessControlEntry {
         .init(
             kind: kind.rawValue,
@@ -175,7 +158,7 @@ public struct SMBAccessControlEntry: Equatable, Hashable, CustomDebugStringConve
 }
 
 /// A discretionary access-control list (DACL).
-public struct SMBAccessControlList: Equatable, Hashable, CustomDebugStringConvertible, Sendable {
+public struct SMBAccessControlList: Equatable, Hashable, Sendable {
     /// The ACL wire-format revision.
     public enum Revision: UInt8, Equatable, Hashable, Sendable {
         /// The standard ACL revision used by basic ACE types.
@@ -196,17 +179,13 @@ public struct SMBAccessControlList: Equatable, Hashable, CustomDebugStringConver
         self.entries = entries
     }
 
-    public var debugDescription: String {
-        "SMBAccessControlList(revision: \(revision), entries: \(entries))"
-    }
-
     var bridgeValue: Bridge.AccessControlList {
         .init(revision: revision.rawValue, entries: entries.map(\.bridgeValue))
     }
 }
 
 /// Owner, group, and discretionary access-control information for an SMB item.
-public struct SMBSecurityDescriptor: Equatable, Hashable, CustomDebugStringConvertible, Sendable {
+public struct SMBSecurityDescriptor: Equatable, Hashable, Sendable {
     /// The new owner, or `nil` to leave the current owner unchanged.
     public let owner: SMBSecurityIdentifier?
 
@@ -225,10 +204,6 @@ public struct SMBSecurityDescriptor: Equatable, Hashable, CustomDebugStringConve
         self.owner = owner
         self.group = group
         self.discretionaryAccessControlList = discretionaryAccessControlList
-    }
-
-    public var debugDescription: String {
-        "SMBSecurityDescriptor(owner: \(String(describing: owner)), group: \(String(describing: group)), discretionaryAccessControlList: \(String(describing: discretionaryAccessControlList)))"
     }
 
     var bridgeValue: Bridge.SecurityDescriptor {

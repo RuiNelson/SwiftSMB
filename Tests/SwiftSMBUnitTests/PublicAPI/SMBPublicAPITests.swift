@@ -225,7 +225,7 @@ struct SMBPublicAPITests {
         let dacl = SMBAccessControlList(entries: [entry])
         let descriptor = SMBSecurityDescriptor(discretionaryAccessControlList: dacl)
 
-        #expect(SMBSecurityIdentifier.everyone.debugDescription == "S-1-1-0")
+        #expect(SMBSecurityIdentifier.everyone == SMBSecurityIdentifier(identifierAuthority: 1, subauthorities: [0]))
         #expect(descriptor.discretionaryAccessControlList?.entries == [entry])
         #expect(entry.flags.contains(.objectInherit))
         #expect(entry.accessMask == .genericAll)

@@ -1,9 +1,9 @@
 import Foundation
 
 /// A share advertised by an SMB server.
-public struct SMBShare: Equatable, Hashable, CustomDebugStringConvertible, Sendable {
+public struct SMBShare: Equatable, Hashable, Sendable {
     /// The resource kind behind a share.
-    public enum Kind: Equatable, Hashable, CustomDebugStringConvertible, Sendable {
+    public enum Kind: Equatable, Hashable, Sendable {
         /// A disk-backed file share.
         case diskTree
 
@@ -34,20 +34,10 @@ public struct SMBShare: Equatable, Hashable, CustomDebugStringConvertible, Senda
                 self = .unknown(rawValue)
             }
         }
-
-        public var debugDescription: String {
-            switch self {
-            case .diskTree: "SMBShare.Kind.diskTree"
-            case .printQueue: "SMBShare.Kind.printQueue"
-            case .device: "SMBShare.Kind.device"
-            case .ipc: "SMBShare.Kind.ipc"
-            case let .unknown(rawValue): "SMBShare.Kind.unknown(\(hex(rawValue)))"
-            }
-        }
     }
 
     /// Attributes attached to a share.
-    public struct Attributes: OptionSet, Equatable, Hashable, CustomDebugStringConvertible, Sendable {
+    public struct Attributes: OptionSet, Equatable, Hashable, Sendable {
         /// The raw share attributes bitfield.
         public let rawValue: UInt32
 
@@ -61,20 +51,13 @@ public struct SMBShare: Equatable, Hashable, CustomDebugStringConvertible, Senda
         public init(rawValue: UInt32) {
             self.rawValue = rawValue
         }
-
-        public var debugDescription: String {
-            describeFlags([
-                (.temporary, "temporary"),
-                (.hidden, "hidden"),
-            ], typeName: "SMBShare.Attributes")
-        }
     }
 
     /// The access rights a share grants, as reported by ``SMBShare/permissions``.
     ///
     /// Only servers running share-level security fill these in. Windows and Samba use user-level security and
     /// report an empty set.
-    public struct Permissions: OptionSet, Equatable, Hashable, CustomDebugStringConvertible, Sendable {
+    public struct Permissions: OptionSet, Equatable, Hashable, Sendable {
         /// The raw `shi2_permissions` bitfield.
         public let rawValue: UInt32
 
@@ -114,22 +97,10 @@ public struct SMBShare: Equatable, Hashable, CustomDebugStringConvertible, Senda
         public init(rawValue: UInt32) {
             self.rawValue = rawValue
         }
-
-        public var debugDescription: String {
-            describeFlags([
-                (.read, "read"),
-                (.write, "write"),
-                (.create, "create"),
-                (.execute, "execute"),
-                (.delete, "delete"),
-                (.attributes, "attributes"),
-                (.changePermissions, "changePermissions"),
-            ], typeName: "SMBShare.Permissions")
-        }
     }
 
     /// How much information to request about each share.
-    public enum Detail: Equatable, Hashable, CustomDebugStringConvertible, Sendable {
+    public enum Detail: Equatable, Hashable, Sendable {
         /// The name, kind, attributes and remark of each share.
         case standard
 
@@ -145,13 +116,6 @@ public struct SMBShare: Equatable, Hashable, CustomDebugStringConvertible, Senda
             switch self {
             case .standard: .detailed
             case .full: .full
-            }
-        }
-
-        public var debugDescription: String {
-            switch self {
-            case .standard: "SMBShare.Detail.standard"
-            case .full: "SMBShare.Detail.full"
             }
         }
     }
@@ -241,28 +205,10 @@ public struct SMBShare: Equatable, Hashable, CustomDebugStringConvertible, Senda
         maximumUsers = bridgeValue.maximumUsers
         currentUsers = bridgeValue.currentUsers
     }
-
-    public var debugDescription: String {
-        var description = "SMBShare(name: \(name), kind: \(String(describing: kind)), "
-            + "attributes: \(attributes.debugDescription), remark: \(String(describing: remark))"
-        if let path {
-            description += ", path: \(path)"
-        }
-        if let permissions {
-            description += ", permissions: \(permissions.debugDescription)"
-        }
-        if let maximumUsers {
-            description += ", maximumUsers: \(maximumUsers)"
-        }
-        if let currentUsers {
-            description += ", currentUsers: \(currentUsers)"
-        }
-        return description + ")"
-    }
 }
 
 /// The kind of filesystem node represented by a path or directory entry.
-public enum SMBNodeType: Equatable, CustomDebugStringConvertible, Sendable {
+public enum SMBNodeType: Equatable, Sendable {
     /// A regular file.
     case file
 
@@ -316,23 +262,10 @@ public enum SMBNodeType: Equatable, CustomDebugStringConvertible, Sendable {
             self = .unknown(rawValue)
         }
     }
-
-    public var debugDescription: String {
-        switch self {
-        case .file: "SMBNodeType.file"
-        case .directory: "SMBNodeType.directory"
-        case .link: "SMBNodeType.link"
-        case .fifo: "SMBNodeType.fifo"
-        case .characterDevice: "SMBNodeType.characterDevice"
-        case .blockDevice: "SMBNodeType.blockDevice"
-        case .socket: "SMBNodeType.socket"
-        case let .unknown(rawValue): "SMBNodeType.unknown(\(hex(rawValue)))"
-        }
-    }
 }
 
 /// A negotiated SMB protocol dialect, as reported by the server after connecting.
-public enum SMBNegotiatedDialect: Equatable, CustomDebugStringConvertible, Sendable {
+public enum SMBNegotiatedDialect: Equatable, Sendable {
     /// SMB 2.0.2.
     case smb2_02
 
@@ -380,21 +313,10 @@ public enum SMBNegotiatedDialect: Equatable, CustomDebugStringConvertible, Senda
         case let .unknown(rawValue): rawValue
         }
     }
-
-    public var debugDescription: String {
-        switch self {
-        case .smb2_02: "SMBNegotiatedDialect.smb2_02"
-        case .smb2_10: "SMBNegotiatedDialect.smb2_10"
-        case .smb3_00: "SMBNegotiatedDialect.smb3_00"
-        case .smb3_02: "SMBNegotiatedDialect.smb3_02"
-        case .smb3_11: "SMBNegotiatedDialect.smb3_11"
-        case let .unknown(rawValue): "SMBNegotiatedDialect.unknown(\(hex(rawValue)))"
-        }
-    }
 }
 
 /// The presence and kind of an item at a share-relative path.
-public enum SMBItemExistence: Equatable, CustomDebugStringConvertible, Sendable {
+public enum SMBItemExistence: Equatable, Sendable {
     /// No item exists at the path.
     case `false`
 
@@ -423,16 +345,6 @@ public enum SMBItemExistence: Equatable, CustomDebugStringConvertible, Sendable 
             self = .other
         }
     }
-
-    public var debugDescription: String {
-        switch self {
-        case .false: "SMBItemExistence.false"
-        case .file: "SMBItemExistence.file"
-        case .directory: "SMBItemExistence.directory"
-        case .link: "SMBItemExistence.link"
-        case .other: "SMBItemExistence.other"
-        }
-    }
 }
 
 /// Metadata for a file, directory, or link.
@@ -440,7 +352,7 @@ public enum SMBItemExistence: Equatable, CustomDebugStringConvertible, Sendable 
 /// Timestamps before 1970-01-01, including the zero timestamp some servers report for an unknown time, are not
 /// represented correctly: `libsmb2` converts them with unsigned arithmetic, so they read back as dates far in the
 /// future.
-public struct SMBStat: Equatable, CustomDebugStringConvertible, Sendable {
+public struct SMBStat: Equatable, Sendable {
     /// The node type.
     public let type: SMBNodeType
 
@@ -559,14 +471,10 @@ public struct SMBStat: Equatable, CustomDebugStringConvertible, Sendable {
         let isReparsePoint = attributes.contains(.reparsePoint)
         reparseTag = isReparsePoint && bridgeValue.reparseTag != 0 ? bridgeValue.reparseTag : nil
     }
-
-    public var debugDescription: String {
-        "SMBStat(type: \(type.debugDescription), size: \(size), inode: \(inode), linkCount: \(linkCount))"
-    }
 }
 
 /// Filesystem statistics for a share path.
-public struct SMBFilesystemStat: Equatable, CustomDebugStringConvertible, Sendable {
+public struct SMBFilesystemStat: Equatable, Sendable {
     /// The preferred block size for filesystem operations.
     public let blockSize: FileSize
 
@@ -662,14 +570,10 @@ public struct SMBFilesystemStat: Equatable, CustomDebugStringConvertible, Sendab
         flags = bridgeValue.flags
         maximumNameLength = bridgeValue.maximumNameLength
     }
-
-    public var debugDescription: String {
-        "SMBFilesystemStat(blockSize: \(blockSize), fragmentSize: \(fragmentSize), blocks: \(blocks), freeBlocks: \(freeBlocks), availableBlocks: \(availableBlocks), freeBytes: \(freeBytes), availableBytes: \(availableBytes), fileCount: \(fileCount), freeFileCount: \(freeFileCount), availableFileCount: \(availableFileCount), filesystemID: \(filesystemID), flags: \(flags), maximumNameLength: \(maximumNameLength))"
-    }
 }
 
 /// File attributes reported by an SMB server.
-public struct SMBFileAttributes: OptionSet, Equatable, Hashable, CustomDebugStringConvertible, Sendable {
+public struct SMBFileAttributes: OptionSet, Equatable, Hashable, Sendable {
     /// The raw attribute bitfield.
     public let rawValue: UInt32
 
@@ -716,28 +620,10 @@ public struct SMBFileAttributes: OptionSet, Equatable, Hashable, CustomDebugStri
     public init(rawValue: UInt32) {
         self.rawValue = rawValue
     }
-
-    public var debugDescription: String {
-        describeFlags([
-            (.readOnly, "readOnly"),
-            (.hidden, "hidden"),
-            (.system, "system"),
-            (.directory, "directory"),
-            (.archive, "archive"),
-            (.normal, "normal"),
-            (.temporary, "temporary"),
-            (.sparseFile, "sparseFile"),
-            (.reparsePoint, "reparsePoint"),
-            (.compressed, "compressed"),
-            (.offline, "offline"),
-            (.notContentIndexed, "notContentIndexed"),
-            (.encrypted, "encrypted"),
-        ], typeName: "SMBFileAttributes")
-    }
 }
 
 /// An entry returned while reading an SMB directory.
-public struct SMBDirectoryEntry: Equatable, CustomDebugStringConvertible, Sendable {
+public struct SMBDirectoryEntry: Equatable, Sendable {
     /// The entry name.
     public let name: String
 
@@ -759,14 +645,10 @@ public struct SMBDirectoryEntry: Equatable, CustomDebugStringConvertible, Sendab
         name = bridgeValue.name
         stat = SMBStat(bridgeValue.stat)
     }
-
-    public var debugDescription: String {
-        "SMBDirectoryEntry(name: \(name), stat: \(stat.debugDescription))"
-    }
 }
 
 /// Components parsed from an SMB URL.
-public struct SMBParsedURL: Equatable, CustomDebugStringConvertible, Sendable {
+public struct SMBParsedURL: Equatable, Sendable {
     /// The domain component, if present.
     public let domain: String?
 
@@ -789,9 +671,5 @@ public struct SMBParsedURL: Equatable, CustomDebugStringConvertible, Sendable {
         server = bridgeValue.server
         share = bridgeValue.share
         path = bridgeValue.path
-    }
-
-    public var debugDescription: String {
-        "SMBParsedURL(domain: \(String(describing: domain)), user: \(String(describing: user)), server: \(server), share: \(share), path: \(String(describing: path)))"
     }
 }

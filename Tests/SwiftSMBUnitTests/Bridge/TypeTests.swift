@@ -455,36 +455,6 @@ struct ShareFullInformationTests {
         #expect(SMBShare.Permissions.changePermissions.rawValue == 0x40)
         #expect(SMBShare.Permissions.all.rawValue == 0x7F)
     }
-
-    @Test("permissions debug description lists the rights") func permissionsDebugDescriptionListsTheRights() {
-        #expect(SMBShare.Permissions([.read, .write]).debugDescription == "SMBShare.Permissions(read, write)")
-        #expect(SMBShare.Permissions([]).debugDescription == "SMBShare.Permissions([])")
-    }
-
-    @Test("share debug description shows full information only when present")
-    func shareDebugDescriptionShowsFullInformationOnlyWhenPresent() {
-        let standard = SMBShare(name: "data", kind: .diskTree, remark: "Data")
-        #expect(!standard.debugDescription.contains("path"))
-        #expect(!standard.debugDescription.contains("currentUsers"))
-
-        let full = SMBShare(
-            name: "data",
-            kind: .diskTree,
-            remark: "Data",
-            path: #"C:\Data"#,
-            permissions: [],
-            maximumUsers: 5,
-            currentUsers: 1
-        )
-        #expect(full.debugDescription.contains(#"path: C:\Data"#))
-        #expect(full.debugDescription.contains("maximumUsers: 5"))
-        #expect(full.debugDescription.contains("currentUsers: 1"))
-    }
-
-    @Test("detail debug description names the case") func detailDebugDescriptionNamesTheCase() {
-        #expect(SMBShare.Detail.standard.debugDescription == "SMBShare.Detail.standard")
-        #expect(SMBShare.Detail.full.debugDescription == "SMBShare.Detail.full")
-    }
 }
 
 // MARK: - Share enumeration errors

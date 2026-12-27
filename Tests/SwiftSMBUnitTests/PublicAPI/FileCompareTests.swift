@@ -29,15 +29,6 @@ struct FileCompareBlockOrderTests {
         #expect(order.next() == nil)
         #expect(order.next() == nil)
     }
-
-    @Test("scans describe themselves")
-    func debugDescriptions() {
-        #expect(allScans.map(\.debugDescription) == [
-            "SMBFileCompareScan.startToEnd",
-            "SMBFileCompareScan.endToStart",
-            "SMBFileCompareScan.bisection",
-        ])
-    }
 }
 
 @Suite("CompareFiles: bisection")
