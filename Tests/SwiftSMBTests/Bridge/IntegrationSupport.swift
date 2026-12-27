@@ -66,7 +66,10 @@ private func withShare<T>(
     }
     try await Bridge.connectShare(context: ctx, server: testServerHost, share: shareName)
     defer {
-        try? await Bridge.disconnectShare(context: ctx)
+        // The test may have shut the context down itself.
+        await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+            try? await Bridge.disconnectShare(context: ctx)
+        }
         await Bridge.destroyContext(context: ctx)
     }
     return try await body(ctx)
