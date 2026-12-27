@@ -126,5 +126,4 @@
 --xctest-symbols
 --yoda-swap always
 --disable docComments,environmentEntry,noForceTryInTests,noForceUnwrapInTests,preferForLoop,redundantAsync,redundantEquatable,redundantMemberwiseInit,redundantSelf,redundantThrows,swiftTestingTestCaseNames,unusedArguments,wrapMultilineStatementBraces
---enable acronyms,blockComments,reflowComments,wrapEnumCases
---reflow-comments line,doc
+--enable acronyms,blockComments,wrapEnumCases
