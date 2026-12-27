@@ -151,6 +151,28 @@
             }
         }
 
+        @Test("an edit moves its destination to a backup when the server refuses to replace it")
+        func editReplacesFileHeldOpen() async throws {
+            try await withTestDirectory { connection, directory in
+                let path = "\(directory)/open.jpg"
+                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB"), path: path)
+
+                try await withFileHeldOpen(at: path) {
+                    await #expect(throws: SMBError.self) {
+                        let other = "\(directory)/other.jpg"
+                        try await connection.dumpToFile(Data(), path: other)
+                        defer { try? await connection.deleteFile(path: other) }
+                        try await connection.rename(from: other, to: path, overwrite: true)
+                    }
+                    try await connection.removeImageMetadata(path: path)
+                }
+
+                let contents = try await connection.loadFile(path: path)
+                #expect(contents.range(of: Data("SwiftSMB".utf8)) == nil)
+                #expect(try await names(in: directory, on: connection) == ["open.jpg"])
+            }
+        }
+
         @Test("a failed edit by path leaves the file as it was and no temporary file behind")
         func failedEditLeavesFileIntact() async throws {
             try await withTestDirectory { connection, directory in

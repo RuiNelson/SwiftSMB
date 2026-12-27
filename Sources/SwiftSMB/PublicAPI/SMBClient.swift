@@ -567,17 +567,33 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
 
     /// Moves or renames a share entry.
     ///
+    /// By default nothing may exist at `newPath`: otherwise the server refuses with
+    /// ``SMBStatus/objectNameCollision``.
+    ///
+    /// With `overwrite` set to `true`, the server replaces a file at `newPath` in one step, so other clients find
+    /// either the old file or the new one there, never a missing or partial one. The replaced file is gone, with its
+    /// attributes and security descriptor. The server refuses, and both items stay as they were, when `newPath` is a
+    /// directory, or a file that is open, in this client or in any other: Windows and Samba answer
+    /// ``SMBStatus/accessDenied``. This method then throws, and tries nothing else: any other way to replace the file
+    /// would leave `newPath` missing for a moment.
+    ///
     /// - Parameters:
     ///   - oldPath: The current path, relative to the share root.
     ///   - newPath: The destination path, relative to the share root.
+    ///   - overwrite: Whether to replace an existing file at `newPath`.
     /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError``.
-    public func rename(from oldPath: String, to newPath: String) async throws {
+    public func rename(from oldPath: String, to newPath: String, overwrite: Bool = false) async throws {
         try await self.withOperation {
             let oldPath = try self.validatePath(oldPath, operation: "SMBClient.rename")
             let newPath = try self.validatePath(newPath, operation: "SMBClient.rename")
             let context = try requireContext()
             try await reportingRename(from: oldPath, to: newPath, attachment: cacheAttachment) {
-                try await Bridge.rename(context: context, oldPath: oldPath, newPath: newPath)
+                if overwrite {
+                    try await Bridge.renameReplacing(context: context, oldPath: oldPath, newPath: newPath)
+                }
+                else {
+                    try await Bridge.rename(context: context, oldPath: oldPath, newPath: newPath)
+                }
             }
         }
     }

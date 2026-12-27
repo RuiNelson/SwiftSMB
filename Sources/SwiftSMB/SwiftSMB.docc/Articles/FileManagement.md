@@ -64,7 +64,7 @@ try await connection.deleteFile(path: "Anna/Inbox/old_report.pdf")
 
 ## Renaming and moving
 
-``SMBClient/rename(from:to:)`` moves or renames a share-relative path:
+``SMBClient/rename(from:to:overwrite:)`` moves or renames a share-relative path:
 
 ```swift
 // Rename a file
@@ -73,6 +73,17 @@ try await connection.rename(from: "draft.txt", to: "final.txt")
 // Move a file into a different folder
 try await connection.rename(from: "draft.txt", to: "Archive/draft.txt")
 ```
+
+An item that already exists at the new path makes the call throw ``SMBStatus/objectNameCollision``. Pass
+`overwrite: true` to replace a file there:
+
+```swift
+try await connection.rename(from: "settings.new.json", to: "settings.json", overwrite: true)
+```
+
+The server replaces the file in one step, so other clients find either the old file or the new one, never a missing or
+partial one. It refuses to replace a directory, or a file that is open in any client; the call then throws, usually
+``SMBStatus/accessDenied``, and leaves both files as they were.
 
 ## Copying files on the server
 
@@ -94,7 +105,7 @@ the partially written destination is removed, so the call can simply be retried.
 
 Pass `overwrite: true` to replace an existing destination. The server truncates it when the copy starts, so a copy that
 fails or is stopped leaves the destination partially written and its previous contents lost. When that matters, copy to
-a new path and then ``SMBClient/rename(from:to:)`` it into place. Copying a file onto itself with `overwrite: true`
+a new path and then move it into place with ``SMBClient/rename(from:to:overwrite:)``. Copying a file onto itself with `overwrite: true`
 throws instead of emptying it.
 
 ### Progress and cancellation

@@ -512,6 +512,22 @@ struct SMBErrorTests {
         #expect(error.description.contains("Unknown SMB error"))
     }
 
+    @Test("only a refusal to replace a file lets an atomic upload move the old one away") func refusalToReplace() {
+        func error(_ status: SMBStatus) -> SMBError {
+            .ntStatus(status, posixCode: nil, operation: "rename", message: "")
+        }
+
+        for status in [SMBStatus.accessDenied, .sharingViolation, .notSupported, .objectNameCollision] {
+            #expect(error(status).isRefusalToReplace)
+        }
+        // After these the rename may have happened, or cannot work.
+        for status in [SMBStatus.ioTimeout, .objectNameNotFound, .diskFull] {
+            #expect(!error(status).isRefusalToReplace)
+        }
+        #expect(!SMBError.connectionClosed.isRefusalToReplace)
+        #expect(!SMBError.posix(code: ECONNRESET, operation: "smb2_service", message: "").isRefusalToReplace)
+    }
+
     @Test("ntStatus error has operation and convenience predicates") func ntstatusErrorHasOperation() {
         let error = SMBError.ntStatus(.noSuchFile, posixCode: nil, operation: "smb2_stat", message: "")
         #expect(error.operation == "smb2_stat")

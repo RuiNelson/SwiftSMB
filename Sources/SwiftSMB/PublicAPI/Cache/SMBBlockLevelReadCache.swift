@@ -196,12 +196,12 @@ public protocol SMBBlockLevelReadCache: Sendable {
 
     // MARK: Changes
 
-    /// Reports that the server renamed `from` to `to`, through ``SMBClient/rename(from:to:)``.
+    /// Reports that the server renamed `from` to `to`, through ``SMBClient/rename(from:to:overwrite:)``.
     ///
     /// Called only after the server confirmed the rename. `from` may be a directory, in which case everything under
-    /// it moved too. SwiftSMB never asks the server to replace an existing entry, so nothing was at `to` before,
-    /// unless `from` and `to` name the same entry, as in a rename that changes only the case of a name on a share
-    /// that ignores case. `from` and `to` may even be the same string: a share that ignores case may have kept the
+    /// it moved too. A file may have been at `to` before, which the rename replaced: drop what is held of it. `from`
+    /// and `to` may also name the same entry, as in a rename that changes only the case of a name on a share that
+    /// ignores case. `from` and `to` may even be the same string: a share that ignores case may have kept the
     /// entry under another spelling, which the rename changes to the one `to` has. A rename that fails is reported
     /// with ``invalidate(path:)`` on both paths instead, since it may still have happened.
     ///

@@ -447,11 +447,12 @@ struct SimulatedServer {
         return true
     }
 
-    /// Renames as SMB2 SET_INFO with `ReplaceIfExists = 0` does: never over an existing entry, unless the two paths
-    /// name the same entry, which the rename only respells.
+    /// Renames as SMB2 SET_INFO does: over an existing file only with `ReplaceIfExists`, and never over a directory,
+    /// or a directory over a file. When the two paths name the same entry, the rename only respells it.
     ///
+    /// - Parameter replacing: `ReplaceIfExists`.
     /// - Returns: Whether the rename happened.
-    mutating func rename(_ from: String, to: String) -> Bool {
+    mutating func rename(_ from: String, to: String, replacing: Bool = false) -> Bool {
         let source = key(from)
         let destination = key(to)
         guard source != .root, destination != .root, let moving = links[source] else {
@@ -475,7 +476,14 @@ struct SimulatedServer {
             return true
         }
 
-        guard !destination.isAtOrUnder(source), links[destination] == nil, let newParent = links[destination.parent],
+        if let replaced = links[destination] {
+            guard replacing, inodes[replaced]?.kind == .file, inodes[moving]?.kind == .file,
+                  !rules.refusesChangesToOpenFiles || openCounts[replaced] == nil else {
+                return false
+            }
+        }
+
+        guard !destination.isAtOrUnder(source), let newParent = links[destination.parent],
               inodes[newParent]?.kind == .directory else {
             return false
         }

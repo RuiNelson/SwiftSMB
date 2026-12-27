@@ -187,9 +187,10 @@
         /// Replaces the metadata of a remote image, in place or into another file.
         ///
         /// The new image is written to a temporary file next to the destination, then renamed over it, so a failure
-        /// leaves both the image and an existing destination as they were, and removes the temporary file. SMB renames
-        /// never replace an existing file, so an existing destination is first renamed to a backup next to it, which is
-        /// renamed back if the final rename fails and removed once it succeeds. The new image is a new file: it takes
+        /// leaves both the image and an existing destination as they were, and removes the temporary file. The rename
+        /// replaces an existing destination in one step. Only when the server refuses that, usually because the file is
+        /// open, is the destination first renamed to a backup next to it, which is renamed back if the final rename
+        /// fails and removed once it succeeds. The new image is a new file: it takes
         /// the attributes and security descriptor that the server gives new files in its directory, not those of the
         /// image.
         ///
@@ -286,12 +287,34 @@
             }
         }
 
-        /// Renames `sourcePath` to `destinationPath`, replacing the file or link there.
-        ///
-        /// libsmb2 renames without `ReplaceIfExists`, so an existing file first moves to a backup path, and back when
-        /// the rename fails. A directory, or anything else that is not a file, stays where it is and makes the rename
-        /// fail.
+        /// Renames `sourcePath` to `destinationPath`, replacing the file or link there in one step if the server does
+        /// it.
         func moveReplacing(from sourcePath: String, to destinationPath: String) async throws {
+            do {
+                try await rename(from: sourcePath, to: destinationPath, overwrite: true)
+            }
+            catch let error as SMBError where Self.refusesToReplace(error) {
+                try await moveReplacingThroughBackup(from: sourcePath, to: destinationPath)
+            }
+        }
+
+        /// Whether the server refused to replace the destination of a rename and left both files as they were: the
+        /// destination is open or protected, or the server cannot replace files. After any other failure, such as a
+        /// lost connection, the rename may have happened.
+        static func refusesToReplace(_ error: SMBError) -> Bool {
+            switch error.ntStatus {
+            case .accessDenied?, .sharingViolation?, .cannotDelete?,
+                 .notSupported?, .notImplemented?, .invalidParameter?, .objectNameCollision?:
+                true
+            default:
+                false
+            }
+        }
+
+        /// Renames `sourcePath` to `destinationPath`, moving an existing file there to a backup path first, and back
+        /// when the rename fails. A directory, or anything else that is not a file, stays where it is and makes the
+        /// rename fail.
+        func moveReplacingThroughBackup(from sourcePath: String, to destinationPath: String) async throws {
             let backup: String?
             if let existing = try await stat(path: destinationPath) {
                 switch existing.type {

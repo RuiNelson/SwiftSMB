@@ -150,7 +150,9 @@ public extension SMBClient {
     ///
     /// When `atomic` is `true` (the default), the upload is written to a temporary file in the destination's directory,
     /// renamed to `remotePath` once complete. An upload that fails or is stopped removes the temporary file and leaves
-    /// an existing remote file untouched, so there is nothing to resume afterwards. When `atomic` is `false`, bytes are
+    /// an existing remote file untouched, so there is nothing to resume afterwards. The rename replaces an existing
+    /// file in one step, so other clients always find one there; only when the server refuses that, usually because the
+    /// file is open, is it moved out of the way first, and missing for a moment. When `atomic` is `false`, bytes are
     /// written directly to `remotePath`, and an upload that fails or is stopped can leave a partial file there, for a
     /// later call with `resume` to continue. Local disk reads happen on a background queue one block ahead, so they
     /// overlap the network writes.
@@ -1219,32 +1221,60 @@ private func copyRemotePrefix(
 
 // MARK: - Atomic Commit
 
-/// Renames the temporary upload file into place, preserving the old destination via a backup path when necessary.
+/// Renames the temporary upload file into place, replacing the file there.
+///
+/// The server replaces it in one step, so other clients never find the destination missing. When it refuses to, the
+/// old file moves to a backup first, and back if the upload cannot take its place.
 private func commitAtomicUpload(
     from target: String,
     to remote: String,
     on connection: SMBClient,
     operation: String
 ) async throws {
-    let backup: String?
-    if let existing = try await connection.stat(path: remote) {
-        switch existing.type {
-        case .file, .link:
-            let backupPath = try await uniqueRemoteTemporaryPath(near: remote, on: connection)
-            try await connection.rename(from: remote, to: backupPath)
-            backup = backupPath
-        case .directory:
-            throw SMBFileTransferErrors.remotePathIsADirectory(path: remote)
-        default:
-            throw SMBError.posix(
-                code: POSIXErrorCode.EINVAL.rawValue,
-                operation: operation,
-                message: "Remote destination is not a file"
-            )
-        }
+    do {
+        try await connection.rename(from: target, to: remote, overwrite: true)
     }
-    else {
+    catch let error as SMBError where error.isRefusalToReplace {
+        try await commitAtomicUploadThroughBackup(from: target, to: remote, on: connection, operation: operation)
+    }
+}
+
+/// Renames the temporary upload file into place, moving the old file out of the way first. Until the second rename
+/// nothing is at `remote`.
+///
+/// A file that a client opened with delete sharing cannot be replaced, but it can be renamed.
+private func commitAtomicUploadThroughBackup(
+    from target: String,
+    to remote: String,
+    on connection: SMBClient,
+    operation: String
+) async throws {
+    // The server is asked, never the cache: a directory taken for a file would be moved to the backup.
+    let existing: SMBNodeType?
+    do {
+        let stat = try await Bridge.fileStatistics(context: connection.requireContext(), path: remote)
+        existing = SMBNodeType(stat.type)
+    }
+    catch let error as SMBError where error.isNotFound {
+        existing = nil
+    }
+
+    let backup: String?
+    switch existing {
+    case .file, .link:
+        let backupPath = try await uniqueRemoteTemporaryPath(near: remote, on: connection)
+        try await connection.rename(from: remote, to: backupPath)
+        backup = backupPath
+    case .directory:
+        throw SMBFileTransferErrors.remotePathIsADirectory(path: remote)
+    case nil:
         backup = nil
+    default:
+        throw SMBError.posix(
+            code: POSIXErrorCode.EINVAL.rawValue,
+            operation: operation,
+            message: "Remote destination is not a file"
+        )
     }
 
     do {
@@ -1259,6 +1289,24 @@ private func commitAtomicUpload(
 
     if let backup {
         try? await connection.deleteFile(path: backup)
+    }
+}
+
+extension SMBError {
+    /// Whether the server answered a rename that replaces its destination by refusing to replace it, with both files
+    /// left as they were, so that moving the destination out of the way first may still work.
+    ///
+    /// It refuses because the destination is open or protected, or because it does not know how to replace a file: it
+    /// then rejects the request, or ignores `ReplaceIfExists` and reports the collision. Any other failure, such as a
+    /// lost connection or a timeout, leaves unknown whether the rename happened, or would fail again.
+    var isRefusalToReplace: Bool {
+        switch ntStatus {
+        case .accessDenied?, .sharingViolation?, .cannotDelete?,
+             .notSupported?, .notImplemented?, .invalidParameter?, .objectNameCollision?:
+            true
+        default:
+            false
+        }
     }
 }
 

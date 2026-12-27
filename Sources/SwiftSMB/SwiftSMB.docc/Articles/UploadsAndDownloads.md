@@ -87,7 +87,10 @@ try await connection.upload(
 ) { _, _, _, _ in true }
 ```
 
-An atomic transfer replaces the old file only once the new one is complete.
+An atomic transfer replaces the old file only once the new one is complete. An upload has the server do it in one step,
+so other clients always find a file at the destination. When the server refuses, usually because a client has the old
+file open, the upload moves the old file out of the way first, and other clients may find it missing for a moment. If
+that fails too, the upload throws and leaves the old file in place.
 
 ## Stopping and resuming a transfer
 

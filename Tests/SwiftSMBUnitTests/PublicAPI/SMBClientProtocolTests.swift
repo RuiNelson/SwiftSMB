@@ -259,7 +259,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
     func createDirectory(path _: String, makePath _: Bool) async throws {
     }
 
-    func rename(from _: String, to _: String) async throws { throw Unsupported() }
+    func rename(from _: String, to _: String, overwrite _: Bool) async throws { throw Unsupported() }
     func deleteFile(path: String) async throws { storage[path] = nil }
     func deleteDirectory(path _: String) async throws {
     }

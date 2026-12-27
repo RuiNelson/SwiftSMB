@@ -1,5 +1,7 @@
 @testable import SwiftSMB
 import Foundation
+import SMB2
+import SMB2.Raw
 import Testing
 
 // MARK: - Server configuration
@@ -160,4 +162,40 @@ func writeAllBytesChunked(context: Bridge.Context, file: Bridge.FileHandle, data
 
 func uniquePath(_ prefix: String = "test") -> String {
     "\(prefix)_\(String(UInt64.random(in: .min ... .max), radix: 16, uppercase: true).prefix(8))"
+}
+
+// MARK: - Files held open
+
+private final class HeldOpen: Bridge.PendingOperationState {
+    var status: Int32 = 0
+    var isFinished = false
+}
+
+/// Runs `body` while another connection has `path` open for reading, with every kind of sharing, which SwiftSMB's
+/// own files never allow. Closing the connection closes the file.
+func withFileHeldOpen(at path: String, _ body: () async throws -> Void) async throws {
+    try await withPublicShare { context in
+        try await Bridge.perform(context: context) {
+            let state = HeldOpen()
+            let callbackData = Unmanaged.passRetained(state).toOpaque()
+            defer { Bridge.releaseWhenFinished(state, callbackData) }
+
+            var request = smb2_create_request()
+            request.impersonation_level = UInt32(SMB2_IMPERSONATION_IMPERSONATION)
+            request.desired_access = UInt32(SMB2_FILE_READ_DATA)
+            request.share_access = UInt32(SMB2_FILE_SHARE_READ | SMB2_FILE_SHARE_WRITE | SMB2_FILE_SHARE_DELETE)
+            request.create_disposition = UInt32(SMB2_FILE_OPEN)
+            let pdu = path.withCString { name in
+                request.name = name
+                return smb2_cmd_create_async(context.raw, &request, { _, status, _, callbackData in
+                    guard let callbackData else { return }
+                    Unmanaged<HeldOpen>.fromOpaque(callbackData).takeUnretainedValue().finish(status)
+                }, callbackData)
+            }
+            smb2_queue_pdu(context.raw, pdu)
+            try Bridge.serviceUntilFinished(context: context, state: state)
+            #expect(state.status == 0)
+        }
+        try await body()
+    }
 }

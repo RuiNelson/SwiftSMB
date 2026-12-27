@@ -201,7 +201,7 @@ client.timeout = .infinity
 | `removeFile(at:)` | `deleteFile(path:)` | |
 | `removeDirectory(at:)` | `deleteDirectory(path:)` | |
 | `removeItem(at:)` | `delete(path:)` | **No-op if path is missing** |
-| `move(from:to:)` | `rename(from:to:)` | |
+| `move(from:to:)` | `rename(from:to:overwrite:)` | `overwrite: true` has the server replace an existing file in one step; the default still refuses it |
 | `truncateFile(at:toLength:)` | `truncateFile(path:toSize:)` | |
 | `readLink(at:bufferSize:)` | `followLink(path:bufferSize:)` | |
 | `makeLink(at:pointingTo:isDirectory:isAbsolute:)` | `createSymLink(path:destination:isDirectory:isAbsolute:)` | |

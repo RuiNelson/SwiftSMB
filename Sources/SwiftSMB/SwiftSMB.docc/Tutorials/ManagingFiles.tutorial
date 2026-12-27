@@ -58,7 +58,7 @@
             }
 
             @Step {
-                Rename or move a file with ``SMBClient/rename(from:to:)``. List the folder to see the result;
+                Rename or move a file with ``SMBClient/rename(from:to:overwrite:)``. List the folder to see the result;
                 ``SMBClient/listDirectory(path:recursive:)`` excludes `.` and `..` automatically.
 
                 @Code(name: "main.swift", file: files-2-3.swift)

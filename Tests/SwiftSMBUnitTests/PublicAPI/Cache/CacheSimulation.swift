@@ -1734,7 +1734,7 @@ final class CacheSimulation {
         }
     }
 
-    /// The steps of `SMBClient.move(from:to:)`.
+    /// The steps of `SMBClient.rename(from:to:overwrite:)`.
     private func makeRename(from: String, to: String) -> Operation {
         var renamed = false
         var rename: OpenFileRegistry.Rename?
@@ -1742,14 +1742,15 @@ final class CacheSimulation {
 
         // A call that fails at the client, as on a timeout, whether or not the server renamed.
         let callFails = generator.chance(0.12)
+        let overwrite = generator.chance(0.5)
 
         let operation = makeOperation(
-            "rename \(Self.spell(from)) to \(Self.spell(to))\(callFails ? ", with the call failing" : "")",
+            "rename \(Self.spell(from)) \(overwrite ? "over" : "to") \(Self.spell(to))\(callFails ? ", with the call failing" : "")",
             mutates: true,
             [
                 { simulation, operation in
                     change = simulation.registry.beginChange()
-                    renamed = simulation.server.rename(from, to: to)
+                    renamed = simulation.server.rename(from, to: to, replacing: overwrite)
                     simulation.note(operation, "server: rename \(renamed ? "done" : "fails")")
                 },
                 { simulation, operation in

@@ -67,7 +67,7 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 ### Creating, renaming, and deleting
 
 - ``createDirectory(path:makePath:)``
-- ``rename(from:to:)``
+- ``rename(from:to:overwrite:)``
 - ``delete(path:)``
 - ``deleteFile(path:)``
 - ``deleteDirectory(path:)``

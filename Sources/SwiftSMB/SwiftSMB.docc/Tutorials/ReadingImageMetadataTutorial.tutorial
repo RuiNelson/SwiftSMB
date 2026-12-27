@@ -71,8 +71,8 @@
         @ContentAndMedia {
             Writing is as direct as reading, and safer than it sounds. The edited image goes to a temporary file next
             to the destination, which is renamed into place only when it is complete, so a failure leaves everything
-            as it was. SMB renames never replace a file, so an existing destination is first moved to a backup, which
-            is moved back if anything goes wrong and removed when it doesn't.
+            as it was. The server replaces an existing destination in one step. If it refuses, because the file is open,
+            the destination is first moved to a backup, which is moved back if anything goes wrong.
         }
 
         @Steps {
@@ -154,7 +154,7 @@
                 Nothing: the new image was going to a temporary file, which is removed.
 
                 @Justification(reaction: "That's right!") {
-                    An existing destination is also put back from its backup.
+                    An existing destination is only replaced once the new image is complete.
                 }
             }
 

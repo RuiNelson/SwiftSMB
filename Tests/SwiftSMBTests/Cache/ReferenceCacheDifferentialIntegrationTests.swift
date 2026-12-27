@@ -287,16 +287,19 @@ struct ReferenceCacheDifferentialIntegrationTests {
                     await log.append(Self.change(actor, spelled, &generator))
 
                 case 60 ..< 70:
-                    // To a name nothing has, or to another file's, which SMB refuses; or only respelled. Samba refuses
-                    // to rename a file kept open.
+                    // To a name nothing has, or to another file's, which SMB refuses unless asked to replace it; or
+                    // only respelled. Samba refuses to rename or replace a file kept open.
                     let to = switch generator.int(0 ... 2) {
                     case 0: "\(directory)/moved\(index).bin"
                     case 1: "\(directory)/\(generator.pick(Self.names))"
                     default: "\(directory)/\(generator.pick(Self.spellings[index]))"
                     }
                     let from = generator.chance(0.5) ? spelled : "\(directory)/moved\(index).bin"
-                    let renamed = await (try? actor.rename(from: from, to: to)) != nil
-                    log.append("renamed \(spell(from)) to \(spell(to)): \(renamed ? "done" : "failed")")
+                    let overwrite = generator.chance(0.5)
+                    let renamed = await (try? actor.rename(from: from, to: to, overwrite: overwrite)) != nil
+                    log.append(
+                        "renamed \(spell(from)) \(overwrite ? "over" : "to") \(spell(to)): \(renamed ? "done" : "failed")"
+                    )
                     if renamed {
                         // Follow the file under the name the server now keeps.
                         let listed = await (try? connections.truth.listDirectory(path: directory)) ?? []

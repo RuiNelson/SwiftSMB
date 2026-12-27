@@ -187,8 +187,14 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     ///   - makePath: Whether to create missing parent directories.
     func createDirectory(path: String, makePath: Bool) async throws
 
-    /// Renames or moves an item. An existing item at `newPath` is an error.
-    func rename(from oldPath: String, to newPath: String) async throws
+    /// Renames or moves an item.
+    ///
+    /// - Parameters:
+    ///   - oldPath: The current path.
+    ///   - newPath: The new path.
+    ///   - overwrite: Whether to replace an existing file at `newPath`, in one step for other clients. When `false`, an
+    /// existing item there is an error. Replacing a directory, or a file the server refuses to replace, always is.
+    func rename(from oldPath: String, to newPath: String, overwrite: Bool) async throws
 
     /// Deletes a file or link.
     func deleteFile(path: String) async throws
@@ -401,6 +407,11 @@ public extension SMBClientProtocol {
     /// Creates a directory, whose parent must exist.
     func createDirectory(path: String) async throws {
         try await createDirectory(path: path, makePath: false)
+    }
+
+    /// Renames or moves an item. An existing item at `newPath` is an error.
+    func rename(from oldPath: String, to newPath: String) async throws {
+        try await rename(from: oldPath, to: newPath, overwrite: false)
     }
 
     /// Copies a file on the server, without following its progress.
