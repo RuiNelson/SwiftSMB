@@ -67,6 +67,32 @@ extension Bridge {
             .init(rawValue: raw.pointee.security_mode)
         }
 
+        /// Hands `body` the output buffer of the QUERY_INFO reply whose callback is running, as it was received.
+        ///
+        /// libsmb2 keeps the vectors of a reply until its callback returns: from `header_iov`, the header, the fixed
+        /// part and the variable part. `body` is not called when the buffer is not wholly inside the variable part.
+        ///
+        /// - Parameters:
+        ///   - offset: The reply's `OutputBufferOffset`, which counts from the start of the SMB2 header.
+        ///   - count: The reply's `OutputBufferLength`.
+        func withReceivedOutputBuffer(offset: Int, count: Int, _ body: (UnsafeRawBufferPointer) -> Void) {
+            let headerLength = 64
+            let fixedLength = Int(SMB2_QUERY_INFO_REPLY_SIZE) & ~1
+            let index = Int(raw.pointee.header_iov) + 2
+            let start = offset - headerLength - fixedLength
+            guard index < Int(raw.pointee.in.niov), index < Int(SMB2_MAX_VECTORS), start >= 0, count > 0 else {
+                return
+            }
+            let variable = withUnsafeBytes(of: &raw.pointee.in.iov) {
+                $0.bindMemory(to: smb2_iovec.self)[index]
+            }
+            let length = Int(clamping: variable.len)
+            guard let base = variable.buf, start <= length, count <= length - start else {
+                return
+            }
+            body(UnsafeRawBufferPointer(start: base + start, count: count))
+        }
+
         /// Clears the last error string, so a later failure is not reported with it.
         func clearErrorString() {
             withUnsafeMutableBytes(of: &raw.pointee.error_string) { $0[0] = 0 }
@@ -610,31 +636,41 @@ extension Bridge {
         }
     }
 
+    /// What a filesystem supports (`FileSystemAttributes`, MS-FSCC 2.5.1).
+    struct FilesystemFlags: OptionSet, Hashable, Sendable {
+        let rawValue: UInt32
+    }
+
+    /// The filesystem that holds a path.
     struct VFSStat: Equatable, Sendable {
-        let blockSize: UInt32
-        let fragmentSize: UInt32
+        let blockSize: FileSize
         let blocks: UInt64
         let freeBlocks: UInt64
         let availableBlocks: UInt64
-        let fileCount: UInt32
-        let freeFileCount: UInt32
-        let availableFileCount: UInt32
+        /// The volume serial number, `0` when the server does not report one.
         let filesystemID: UInt32
-        let flags: UInt32
+        /// Empty when the server does not report them.
+        let flags: FilesystemFlags
+        /// `0` when the server does not report it.
         let maximumNameLength: UInt32
+        let volumeName: String?
+        let filesystemName: String?
 
-        init(_ statvfs: smb2_statvfs) {
-            blockSize = statvfs.f_bsize
-            fragmentSize = statvfs.f_frsize
-            blocks = statvfs.f_blocks
-            freeBlocks = statvfs.f_bfree
-            availableBlocks = statvfs.f_bavail
-            fileCount = statvfs.f_files
-            freeFileCount = statvfs.f_ffree
-            availableFileCount = statvfs.f_favail
-            filesystemID = statvfs.f_fsid
-            flags = statvfs.f_flag
-            maximumNameLength = statvfs.f_namemax
+        /// `attributes` and `volume` are `nil` when the server refuses to report them.
+        init(
+            size: FilesystemSize,
+            attributes: FilesystemAttributeInformation?,
+            volume: FilesystemVolumeInformation?
+        ) {
+            blockSize = size.blockSize
+            blocks = size.blocks
+            freeBlocks = size.freeBlocks
+            availableBlocks = size.availableBlocks
+            filesystemID = volume?.serialNumber ?? 0
+            flags = attributes?.flags ?? []
+            maximumNameLength = attributes?.maximumNameLength ?? 0
+            volumeName = volume?.volumeName
+            filesystemName = attributes?.filesystemName
         }
     }
 

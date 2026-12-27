@@ -111,8 +111,8 @@ if let info = try await connection.stat(path: "report.pdf") {
 }
 ```
 
-Timestamps before 1970-01-01, including the zero timestamp some servers report for an unknown time, are not
-represented correctly: `libsmb2` converts them with unsigned arithmetic, so they read back as dates far in the future.
+Timestamps before 1970-01-01 have negative ``SMBTimestamp/seconds``. The zero timestamp some servers report for an
+unknown time reads back as 1601-01-01, the first date SMB can express.
 
 ## Reading the node type and attributes
 

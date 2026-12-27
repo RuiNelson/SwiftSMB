@@ -256,7 +256,8 @@ print("Points to: \(target)")
 
 ## Filesystem statistics
 
-``SMBClient/filesystemStat(path:)`` reports space information for the share:
+``SMBClient/filesystemStat(path:)`` reports the capacity of the filesystem that holds a path, and what the server says
+about it:
 
 ```swift
 let fs = try await connection.filesystemStat()
@@ -264,5 +265,18 @@ let fs = try await connection.filesystemStat()
 print("Total:      \(fs.totalBytes) bytes")
 print("Free:       \(fs.freeBytes) bytes")
 print("Available:  \(fs.availableBytes) bytes")
+print("Volume:     \(fs.volumeName ?? "unnamed")")
+print("Filesystem: \(fs.filesystemName ?? "unknown")")
 print("Max filename length: \(fs.maximumNameLength)")
+
+if fs.flags.contains(.sparseFiles) {
+    print("Files can be sparse")
+}
 ```
+
+``SMBFilesystemStat/availableBytes`` is what the current user may still write, which a quota can make lower than
+``SMBFilesystemStat/freeBytes``. A server can refuse to report the volume, the filesystem, or its flags: the names are
+then `nil`, the flags empty, and ``SMBFilesystemStat/filesystemID`` and ``SMBFilesystemStat/maximumNameLength`` `0`.
+
+Don't take ``SMBFilesystemStat/filesystemName`` as proof of the filesystem that holds the share: Samba reports `NTFS`
+whatever it is, unless its `fstype` option says otherwise.

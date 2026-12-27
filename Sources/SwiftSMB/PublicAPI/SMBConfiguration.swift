@@ -282,8 +282,9 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
 
     /// How strictly paths are checked before they are sent to the server.
     ///
-    /// SMB does not tell the client which file system holds a share, and each one accepts different names: `CON` is
-    /// a valid directory on a Mac or a Samba server, but not on NTFS. The server always has the final word and
+    /// SMB gives the client no reliable way to know which file system holds a share (Samba reports `NTFS` as
+    /// ``SMBFilesystemStat/filesystemName`` whatever it is), and each one accepts different names: `CON` is a valid
+    /// directory on a Mac or a Samba server, but not on NTFS. The server always has the final word and
     /// returns its own error for a name its file system rejects. A stricter level only rejects such names locally,
     /// before any request is sent.
     public enum PathValidation: String, Codable, CaseIterable, Equatable, Hashable, Sendable {

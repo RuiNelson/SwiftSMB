@@ -80,7 +80,7 @@ struct CookbookFilePropertiesTests {
         _ = fs.totalBytes
         _ = fs.freeBytes
         _ = fs.availableBytes
-        _ = fs.maximumNameLength
+        #expect(fs.maximumNameLength == 255)
     }
 
     @Test("truncateFile by path compiles and runs")

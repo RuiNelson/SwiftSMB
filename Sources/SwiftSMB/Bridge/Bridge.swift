@@ -1082,24 +1082,6 @@ class Bridge {
         return state.pointer.pointee
     }
 
-    private static func _statVFS(context: Context, path: String) throws -> VFSStat {
-        let statvfs = try performOutput(
-            smb2_statvfs(),
-            context: context,
-            operation: "smb2_statvfs"
-        ) { pointer, callback, data in
-            path.withCString { smb2_statvfs_async(context.raw, $0, pointer, callback, data) }
-        }
-        return .init(statvfs)
-    }
-
-    /// Returns filesystem statistics for a path.
-    static func statVFS(context: Context, path: String) async throws -> VFSStat {
-        try await perform(context: context) {
-            try _statVFS(context: context, path: path)
-        }
-    }
-
     private static func _fileStatistics(context: Context, path: String) throws -> Stat {
         let stat = try performOutput(
             smb2_stat_64(),

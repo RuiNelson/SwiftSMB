@@ -854,9 +854,11 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
         }
     }
 
-    /// Returns filesystem statistics for a path.
+    /// Returns the capacity of the filesystem that holds a path, its volume, and what it supports.
     ///
-    /// - Parameter path: A path on the share.
+    /// The values the server does not report are `nil`, empty, or `0`; see each property of ``SMBFilesystemStat``.
+    ///
+    /// - Parameter path: A path on the share. An empty path is the share root.
     /// - Returns: Filesystem statistics reported by the server.
     /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError``.
     public func filesystemStat(path: String = "") async throws -> SMBFilesystemStat {

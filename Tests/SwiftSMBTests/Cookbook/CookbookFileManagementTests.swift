@@ -200,6 +200,9 @@ struct CookbookFileManagementTests {
         _ = fs.totalBytes
         _ = fs.freeBytes
         _ = fs.availableBytes
-        _ = fs.maximumNameLength
+        #expect(fs.maximumNameLength == 255)
+        #expect(fs.volumeName == "Documents")
+        #expect(fs.filesystemName != nil)
+        _ = fs.flags.contains(.sparseFiles)
     }
 }

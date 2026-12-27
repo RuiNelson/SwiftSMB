@@ -209,7 +209,7 @@ client.timeout = .infinity
 | `stat(at:) -> SMB.Stat` | `stat(path:) -> SMBStat?` | **Returns `nil` when missing** (no longer throws `objectNameNotFound`); also `statFile(path:)` and `statDirectory(path:)` |
 | `itemExists(at:)` | Removed | Use `stat(path:)`, `statFile(path:)`, or `statDirectory(path:)` |
 | `listDirectory(at:)` | `listDirectory(path:recursive:)` | **Excludes `.` and `..`**; supports `recursive: Bool = false` |
-| `statFilesystem(at:)` | `filesystemStat(path:)` | `SMBFilesystemStat` adds `totalBytes` |
+| `statFilesystem(at:)` | `filesystemStat(path:)` | `SMBFilesystemStat` adds `totalBytes`, `volumeName` and `filesystemName`; `flags` is an option set |
 | `changeDate(at:creation:change:write:access:)` | `changeDate(path:creation:modification:change:access:)` | `write:` renamed to `modification:` and moved before `change:` |
 | `watchDirectory(at:options:filter:)` | `watchDirectory(path:recursive:filter:)` | `options: .recursive` → `recursive: true` |
 | `loadFile(at:chunkSize:)` | `loadFile(path:blockSize:)` | `chunkSize:` → `blockSize:` |
@@ -288,7 +288,26 @@ Each `SMBTimestamp` exposes `seconds: Int64`, `nanoseconds: UInt64`, and `date: 
 `SMBDirectoryEntry` now also carries `path: String` (the share-relative path of the entry, especially useful with
 `listDirectory(path:recursive: true)`).
 
-`SMBFilesystemStat` adds `totalBytes: FileSize`.
+`SMBFilesystemStat` adds `totalBytes: FileSize`, `volumeName: String?`, and `filesystemName: String?`.
+
+### Filesystem statistics
+
+- **Affects:** code that reads `flags`, `freeBlocks`, or `freeBytes` of `SMBFilesystemStat`
+- **Compiler error:** yes for `flags`, no for the others (behavior change)
+
+`maximumNameLength`, `filesystemID`, and `flags` now have the values the server reports. They were always `0`. `flags` is
+an `SMBFilesystemStat.Flags` option set instead of a `UInt32`; its `rawValue` is the number.
+
+`freeBlocks` and `freeBytes` now count all the free space of the volume. They used to repeat `availableBlocks` and
+`availableBytes`, which a quota limits. Use the available ones to know how much the user can still write.
+
+```swift
+// 5.4.0
+let canBeSparse = stat.flags & 0x40 != 0
+
+// 6.0.0
+let canBeSparse = stat.flags.contains(.sparseFiles)
+```
 
 ### Offsets and sizes
 

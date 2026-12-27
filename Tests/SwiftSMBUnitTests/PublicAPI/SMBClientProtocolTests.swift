@@ -43,6 +43,8 @@ struct SMBClientProtocolTests {
         #expect(try await client.statDirectory(path: "b.txt") == nil)
         #expect(try await client.filesystemStat().freeBytes == 4096 * 10)
         #expect(try await client.filesystemStat().totalBytes == 4096 * 100)
+        #expect(try await client.filesystemStat().volumeName == "Double")
+        #expect(try await client.filesystemStat().flags == [.hardLinks])
         #expect(client.negotiatedDialect == .smb3_11)
         #expect(client.acceptedReadBlockSize == 65536)
 
@@ -231,7 +233,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
 
     func attributes(path _: String) async throws -> SMBFileAttributes { [] }
     func filesystemStat(path _: String) async throws -> SMBFilesystemStat {
-        SMBFilesystemStat(blockSize: 4096, blocks: 100, freeBlocks: 10)
+        SMBFilesystemStat(blockSize: 4096, blocks: 100, freeBlocks: 10, flags: [.hardLinks], volumeName: "Double")
     }
 
     func compareFiles(

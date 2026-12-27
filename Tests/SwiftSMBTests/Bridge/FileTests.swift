@@ -61,11 +61,10 @@ struct StatTests {
         }
     }
 
-    @Test("stat VFS returns struct") func statVfsReturnsStruct() async throws {
-        // Samba may return f_namemax = 0; just verify the call succeeds
+    @Test("stat VFS reports the maximum name length") func statVfsReportsMaximumNameLength() async throws {
         try await withPublicShare { ctx in
             let vfs = try await Bridge.statVFS(context: ctx, path: "")
-            _ = vfs.maximumNameLength
+            #expect(vfs.maximumNameLength == 255)
         }
     }
 
@@ -536,10 +535,12 @@ struct StatDetailTests {
         }
     }
 
-    @Test("stat VFS file count is accessible") func statVfsFileCountIsAccessible() async throws {
+    @Test("stat VFS reports the volume and the filesystem") func statVfsReportsVolumeAndFilesystem() async throws {
         try await withPublicShare { ctx in
             let vfs = try await Bridge.statVFS(context: ctx, path: "")
-            _ = vfs.fileCount
+            #expect(vfs.filesystemID != 0)
+            #expect(vfs.volumeName == TestShare.public)
+            #expect(vfs.filesystemName != nil)
         }
     }
 }

@@ -934,18 +934,12 @@ struct SMBLocationStringTests {
 
 struct SMBFilesystemStatTests {
     private func filesystemStat(
-        blockSize: UInt32,
+        blockSize: FileSize,
         blocks: UInt64 = 100,
         freeBlocks: UInt64,
         availableBlocks: UInt64
     ) -> SMBFilesystemStat {
-        var raw = smb2_statvfs()
-        raw.f_bsize = blockSize
-        raw.f_frsize = blockSize
-        raw.f_blocks = blocks
-        raw.f_bfree = freeBlocks
-        raw.f_bavail = availableBlocks
-        return .init(Bridge.VFSStat(raw))
+        .init(blockSize: blockSize, blocks: blocks, freeBlocks: freeBlocks, availableBlocks: availableBlocks)
     }
 
     @Test("byte counts multiply blocks by block size") func byteCountsMultiplyBlocksByBlockSize() {

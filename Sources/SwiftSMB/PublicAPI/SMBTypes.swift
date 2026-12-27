@@ -427,38 +427,110 @@ public struct SMBStat: Equatable, Hashable, Sendable {
 
 /// Filesystem statistics for a share path.
 public struct SMBFilesystemStat: Equatable, Hashable, Sendable {
+    /// What a filesystem supports, as reported by ``SMBFilesystemStat/flags``.
+    ///
+    /// Bits without a name here are kept in ``rawValue`` (`FileSystemAttributes`, see MS-FSCC 2.5.1).
+    public struct Flags: OptionSet, Equatable, Hashable, Sendable {
+        /// The raw `FileSystemAttributes` bitfield.
+        public let rawValue: UInt32
+
+        /// Names that differ only in case can be told apart.
+        public static let caseSensitiveSearch = Flags(rawValue: 0x0000_0001)
+
+        /// Names keep the case they were given.
+        public static let casePreservedNames = Flags(rawValue: 0x0000_0002)
+
+        /// Names are stored as Unicode.
+        public static let unicodeOnDisk = Flags(rawValue: 0x0000_0004)
+
+        /// Access-control lists are kept and enforced.
+        public static let persistentACLs = Flags(rawValue: 0x0000_0008)
+
+        /// Files can be compressed one by one.
+        public static let fileCompression = Flags(rawValue: 0x0000_0010)
+
+        /// Users can have disk quotas.
+        public static let volumeQuotas = Flags(rawValue: 0x0000_0020)
+
+        /// Files can be sparse.
+        public static let sparseFiles = Flags(rawValue: 0x0000_0040)
+
+        /// Items can be reparse points, such as symbolic links.
+        public static let reparsePoints = Flags(rawValue: 0x0000_0080)
+
+        /// The whole volume is compressed.
+        public static let compressedVolume = Flags(rawValue: 0x0000_8000)
+
+        /// Items can have object identifiers.
+        public static let objectIDs = Flags(rawValue: 0x0001_0000)
+
+        /// Files can be encrypted by the filesystem.
+        public static let encryption = Flags(rawValue: 0x0002_0000)
+
+        /// Files can have named streams.
+        public static let namedStreams = Flags(rawValue: 0x0004_0000)
+
+        /// The volume is read-only.
+        public static let readOnlyVolume = Flags(rawValue: 0x0008_0000)
+
+        /// Files can have hard links.
+        public static let hardLinks = Flags(rawValue: 0x0040_0000)
+
+        /// Items can have extended attributes.
+        public static let extendedAttributes = Flags(rawValue: 0x0080_0000)
+
+        /// Files can share blocks, so a copy of a range need not take space.
+        public static let blockCloning = Flags(rawValue: 0x0800_0000)
+
+        /// Creates filesystem flags from a raw bitfield.
+        public init(rawValue: UInt32) {
+            self.rawValue = rawValue
+        }
+    }
+
     /// The preferred block size for filesystem operations.
     public let blockSize: FileSize
 
-    /// The fundamental filesystem fragment size.
+    /// The fundamental filesystem fragment size, which over SMB is always ``blockSize``.
     public let fragmentSize: FileSize
 
     /// The total number of blocks.
     public let blocks: UInt64
 
-    /// The number of free blocks.
+    /// The number of free blocks on the volume, whoever may use them.
     public let freeBlocks: UInt64
 
-    /// The number of blocks available to the current user.
+    /// The number of blocks available to the current user, which a quota can make lower than ``freeBlocks``.
     public let availableBlocks: UInt64
 
-    /// The total file node count.
+    /// The total file node count. SMB does not report it, so it is always `0`.
     public let fileCount: UInt32
 
-    /// The number of free file nodes.
+    /// The number of free file nodes. SMB does not report it, so it is always `0`.
     public let freeFileCount: UInt32
 
-    /// The number of file nodes available to the current user.
+    /// The number of file nodes available to the current user. SMB does not report it, so it is always `0`.
     public let availableFileCount: UInt32
 
-    /// The filesystem identifier.
+    /// The serial number of the volume, or `0` when the server does not report one.
     public let filesystemID: UInt32
 
-    /// Filesystem flags returned by the server.
-    public let flags: UInt32
+    /// What the filesystem supports, as the server reports it. Empty when it does not.
+    public let flags: Flags
 
-    /// The maximum supported file name length.
+    /// The longest name a file can have, in UTF-16 code units, or `0` when the server does not report it.
     public let maximumNameLength: UInt32
+
+    /// The label of the volume, or `nil` when it has none or the server does not report it.
+    ///
+    /// Samba reports the share name unless its `volume` option sets another one.
+    public let volumeName: String?
+
+    /// The name of the filesystem, such as `NTFS` or `ReFS`, or `nil` when the server does not report it.
+    ///
+    /// It does not prove which filesystem holds the share: Samba reports `NTFS` whatever the filesystem is, unless its
+    /// `fstype` option sets another name.
+    public let filesystemName: String?
 
     /// The total capacity of the filesystem, in bytes.
     ///
@@ -494,13 +566,21 @@ public struct SMBFilesystemStat: Equatable, Hashable, Sendable {
     ///   - blocks: The number of blocks.
     ///   - freeBlocks: The number of free blocks.
     ///   - availableBlocks: The number of blocks available to the current user, or `nil` for `freeBlocks`.
-    ///   - maximumNameLength: The maximum file name length.
+    ///   - maximumNameLength: The maximum file name length, or `0` when it is not known.
+    ///   - filesystemID: The serial number of the volume, or `0` when it is not known.
+    ///   - flags: What the filesystem supports.
+    ///   - volumeName: The label of the volume, or `nil` when it has none.
+    ///   - filesystemName: The name of the filesystem, or `nil` when it is not known.
     public init(
         blockSize: FileSize,
         blocks: UInt64,
         freeBlocks: UInt64,
         availableBlocks: UInt64? = nil,
-        maximumNameLength: UInt32 = 255
+        maximumNameLength: UInt32 = 255,
+        filesystemID: UInt32 = 0,
+        flags: Flags = [],
+        volumeName: String? = nil,
+        filesystemName: String? = nil
     ) {
         self.blockSize = blockSize
         fragmentSize = blockSize
@@ -510,24 +590,26 @@ public struct SMBFilesystemStat: Equatable, Hashable, Sendable {
         fileCount = 0
         freeFileCount = 0
         availableFileCount = 0
-        filesystemID = 0
-        flags = 0
+        self.filesystemID = filesystemID
+        self.flags = flags
         self.maximumNameLength = maximumNameLength
+        self.volumeName = volumeName
+        self.filesystemName = filesystemName
     }
 
     /// Creates a public filesystem stat value from a bridge value.
     init(_ bridgeValue: Bridge.VFSStat) {
-        blockSize = FileSize(bridgeValue.blockSize)
-        fragmentSize = FileSize(bridgeValue.fragmentSize)
-        blocks = bridgeValue.blocks
-        freeBlocks = bridgeValue.freeBlocks
-        availableBlocks = bridgeValue.availableBlocks
-        fileCount = bridgeValue.fileCount
-        freeFileCount = bridgeValue.freeFileCount
-        availableFileCount = bridgeValue.availableFileCount
-        filesystemID = bridgeValue.filesystemID
-        flags = bridgeValue.flags
-        maximumNameLength = bridgeValue.maximumNameLength
+        self.init(
+            blockSize: bridgeValue.blockSize,
+            blocks: bridgeValue.blocks,
+            freeBlocks: bridgeValue.freeBlocks,
+            availableBlocks: bridgeValue.availableBlocks,
+            maximumNameLength: bridgeValue.maximumNameLength,
+            filesystemID: bridgeValue.filesystemID,
+            flags: Flags(rawValue: bridgeValue.flags.rawValue),
+            volumeName: bridgeValue.volumeName,
+            filesystemName: bridgeValue.filesystemName
+        )
     }
 }
 
