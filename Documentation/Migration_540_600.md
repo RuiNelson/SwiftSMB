@@ -292,14 +292,16 @@ Each `SMBTimestamp` exposes `seconds: Int64`, `nanoseconds: UInt64`, and `date: 
 
 ### Filesystem statistics
 
-- **Affects:** code that reads `flags`, `freeBlocks`, or `freeBytes` of `SMBFilesystemStat`
-- **Compiler error:** yes for `flags`, no for the others (behavior change)
+- **Affects:** code that reads `flags`, `freeBlocks`, `freeBytes`, or the file counts of `SMBFilesystemStat`
+- **Compiler error:** yes for `flags` and the file counts, no for the others (behavior change)
 
 `maximumNameLength`, `filesystemID`, and `flags` now have the values the server reports. They were always `0`. `flags` is
 an `SMBFilesystemStat.Flags` option set instead of a `UInt32`; its `rawValue` is the number.
 
 `freeBlocks` and `freeBytes` now count all the free space of the volume. They used to repeat `availableBlocks` and
 `availableBytes`, which a quota limits. Use the available ones to know how much the user can still write.
+
+`fileCount`, `freeFileCount`, and `availableFileCount` are removed. SMB does not report them, so they were always `0`.
 
 ```swift
 // 5.4.0

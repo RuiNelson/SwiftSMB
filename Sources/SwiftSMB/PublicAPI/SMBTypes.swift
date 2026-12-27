@@ -503,15 +503,6 @@ public struct SMBFilesystemStat: Equatable, Hashable, Sendable {
     /// The number of blocks available to the current user, which a quota can make lower than ``freeBlocks``.
     public let availableBlocks: UInt64
 
-    /// The total file node count. SMB does not report it, so it is always `0`.
-    public let fileCount: UInt32
-
-    /// The number of free file nodes. SMB does not report it, so it is always `0`.
-    public let freeFileCount: UInt32
-
-    /// The number of file nodes available to the current user. SMB does not report it, so it is always `0`.
-    public let availableFileCount: UInt32
-
     /// The serial number of the volume, or `0` when the server does not report one.
     public let filesystemID: UInt32
 
@@ -587,9 +578,6 @@ public struct SMBFilesystemStat: Equatable, Hashable, Sendable {
         self.blocks = blocks
         self.freeBlocks = freeBlocks
         self.availableBlocks = availableBlocks ?? freeBlocks
-        fileCount = 0
-        freeFileCount = 0
-        availableFileCount = 0
         self.filesystemID = filesystemID
         self.flags = flags
         self.maximumNameLength = maximumNameLength

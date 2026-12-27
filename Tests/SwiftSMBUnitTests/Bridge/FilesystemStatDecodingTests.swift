@@ -62,7 +62,6 @@ struct FilesystemStatDecodingTests {
         #expect(stat.flags.rawValue == 0x0001_006F)
         #expect(stat.flags.isSuperset(of: [.persistentACLs, .sparseFiles, .volumeQuotas, .objectIDs]))
         #expect(!stat.flags.contains(.readOnlyVolume))
-        #expect((stat.fileCount, stat.freeFileCount, stat.availableFileCount) == (0, 0, 0))
     }
 
     @Test("refused optional queries leave their values unknown") func refusedOptionalQueries() throws {
