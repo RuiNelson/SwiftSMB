@@ -216,6 +216,7 @@ Stored configurations need no migration: `SMBConfiguration` still encodes and de
   code against them and replace them in tests. `openDirectory`, `watchDirectory`, and `opLockBreaks` belong to `SMBClient`
   and `SMBFile` alone.
 - `SMBStat`, `SMBDirectoryEntry`, and `SMBFilesystemStat` have public initializers.
+- The minimum iOS version is 15, down from 16.
 
 <!--
 Add one section per breaking change, in the same commit as the change. Say whether the compiler reports it: a change in

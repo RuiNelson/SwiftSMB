@@ -13,7 +13,7 @@
     @Section(title: "Add the AVFoundation product") {
         @ContentAndMedia {
             The integration is a separate product, so that apps that don't play media never link AVFoundation. It is
-            available on macOS 12, iOS 16, macCatalyst 15, tvOS 15, and visionOS 1. On watchOS, Linux, and Android the
+            available on macOS 12, iOS 15, macCatalyst 15, tvOS 15, and visionOS 1. On watchOS, Linux, and Android the
             module is empty.
         }
 

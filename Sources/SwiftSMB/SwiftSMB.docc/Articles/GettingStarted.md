@@ -42,7 +42,7 @@ Enabling a package trait in Xcode needs Xcode 26.4 or later.
 
 ### Supported platforms
 
-SwiftSMB declares support for macOS 12, iOS 16, macCatalyst 15, tvOS 15, visionOS 1, and watchOS 9, and builds for
+SwiftSMB declares support for macOS 12, iOS 15, macCatalyst 15, tvOS 15, visionOS 1, and watchOS 9, and builds for
 Linux, Android (aarch64, API 28), and Windows. The package uses Swift tools version 6.4.
 
 `SwiftSMBAVFoundation` needs AVFoundation's resource loader, so it is empty on watchOS, Linux, and Android.

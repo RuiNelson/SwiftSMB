@@ -37,7 +37,7 @@ let package = Package(
     name: "SwiftSMB",
     platforms: [
         .macOS(.v12),
-        .iOS(.v16),
+        .iOS(.v15),
         .visionOS(.v1),
         .watchOS(.v9),
         .tvOS(.v15),
