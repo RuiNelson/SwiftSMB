@@ -259,7 +259,7 @@ print("Points to: \(target)")
 ```swift
 let fs = try await connection.filesystemStat()
 
-let totalBytes = UInt64(fs.blockSize) * fs.blocks
+let totalBytes = fs.blockSize * fs.blocks
 
 print("Total:      \(totalBytes) bytes")
 print("Free:       \(fs.freeBytes) bytes")

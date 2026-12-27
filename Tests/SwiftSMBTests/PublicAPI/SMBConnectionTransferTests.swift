@@ -55,7 +55,7 @@ struct SMBConnectionTransferTests {
         try expected.write(to: local)
 
         let progress = SendableBox<[UInt64]>([])
-        let blockSizes = SendableBox<[Int]>([])
+        let blockSizes = SendableBox<[FileSize]>([])
         try await connection
             .upload(from: local, to: remote, maxBlockSize: 4) { transferred, total, blockSize, elapsed in
                 progress.value.append(transferred)
@@ -107,7 +107,7 @@ struct SMBConnectionTransferTests {
         try await connection.dumpToFile(expected, path: remote)
 
         let progress = SendableBox<[UInt64]>([])
-        let blockSizes = SendableBox<[Int]>([])
+        let blockSizes = SendableBox<[FileSize]>([])
         try await connection
             .download(from: remote, to: local, maxBlockSize: 5) { transferred, total, blockSize, elapsed in
                 progress.value.append(transferred)
@@ -597,7 +597,7 @@ struct SMBConnectionTransferTests {
         let file = try await connection.openFile([.read], path: remote)
         defer { try? await file.close() }
         let firstChunk = try await file.read(upTo: 1024)
-        _ = try await file.seek(offset: Int64(100 * 1024 * 1024 - 1024), from: .start)
+        _ = try await file.seek(offset: 100 * 1024 * 1024 - 1024, from: .start)
         let lastChunk = try await file.read(upTo: 1024)
         #expect(firstChunk == chunk)
         #expect(lastChunk == chunk)

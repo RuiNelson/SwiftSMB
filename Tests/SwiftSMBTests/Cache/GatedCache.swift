@@ -156,7 +156,7 @@ final class GatedCache: SMBBlockLevelReadCache, @unchecked Sendable {
         await pass(call, path, after: true)
     }
 
-    func retrieveBlock(path: String, offset: UInt64, upTo: Int, request: SMBCacheRequestID) async -> Data? {
+    func retrieveBlock(path: String, offset: FileOffset, upTo: FileSize, request: SMBCacheRequestID) async -> Data? {
         await pass(.retrieveBlock, path)
         let answer = await inner.retrieveBlock(path: path, offset: offset, upTo: upTo, request: request)
         if answer != nil {
@@ -240,7 +240,7 @@ struct CachedConnections: Sendable {
 /// connection forked before the cache is attached.
 func withCachedConnections(
     _ configuration: SMBReferenceCache.Configuration = .init(),
-    byteBudget: Int = 64 * 1024 * 1024,
+    byteBudget: FileSize = 64 * 1024 * 1024,
     _ body: (CachedConnections) async throws -> Void
 ) async throws {
     let connection = try await connectForCacheTests()
@@ -306,7 +306,7 @@ func readRemote(_ connection: SMBClient, _ path: String) async throws -> Data {
 /// Reads up to `count` bytes at `offset` of the file at `path` through a handle of its own.
 func readRemote(_ connection: SMBClient, _ path: String, at offset: UInt64, count: Int) async throws -> Data {
     let handle = try await connection.openFile([.read], path: path)
-    let data = await Result(awaiting: { try await handle.pread(upTo: count, at: offset) })
+    let data = await Result(awaiting: { try await handle.pread(upTo: FileSize(count), at: offset) })
     try await handle.close()
     return try data.get()
 }

@@ -47,7 +47,7 @@ public extension SMBClient {
         resume: Bool = false,
         overwrite: Bool = false,
         atomic: Bool = true,
-        maxBlockSize: UInt64? = nil,
+        maxBlockSize: FileSize? = nil,
         continuation: @escaping SMBTransferProgress
     ) async throws {
         try await self.withOperation {
@@ -186,7 +186,7 @@ public extension SMBClient {
         overwrite: Bool = false,
         atomic: Bool = true,
         makePath: Bool = true,
-        maxBlockSize: UInt64? = nil,
+        maxBlockSize: FileSize? = nil,
         continuation: @escaping SMBTransferProgress
     ) async throws {
         try await self.withOperation {
@@ -288,7 +288,7 @@ public extension SMBClient {
         overwrite: Bool = false,
         atomic: Bool = true,
         makePath: Bool = true,
-        maxBlockSize: UInt64? = nil,
+        maxBlockSize: FileSize? = nil,
         continuation: @escaping SMBTransferProgress
     ) async throws {
         try await self.withOperation {
@@ -356,7 +356,7 @@ public extension SMBClient {
         from remotePath: String,
         to stream: OutputStream,
         startFromFileOffset: FileOffset = 0,
-        maxBlockSize: UInt64? = nil,
+        maxBlockSize: FileSize? = nil,
         continuation: @escaping SMBTransferProgress
     ) async throws {
         try await self.withOperation {
@@ -422,7 +422,7 @@ private func uploadBlocks(
     to remote: String,
     totalBytes: FileSize?,
     mode: TransferMode,
-    blockSize: Int,
+    blockSize: FileSize,
     makePath: Bool,
     atomic: Bool,
     operation: SMBError.InvalidArgumentOperation,
@@ -541,8 +541,8 @@ private struct ProgressTracker {
     /// bytes transferred so far are reported as the total.
     ///
     /// - Throws: ``SMBFileTransferErrors/transferCancelled`` when `continuation` asked to stop.
-    mutating func record(_ byteCount: Int, continuation: SMBTransferProgress) async throws {
-        transferred += FileSize(byteCount)
+    mutating func record(_ byteCount: FileSize, continuation: SMBTransferProgress) async throws {
+        transferred += byteCount
         let now = DispatchTime.now()
         let elapsed = TimeInterval(now.uptimeNanoseconds - lastReport.uptimeNanoseconds) / 1_000_000_000
         lastReport = now
@@ -559,7 +559,7 @@ private func transferRemoteFileToWriter(
     remote: String,
     writer: some DownloadBlockWriter,
     startingOffset: FileOffset,
-    blockSize: Int,
+    blockSize: FileSize,
     totalBytes: FileSize,
     operation: SMBError.InvalidArgumentOperation,
     continuation: SMBTransferProgress
@@ -572,8 +572,8 @@ private func transferRemoteFileToWriter(
 
     while tracker.transferred < totalBytes {
         try Task.checkCancellation()
-        _ = try await file.seek(offset: signedTransferOffset(remoteOffset), from: .start)
-        let requested = Int(min(FileSize(blockSize), totalBytes - tracker.transferred))
+        _ = try await file.seek(offset: remoteOffset, from: .start)
+        let requested = min(blockSize, totalBytes - tracker.transferred)
         let data = try await file.read(upTo: requested)
         guard !data.isEmpty else {
             throw unexpectedTransferEOF(operation: operation)
@@ -581,7 +581,7 @@ private func transferRemoteFileToWriter(
 
         try await writer.append(data)
         remoteOffset += FileOffset(data.count)
-        try await tracker.record(data.count, continuation: continuation)
+        try await tracker.record(FileSize(data.count), continuation: continuation)
     }
     try await file.close()
 }
@@ -622,7 +622,7 @@ private func transferReaderToRemoteFile(
         let block = data.prefix(Int(min(FileSize(data.count), remaining)))
 
         try await writeEntireData(block, to: file, at: remoteOffset) { written in
-            remoteOffset += FileOffset(written)
+            remoteOffset += written
             try await tracker.record(written, continuation: continuation)
         }
     }
@@ -664,7 +664,7 @@ private final class BackgroundFileWriter: DownloadBlockWriter, @unchecked Sendab
     /// Opens `url` for writing in place, creating it if it does not exist. The file is truncated to `offset` bytes,
     /// discarding any stale data beyond a previous attempt's resume point, and the handle is positioned at `offset` so
     /// new data is appended from there.
-    init(writingDirectlyTo url: URL, offset: UInt64, operation: SMBError.InvalidArgumentOperation) throws {
+    init(writingDirectlyTo url: URL, offset: FileOffset, operation: SMBError.InvalidArgumentOperation) throws {
         if !FileManager.default.fileExists(atPath: url.path) {
             guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
                 throw SMBError.posix(
@@ -751,11 +751,11 @@ private final class BackgroundFileWriter: DownloadBlockWriter, @unchecked Sendab
 private final class ReadAheadFileReader: UploadBlockReader, @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.ruinelson.SwiftSMB.SMBClient.uploadFile.disk")
     private let handle: FileHandle
-    private let blockSize: Int
+    private let blockSize: FileSize
     /// The result of the most recent read-ahead. Guarded by `queue`.
     private var buffered: Result<Data, Swift.Error> = .success(Data())
 
-    init(reading url: URL, offset: UInt64, blockSize: Int) throws {
+    init(reading url: URL, offset: FileOffset, blockSize: FileSize) throws {
         handle = try FileHandle(forReadingFrom: url)
         try handle.seek(toOffset: offset)
         self.blockSize = blockSize
@@ -783,7 +783,7 @@ private final class ReadAheadFileReader: UploadBlockReader, @unchecked Sendable 
 
     private func scheduleRead() {
         queue.async {
-            self.buffered = Result { try self.handle.read(upToCount: self.blockSize) ?? Data() }
+            self.buffered = Result { try self.handle.read(upToCount: Int(clamping: self.blockSize)) ?? Data() }
         }
     }
 }
@@ -797,14 +797,19 @@ private final class ReadAheadFileReader: UploadBlockReader, @unchecked Sendable 
 private final class ReadAheadStreamReader: UploadBlockReader, @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.ruinelson.SwiftSMB.SMBClient.streamToRemote.stream")
     private let stream: InputStream
-    private let blockSize: Int
+    private let blockSize: FileSize
     private let operation: SMBError.InvalidArgumentOperation
     /// The bytes left to read before `limit`, or `nil` to read until the end of the stream. Guarded by `queue`.
-    private var remaining: UInt64?
+    private var remaining: FileSize?
     /// The result of the most recent read-ahead, or `nil` until the first block is requested. Guarded by `queue`.
     private var buffered: Result<Data, Swift.Error>?
 
-    init(reading stream: InputStream, limit: UInt64?, blockSize: Int, operation: SMBError.InvalidArgumentOperation) {
+    init(
+        reading stream: InputStream,
+        limit: FileSize?,
+        blockSize: FileSize,
+        operation: SMBError.InvalidArgumentOperation
+    ) {
         self.stream = stream
         self.blockSize = blockSize
         self.operation = operation
@@ -851,7 +856,7 @@ private final class ReadAheadStreamReader: UploadBlockReader, @unchecked Sendabl
 
     /// Reads up to one block, stopping early only at `limit` or at the end of the stream. Must run on `queue`.
     private func readBlock() throws -> Data {
-        let count = remaining.map { Int(min(UInt64(blockSize), $0)) } ?? blockSize
+        let count = Int(clamping: min(blockSize, remaining ?? .max))
         var data = Data(count: count)
         var filled = 0
         while filled < count {
@@ -865,7 +870,7 @@ private final class ReadAheadStreamReader: UploadBlockReader, @unchecked Sendabl
             filled += read
         }
         data.count = filled
-        remaining = remaining.map { $0 - UInt64(filled) }
+        remaining = remaining.map { $0 - FileSize(filled) }
         return data
     }
 }
@@ -1115,7 +1120,7 @@ private func createUniqueLocalTempFile(near: URL, operation: SMBError.InvalidArg
 private func copyLocalPrefix(
     from source: URL,
     to destination: URL,
-    byteCount: UInt64,
+    byteCount: FileSize,
     operation: SMBError.InvalidArgumentOperation,
     disk: LocalDiskWorker
 ) async throws {
@@ -1141,9 +1146,9 @@ private func copyLocalPrefix(
                 onOperation: operation
             )
         }
-        let prefix = data.prefix(Int(min(remaining, UInt64(data.count))))
+        let prefix = data.prefix(Int(min(remaining, FileSize(data.count))))
         try await output.append(prefix)
-        remaining -= UInt64(prefix.count)
+        remaining -= FileSize(prefix.count)
     }
     try await output.finish()
 }
@@ -1154,7 +1159,7 @@ private func copyRemotePrefix(
     from remote: String,
     to target: String,
     byteCount: FileSize,
-    blockSize: Int,
+    blockSize: FileSize,
     operation: SMBError.InvalidArgumentOperation,
     onTargetCreated: () -> Void
 ) async throws {
@@ -1166,11 +1171,11 @@ private func copyRemotePrefix(
 
     try await connection.changeAttributes(path: target) { $0.union(.temporary) }
 
-    var copied: UInt64 = 0
+    var copied: FileSize = 0
     while copied < byteCount {
         try Task.checkCancellation()
-        let requested = Int(min(FileSize(blockSize), byteCount - copied))
-        _ = try await input.seek(offset: signedTransferOffset(copied), from: .start)
+        let requested = min(blockSize, byteCount - copied)
+        _ = try await input.seek(offset: copied, from: .start)
         let data = try await input.read(upTo: requested)
         guard !data.isEmpty else {
             throw SMBError.invalidArgument(
@@ -1179,7 +1184,7 @@ private func copyRemotePrefix(
             )
         }
         try await writeEntireData(data, to: output, at: copied)
-        copied += UInt64(data.count)
+        copied += FileSize(data.count)
     }
 }
 
@@ -1191,13 +1196,13 @@ private func writeEntireData(
     _ data: Data,
     to file: SMBFile,
     at baseOffset: FileOffset,
-    onBlockWritten: (Int) async throws -> Void = { _ in }
+    onBlockWritten: (FileSize) async throws -> Void = { _ in }
 ) async throws {
     var dataOffset = 0
     var fileOffset = baseOffset
     while dataOffset < data.count {
         try Task.checkCancellation()
-        _ = try await file.seek(offset: signedTransferOffset(fileOffset), from: .start)
+        _ = try await file.seek(offset: fileOffset, from: .start)
         let written = try await file.write(data.subdata(in: dataOffset ..< data.count))
         guard written > 0 else {
             throw SMBError.unknown(
@@ -1205,8 +1210,8 @@ private func writeEntireData(
                 message: "Write made no progress before all data was written"
             )
         }
-        dataOffset += written
-        fileOffset += UInt64(written)
+        dataOffset += Int(written)
+        fileOffset += written
         try await onBlockWritten(written)
     }
 }
@@ -1362,7 +1367,7 @@ private func runServerSideCopy(
         while tracker.transferred < copy.fileSize {
             try Task.checkCancellation()
             let written = try await Bridge.copyNextChunks(context: context, copy: copy)
-            try await tracker.record(Int(written), continuation: continuation)
+            try await tracker.record(written, continuation: continuation)
         }
         try await Bridge.finishServerSideCopy(context: context, copy: copy)
     }
@@ -1497,29 +1502,17 @@ private extension SMBError {
 // MARK: - Block Size & Offsets
 
 /// Validates a caller-preferred block size before the client clamps it to its server limit.
-private func transferBlockSize(_ preferred: UInt64?) throws -> Int? {
+private func transferBlockSize(_ preferred: FileSize?) throws -> FileSize? {
     guard let preferred else {
         return nil
     }
-    guard preferred > 0, preferred <= UInt64(Int.max) else {
+    guard preferred > 0, preferred <= FileSize(Int.max) else {
         throw SMBError.invalidArgument(
             cause: .blockSizeMustBePositiveAndFitInInt,
             onOperation: .smbClientTransferBlockSize
         )
     }
-    return Int(preferred)
-}
-
-/// Rejects an offset that the signed seek API cannot represent rather than trapping during integer conversion.
-private func signedTransferOffset(_ offset: UInt64) throws -> Int64 {
-    guard let offset = Int64(exactly: offset) else {
-        throw SMBError.posix(
-            code: POSIXErrorCode.EINVAL.rawValue,
-            operation: "smb2_lseek",
-            message: "Transfer offset must fit in Int64"
-        )
-    }
-    return offset
+    return preferred
 }
 
 /// An EOF before the advertised length must not commit an incomplete atomic transfer.
@@ -1538,7 +1531,7 @@ private func unexpectedTransferEOF(operation: SMBError.InvalidArgumentOperation)
 private func validateRemoteFile(
     on connection: SMBClient,
     at path: String,
-    minimumSize: UInt64,
+    minimumSize: FileSize,
     operation: SMBError.InvalidArgumentOperation
 ) async throws -> SMBStat {
     let stat = try await connection.stat(path: path)
@@ -1587,7 +1580,7 @@ private func validateOrCreateRemoteParent(
 // MARK: - Local File Helpers
 
 /// Returns the size of a local regular file.
-private func localFileSize(for url: URL, operation: SMBError.InvalidArgumentOperation) throws -> UInt64 {
+private func localFileSize(for url: URL, operation: SMBError.InvalidArgumentOperation) throws -> FileSize {
     let operationString = operation.description
     var isDirectory = ObjCBool(false)
     guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
@@ -1616,7 +1609,7 @@ private func localFileSize(for url: URL, operation: SMBError.InvalidArgumentOper
     if let size = attributes[.size] as? NSNumber {
         return size.uint64Value
     }
-    if let size = attributes[.size] as? UInt64 {
+    if let size = attributes[.size] as? FileSize {
         return size
     }
     if let size = attributes[.size] as? Int, size >= 0 {

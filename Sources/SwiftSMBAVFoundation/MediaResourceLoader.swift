@@ -95,18 +95,17 @@
                 }
 
                 if let range {
-                    let size = Int64(clamping: file.size)
-                    var offset = min(range.start, size)
-                    let end = range.toEnd ? size : min(range.end, size)
+                    var offset = min(range.start, file.size)
+                    let end = range.toEnd ? file.size : min(range.end, file.size)
                     while offset < end {
                         try Task.checkCancellation()
                         let data = try await file.handle.pread(
-                            upTo: Int(min(Int64(file.blockSize), end - offset)),
-                            at: FileOffset(offset)
+                            upTo: min(file.blockSize, end - offset),
+                            at: offset
                         )
                         guard !data.isEmpty else { break }
                         onQueue(request) { $0.dataRequest?.respond(with: data) }
-                        offset += Int64(data.count)
+                        offset += FileOffset(data.count)
                     }
                 }
 
@@ -150,7 +149,7 @@
         struct Prepared: Sendable {
             let handle: any SMBFileProtocol
             let size: FileSize
-            let blockSize: Int
+            let blockSize: FileSize
         }
 
         private let connection: any SMBClientProtocol
@@ -187,15 +186,15 @@
 
     /// The part of a data request read on the delegate queue, so the serving task never touches it elsewhere.
     private struct RequestedRange: Sendable {
-        let start: Int64
-        let end: Int64
+        let start: FileOffset
+        let end: FileOffset
         let toEnd: Bool
 
         init(_ dataRequest: AVAssetResourceLoadingDataRequest) {
-            start = dataRequest.currentOffset
+            start = FileOffset(clamping: dataRequest.currentOffset)
             let (end, overflow) = dataRequest.requestedOffset
                 .addingReportingOverflow(Int64(dataRequest.requestedLength))
-            self.end = overflow ? .max : end
+            self.end = overflow ? .max : FileOffset(clamping: end)
             toEnd = dataRequest.requestsAllDataToEndOfResource
         }
     }

@@ -59,7 +59,7 @@ struct CookbookHandlesTests {
         try await file.seek(offset: 0, from: .start)
         let header = try await file.read(upTo: 1024)
         _ = header.count
-        try await file.seek(offset: Int64(info.size - 1024), from: .start)
+        try await file.seek(offset: info.size - 1024, from: .start)
         let footer = try await file.read(upTo: 1024)
         _ = footer.count
     }

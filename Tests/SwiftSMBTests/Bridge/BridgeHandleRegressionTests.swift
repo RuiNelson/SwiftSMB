@@ -71,26 +71,26 @@ struct BridgeHandleRegressionTests {
         }
     }
 
-    @Test("failed relative seek preserves the current offset")
+    @Test("failed seek preserves the current offset")
     func failedSeekPreservesOffset() async throws {
         try await withPublicShare { context in
             let file = try await Bridge.open(context: context, path: TestContent.helloPath)
             defer { try? await Bridge.close(context: context, file: file) }
             await #expect(throws: SMBError.self) {
-                try await Bridge.seek(context: context, file: file, offset: -1, whence: SEEK_CUR)
+                try await Bridge.seek(context: context, file: file, offset: .max, whence: SEEK_CUR)
             }
             #expect(try await Bridge.seek(context: context, file: file, offset: 0, whence: SEEK_CUR) == 0)
             #expect(try await Bridge.read(context: context, file: file, count: 1) == Data([TestContent.helloBytes[0]]))
             await #expect(throws: SMBError.self) {
-                try await Bridge.seek(context: context, file: file, offset: -100, whence: SEEK_END)
+                try await Bridge.seek(context: context, file: file, offset: .max, whence: SEEK_END)
             }
             #expect(try await Bridge.seek(context: context, file: file, offset: 0, whence: SEEK_CUR) == 1)
-            _ = try await Bridge.seek(context: context, file: file, offset: Int64.max, whence: SEEK_SET)
+            _ = try await Bridge.seek(context: context, file: file, offset: FileOffset(Int64.max), whence: SEEK_SET)
             await #expect(throws: SMBError.self) {
                 try await Bridge.seek(context: context, file: file, offset: 1, whence: SEEK_CUR)
             }
             #expect(try await Bridge
-                .seek(context: context, file: file, offset: 0, whence: SEEK_CUR) == UInt64(Int64.max))
+                .seek(context: context, file: file, offset: 0, whence: SEEK_CUR) == FileOffset(Int64.max))
         }
     }
 

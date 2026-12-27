@@ -195,8 +195,8 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
         request: SMBCacheRequestID?
     ) async {
         // No byte of a file lies at or past the last position a file can have: only a broken server sends one.
-        let room = UInt64.max - offset
-        let data = UInt64(data.count) > room ? data.prefix(Int(room)) : data
+        let room = FileOffset.max - offset
+        let data = FileSize(data.count) > room ? data.prefix(Int(room)) : data
         guard !data.isEmpty else {
             return
         }
@@ -213,7 +213,12 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
 
     /// Hands back the cached run starting at `offset`, after checking the file against the server if the trust
     /// policy says it is due.
-    public func retrieveBlock(path: String, offset: FileOffset, upTo: Int, request: SMBCacheRequestID) async -> Data? {
+    public func retrieveBlock(
+        path: String,
+        offset: FileOffset,
+        upTo: FileSize,
+        request: SMBCacheRequestID
+    ) async -> Data? {
         guard upTo > 0 else {
             return nil
         }
@@ -226,7 +231,7 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
 
         // The connection reads the rest from the server and hands it over: remember when, and into which tracked
         // file, after every wait above.
-        if answer?.count ?? 0 < upTo {
+        if FileSize(answer?.count ?? 0) < upTo {
             requests.begin(request, at: changeLog.clock, entry: files[key]?.id)
         }
 
@@ -442,7 +447,7 @@ extension SMBReferenceCache {
     }
 
     /// The cached run of `key` at `offset`, cut at the file's known size.
-    func hit(_ key: String, offset: FileOffset, upTo: Int) -> Data? {
+    func hit(_ key: String, offset: FileOffset, upTo: FileSize) -> Data? {
         guard let entry = files[key], isCacheable(entry) else {
             return nil
         }
@@ -452,7 +457,7 @@ extension SMBReferenceCache {
             guard offset < size else {
                 return nil
             }
-            limit = Int(min(UInt64(upTo), size - offset))
+            limit = min(upTo, size - offset)
         }
         guard let run = storage.read(entry.id, at: offset, upTo: limit), !run.isEmpty else {
             return nil
@@ -481,7 +486,7 @@ extension SMBReferenceCache {
             guard offset < size else {
                 return
             }
-            if UInt64(bytes.count) > size - offset {
+            if FileSize(bytes.count) > size - offset {
                 bytes = bytes.prefix(Int(size - offset))
             }
         }
@@ -491,7 +496,7 @@ extension SMBReferenceCache {
         updateEntry(location.key) { entry in
             entry.lastUsed = tick
             if kept {
-                entry.uploaded = ByteRanges.subtracting(offset ..< offset + UInt64(bytes.count), from: entry.uploaded)
+                entry.uploaded = ByteRanges.subtracting(offset ..< offset + FileSize(bytes.count), from: entry.uploaded)
             }
             else {
                 entry.uploaded = []
@@ -522,7 +527,7 @@ extension SMBReferenceCache {
 
         tick += 1
         updateEntry(location.key) { entry in
-            let end = offset + UInt64(data.count)
+            let end = offset + FileSize(data.count)
             if let size = entry.knownSize, end > size {
                 entry.knownSize = end
             }
@@ -753,7 +758,7 @@ extension SMBReferenceCache {
     }
 
     /// `first + second`, or the largest value on overflow.
-    static func saturatingSum(_ first: UInt64, _ second: UInt64) -> UInt64 {
+    static func saturatingSum(_ first: FileSize, _ second: FileSize) -> FileSize {
         let (sum, overflow) = first.addingReportingOverflow(second)
         return overflow ? .max : sum
     }

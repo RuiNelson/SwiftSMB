@@ -28,8 +28,8 @@ struct ReferenceCachePolicyIntegrationTests {
     ) async throws -> SMBFile {
         try await writeRemote(connections.truth, path, payload)
         let handle = try await connections.connection.openFile([.read], path: path)
-        #expect(try await handle.pread(upTo: payload.count, at: 0) == payload)
-        #expect(try await handle.pread(upTo: payload.count, at: 0) == payload)
+        #expect(try await handle.pread(upTo: FileSize(payload.count), at: 0) == payload)
+        #expect(try await handle.pread(upTo: FileSize(payload.count), at: 0) == payload)
         #expect(connections.gated.hits > 0)
 
         try await overwriteRemote(connections.truth, path, at: 20000, with: marker)

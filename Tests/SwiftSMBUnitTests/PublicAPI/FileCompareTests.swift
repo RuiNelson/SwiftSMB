@@ -199,9 +199,9 @@ struct FileCompareGridTests {
 struct FileBlockComparisonTests {
     /// Records each block the comparison asks for.
     private actor Recorder {
-        var blocks: [(offset: UInt64, length: Int)] = []
+        var blocks: [(offset: UInt64, length: FileSize)] = []
 
-        func record(_ offset: UInt64, _ length: Int) {
+        func record(_ offset: UInt64, _ length: FileSize) {
             blocks.append((offset, length))
         }
     }

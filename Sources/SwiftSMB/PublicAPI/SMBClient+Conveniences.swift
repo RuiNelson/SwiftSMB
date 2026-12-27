@@ -10,7 +10,7 @@ public extension SMBClient {
     /// This value is the configured transfer block size, or the library default, clamped to ``maxReadSize``.
     ///
     /// - Throws: ``SMBError`` if the connection is closed or no valid block size can be determined.
-    var acceptedReadBlockSize: Int {
+    var acceptedReadBlockSize: FileSize {
         get async throws {
             try await self.withOperation {
                 try await acceptedReadBlockSize()
@@ -23,7 +23,7 @@ public extension SMBClient {
     /// This value is the configured transfer block size, or the library default, clamped to ``maxWriteSize``.
     ///
     /// - Throws: ``SMBError`` if the connection is closed or no valid block size can be determined.
-    var acceptedWriteBlockSize: Int {
+    var acceptedWriteBlockSize: FileSize {
         get async throws {
             try await self.withOperation {
                 try await acceptedWriteBlockSize()
@@ -38,7 +38,7 @@ public extension SMBClient {
     ///   - chunkSize: The preferred read block size. Values above the server maximum are clamped automatically.
     /// - Returns: The file contents.
     /// - Throws: ``SMBError`` if the file cannot be opened or read.
-    func loadFile(path: String, chunkSize: Int? = nil) async throws -> Data {
+    func loadFile(path: String, chunkSize: FileSize? = nil) async throws -> Data {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: .smbClientLoadFile)
             let file = try await openFile([.read], path: path)
@@ -61,7 +61,7 @@ public extension SMBClient {
         _ data: Data,
         path: String,
         flags: SMBOpenFlags = [.write, .create, .truncate],
-        chunkSize: Int? = nil
+        chunkSize: FileSize? = nil
     ) async throws {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: .smbClientDumpToFile)
@@ -207,11 +207,11 @@ public extension SMBClient {
     /// - Parameter preferredBlockSize: A preferred block size, or `nil` to use the connection configuration/default.
     /// - Returns: The smaller of the preferred size and server maximum.
     /// - Throws: ``SMBError`` if no valid block size can be determined.
-    func acceptedReadBlockSize(_ preferredBlockSize: Int? = nil) async throws -> Int {
+    func acceptedReadBlockSize(_ preferredBlockSize: FileSize? = nil) async throws -> FileSize {
         try await self.withOperation {
             try await acceptedBlockSize(
                 preferredBlockSize,
-                serverMaximum: Int(clamping: maxReadSize),
+                serverMaximum: maxReadSize,
                 operation: .smb2GetMaxReadSize
             )
         }
@@ -222,11 +222,11 @@ public extension SMBClient {
     /// - Parameter preferredBlockSize: A preferred block size, or `nil` to use the connection configuration/default.
     /// - Returns: The smaller of the preferred size and server maximum.
     /// - Throws: ``SMBError`` if no valid block size can be determined.
-    func acceptedWriteBlockSize(_ preferredBlockSize: Int? = nil) async throws -> Int {
+    func acceptedWriteBlockSize(_ preferredBlockSize: FileSize? = nil) async throws -> FileSize {
         try await self.withOperation {
             try await acceptedBlockSize(
                 preferredBlockSize,
-                serverMaximum: Int(clamping: maxWriteSize),
+                serverMaximum: maxWriteSize,
                 operation: .smb2GetMaxWriteSize
             )
         }
@@ -234,10 +234,10 @@ public extension SMBClient {
 
     /// Clamps a preferred block size to a server maximum.
     private func acceptedBlockSize(
-        _ preferredBlockSize: Int?,
-        serverMaximum: Int,
+        _ preferredBlockSize: FileSize?,
+        serverMaximum: FileSize,
         operation: SMBError.InvalidArgumentOperation
-    ) throws -> Int {
+    ) throws -> FileSize {
         let chunkSize = preferredBlockSize ?? configuration.transferBlockSize ?? 65536
         guard chunkSize > 0 else {
             throw SMBError.invalidArgument(

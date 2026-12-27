@@ -344,12 +344,12 @@ struct ReferenceCacheRaceIntegrationTests {
             #expect(writer.cachePath == nil)
 
             let reader = try await connections.connection.openFile([.read], path: path)
-            let first = try await reader.pread(upTo: Self.payload.count, at: 0)
+            let first = try await reader.pread(upTo: FileSize(Self.payload.count), at: 0)
 
             try await writer.pwrite(Self.marker, at: 0)
             try await writer.close()
 
-            let second = try await reader.pread(upTo: Self.payload.count, at: 0)
+            let second = try await reader.pread(upTo: FileSize(Self.payload.count), at: 0)
             try await reader.close()
             let held = try await readRemote(connections.truth, path)
 
@@ -367,7 +367,7 @@ struct ReferenceCacheRaceIntegrationTests {
             try await connections.truth.createDirectory(path: directory)
             try await writeRemote(connections.truth, path, Self.payload)
             let writer = try await connections.connection.openFile([.read, .write], path: path)
-            _ = try await writer.pread(upTo: Self.payload.count, at: 0)
+            _ = try await writer.pread(upTo: FileSize(Self.payload.count), at: 0)
 
             await #expect(throws: (any Error).self) {
                 try await connections.connection.rename(from: directory, to: "\(connections.directory)/moved")

@@ -54,14 +54,14 @@ private struct ModelBlocks {
         Self.ranges(of: uploaded)
     }
 
-    func run(at offset: UInt64, upTo: Int, end: UInt64?) -> Data? {
+    func run(at offset: UInt64, upTo: FileSize, end: UInt64?) -> Data? {
         guard upTo > 0, bytes[offset] != nil, offset < end ?? .max else {
             return nil
         }
 
         var result = Data()
         var position = offset
-        while result.count < upTo, position < end ?? .max, let byte = bytes[position] {
+        while FileSize(result.count) < upTo, position < end ?? .max, let byte = bytes[position] {
             result.append(byte)
             position += 1
         }
@@ -81,7 +81,7 @@ private struct CachedFile {
         blocks.ranges
     }
 
-    var byteCount: Int {
+    var byteCount: FileSize {
         blocks.byteCount
     }
 
@@ -123,13 +123,13 @@ private struct CachedFile {
     }
 
     /// The run at `offset`, cut at `end` the way the cache cuts it at the file's known size.
-    func run(at offset: UInt64, upTo: Int, end: UInt64?) -> Data? {
+    func run(at offset: UInt64, upTo: FileSize, end: UInt64?) -> Data? {
         var limit = upTo
         if let end {
             guard offset < end, upTo > 0 else {
                 return nil
             }
-            limit = Int(min(UInt64(upTo), end - offset))
+            limit = min(upTo, end - offset)
         }
         return blocks.run(at: offset, upTo: limit)
     }
@@ -228,7 +228,7 @@ struct ReferenceCacheBlockFuzzTests {
 
             default:
                 let offset = position(&generator)
-                let upTo = generator.int(1 ... 120)
+                let upTo = FileSize(generator.int(1 ... 120))
                 let end: UInt64? = generator.chance(0.5) ? nil : position(&generator)
                 let run = blocks.run(at: offset, upTo: upTo, end: end)
                 description = "run(at: +\(offset - base), upTo: \(upTo), end: \(end.map { "+\($0 - base)" } ?? "nil"))"
@@ -251,7 +251,7 @@ struct ReferenceCacheBlockFuzzTests {
                 Issue.record("seed \(seed), step \(step), after \(description): \(violations)")
                 return
             }
-            guard blocks.ranges == model.ranges, blocks.byteCount == model.bytes.count,
+            guard blocks.ranges == model.ranges, blocks.byteCount == FileSize(model.bytes.count),
                   blocks.uploaded == model.uploadedRanges, blocks.isEmpty == model.bytes.isEmpty else {
                 Issue.record(
                     """
@@ -263,8 +263,8 @@ struct ReferenceCacheBlockFuzzTests {
             }
 
             for range in blocks.ranges {
-                let held = blocks.run(at: range.lowerBound, upTo: Int(range.count), end: nil)
-                let expected = model.run(at: range.lowerBound, upTo: Int(range.count), end: nil)
+                let held = blocks.run(at: range.lowerBound, upTo: FileSize(range.count), end: nil)
+                let expected = model.run(at: range.lowerBound, upTo: FileSize(range.count), end: nil)
                 guard held == expected else {
                     Issue.record("seed \(seed), step \(step), after \(description): wrong bytes in \(range)")
                     return
@@ -282,8 +282,8 @@ struct ReferenceCacheBlockFuzzTests {
             #expect(saved.blocks.ranges == saved.model.ranges, "seed \(seed): a copy from step \(saved.step) changed")
             for range in saved.blocks.ranges {
                 #expect(
-                    saved.blocks.run(at: range.lowerBound, upTo: Int(range.count), end: nil)
-                        == saved.model.run(at: range.lowerBound, upTo: Int(range.count), end: nil),
+                    saved.blocks.run(at: range.lowerBound, upTo: FileSize(range.count), end: nil)
+                        == saved.model.run(at: range.lowerBound, upTo: FileSize(range.count), end: nil),
                     "seed \(seed): the bytes of a copy from step \(saved.step) changed"
                 )
             }
@@ -368,7 +368,6 @@ struct ReferenceCacheBlockFuzzTests {
         #expect(blocks.run(at: 20, upTo: 100, end: 12) == nil)
         #expect(blocks.run(at: 10, upTo: 100, end: 0) == nil)
         #expect(blocks.run(at: 10, upTo: 0, end: nil) == nil)
-        #expect(blocks.run(at: 10, upTo: -1, end: nil) == nil)
         #expect(blocks.run(at: 9, upTo: 100, end: nil) == nil)
         #expect(blocks.run(at: 30, upTo: 100, end: nil) == nil)
         #expect(blocks.run(at: 29, upTo: .max, end: .max) == CacheFuzz.bytes(1, from: 29))

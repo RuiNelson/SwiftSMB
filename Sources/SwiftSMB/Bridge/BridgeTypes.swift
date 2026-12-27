@@ -538,7 +538,7 @@ extension Bridge {
         let type: NodeType
         let linkCount: UInt32
         let inode: UInt64
-        let size: UInt64
+        let size: FileSize
         let accessTime: Int64
         let accessTimeNanoseconds: UInt64
         let modificationTime: Int64

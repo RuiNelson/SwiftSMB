@@ -99,7 +99,7 @@ extension SMBFile {
         }
 
         // The bytes the write may have reached: unknown for an append, where the server decides.
-        let reach = UInt64(acknowledged + inFlight)
+        let reach = FileSize(acknowledged + inFlight)
         let range: Range<FileOffset>? = if appends {
             nil
         }
@@ -146,9 +146,9 @@ extension SMBFile {
     ///
     /// - Returns: The bytes read, shorter than `upTo` at the end of the file.
     func readThroughCache(
-        upTo: Int,
+        upTo: FileSize,
         at offset: FileOffset,
-        chunkSize: Int,
+        chunkSize: FileSize,
         context: Bridge.Context,
         handle: Bridge.FileHandle
     ) async throws -> Data {
@@ -164,6 +164,8 @@ extension SMBFile {
             )
         }
 
+        // The bytes read are held in a `Data`, so there are never more of them than `Int` can count.
+        let upTo = min(upTo, FileSize(Int.max))
         let cache = cacheAttachment.cache
         let openFiles = cacheAttachment.openFiles
         let result: Result<Data, any Error>
@@ -171,7 +173,7 @@ extension SMBFile {
             result = try await .success(connection.withCacheRequest(on: cache) { request in
                 let path = ticket.path
                 var cached = await cache.retrieveBlock(path: path, offset: offset, upTo: upTo, request: request)
-                    .map { Data($0.prefix(upTo)) } ?? Data()
+                    .map { Data($0.prefix(Int(upTo))) } ?? Data()
 
                 // The cache answered for what the path leads to. Renamed or deleted since the read began, the file may
                 // no longer be there: its bytes come from the server then, and do not go to the cache.
@@ -180,13 +182,13 @@ extension SMBFile {
                     cached = Data()
                 }
 
-                let (resume, overflow) = offset.addingReportingOverflow(UInt64(cached.count))
-                guard cached.count < upTo, !overflow else {
+                let (resume, overflow) = offset.addingReportingOverflow(FileOffset(cached.count))
+                guard FileSize(cached.count) < upTo, !overflow else {
                     return cached
                 }
 
                 let fetched = try await readFromServer(
-                    upTo: upTo - cached.count,
+                    upTo: upTo - FileSize(cached.count),
                     at: resume,
                     chunkSize: chunkSize,
                     context: context,
@@ -209,8 +211,8 @@ extension SMBFile {
     /// Reads up to `upTo` bytes, or to the end of the file when `nil`, from the file's current offset through the
     /// cache, then moves the offset past them. A read that fails leaves the offset where it was.
     func readAtPositionThroughCache(
-        upTo: Int?,
-        chunkSize: Int,
+        upTo: FileSize?,
+        chunkSize: FileSize,
         context: Bridge.Context,
         handle: Bridge.FileHandle
     ) async throws -> Data {
@@ -223,11 +225,13 @@ extension SMBFile {
             handle: handle
         )
         if !data.isEmpty {
-            let end = start.addingReportingOverflow(UInt64(data.count))
+            // The last position the bridge can seek to.
+            let maximumPosition = FileOffset(Int64.max)
+            let end = start.addingReportingOverflow(FileOffset(data.count))
             _ = try await Bridge.seek(
                 context: context,
                 file: handle,
-                offset: Int64(clamping: end.overflow ? .max : end.partialValue),
+                offset: end.overflow ? maximumPosition : min(end.partialValue, maximumPosition),
                 whence: SEEK_SET
             )
         }

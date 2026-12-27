@@ -12,11 +12,14 @@ public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
 
     /// Moves the current file offset.
     ///
+    /// The offset is added to `origin`, so it only moves forward from there. To move backwards, compute the position
+    /// and seek to it from ``SMBSeekOrigin/start``.
+    ///
     /// - Parameters:
-    ///   - offset: The offset to apply. It can be negative, to move backwards.
+    ///   - offset: The number of bytes past `origin` to move to.
     ///   - origin: The origin from which `offset` is interpreted.
     /// - Returns: The resulting absolute file offset.
-    @discardableResult func seek(offset: Int64, from origin: SMBSeekOrigin) async throws -> FileOffset
+    @discardableResult func seek(offset: FileOffset, from origin: SMBSeekOrigin) async throws -> FileOffset
 
     /// Reads up to `upTo` bytes from the current file offset, and moves the offset past them.
     ///
@@ -24,13 +27,13 @@ public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
     ///   - upTo: The maximum number of bytes to read.
     ///   - transferChunkSize: The preferred transfer block size, or `nil` for the largest the server accepts.
     /// - Returns: The bytes read, empty at the end of the file.
-    func read(upTo: Int, transferChunkSize: Int?) async throws -> Data
+    func read(upTo: FileSize, transferChunkSize: FileSize?) async throws -> Data
 
     /// Reads from the current file offset to the end of the file.
     ///
     /// - Parameter transferChunkSize: The preferred transfer block size, or `nil` for the largest the server accepts.
     /// - Returns: The bytes read, empty at the end of the file.
-    func readAll(transferChunkSize: Int?) async throws -> Data
+    func readAll(transferChunkSize: FileSize?) async throws -> Data
 
     /// Reads up to `upTo` bytes starting at `offset`, without using or moving the current file offset.
     ///
@@ -39,7 +42,7 @@ public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
     ///   - offset: The file offset at which reading starts.
     ///   - transferChunkSize: The preferred transfer block size, or `nil` for the largest the server accepts.
     /// - Returns: The bytes read, fewer than `upTo` when the end of the file is reached.
-    func pread(upTo: Int, at offset: FileOffset, transferChunkSize: Int?) async throws -> Data
+    func pread(upTo: FileSize, at offset: FileOffset, transferChunkSize: FileSize?) async throws -> Data
 
     /// Writes `data` at the current file offset, and moves the offset past it.
     ///
@@ -47,7 +50,7 @@ public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
     ///   - data: The bytes to write.
     ///   - transferChunkSize: The preferred transfer block size, or `nil` for the largest the server accepts.
     /// - Returns: The number of bytes written.
-    @discardableResult func write(_ data: Data, transferChunkSize: Int?) async throws -> Int
+    @discardableResult func write(_ data: Data, transferChunkSize: FileSize?) async throws -> FileSize
 
     /// Writes `data` starting at `offset`, without using or moving the current file offset.
     ///
@@ -56,7 +59,11 @@ public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
     ///   - offset: The file offset at which writing starts.
     ///   - transferChunkSize: The preferred transfer block size, or `nil` for the largest the server accepts.
     /// - Returns: The number of bytes written.
-    @discardableResult func pwrite(_ data: Data, at offset: FileOffset, transferChunkSize: Int?) async throws -> Int
+    @discardableResult func pwrite(
+        _ data: Data,
+        at offset: FileOffset,
+        transferChunkSize: FileSize?
+    ) async throws -> FileSize
 
     /// Asks the server to flush the file to stable storage.
     func fsync() async throws
@@ -97,7 +104,7 @@ public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
 
 public extension SMBFileProtocol {
     /// Reads up to `upTo` bytes from the current file offset, in the largest blocks the server accepts.
-    func read(upTo: Int) async throws -> Data {
+    func read(upTo: FileSize) async throws -> Data {
         try await read(upTo: upTo, transferChunkSize: nil)
     }
 
@@ -107,17 +114,17 @@ public extension SMBFileProtocol {
     }
 
     /// Reads up to `upTo` bytes starting at `offset`, in the largest blocks the server accepts.
-    func pread(upTo: Int, at offset: FileOffset) async throws -> Data {
+    func pread(upTo: FileSize, at offset: FileOffset) async throws -> Data {
         try await pread(upTo: upTo, at: offset, transferChunkSize: nil)
     }
 
     /// Writes `data` at the current file offset, in the largest blocks the server accepts.
-    @discardableResult func write(_ data: Data) async throws -> Int {
+    @discardableResult func write(_ data: Data) async throws -> FileSize {
         try await write(data, transferChunkSize: nil)
     }
 
     /// Writes `data` starting at `offset`, in the largest blocks the server accepts.
-    @discardableResult func pwrite(_ data: Data, at offset: FileOffset) async throws -> Int {
+    @discardableResult func pwrite(_ data: Data, at offset: FileOffset) async throws -> FileSize {
         try await pwrite(data, at: offset, transferChunkSize: nil)
     }
 

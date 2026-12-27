@@ -197,7 +197,7 @@ extension SMBReferenceCache {
 
         // The storage may drop the file meanwhile: a block it no longer holds whole is left out.
         let blocks = plan.blocks.compactMap { block -> (offset: FileOffset, bytes: Data)? in
-            guard let bytes = storage.read(entry.id, at: block.lowerBound, upTo: Int(block.count)),
+            guard let bytes = storage.read(entry.id, at: block.lowerBound, upTo: FileSize(block.count)),
                   bytes.count == block.count else {
                 return nil
             }
@@ -403,7 +403,7 @@ extension SMBReferenceCache {
         file: SMBFile
     ) async throws -> Bool {
         for sample in samples {
-            let received = try await file.pread(upTo: sample.bytes.count, at: sample.offset)
+            let received = try await file.pread(upTo: FileSize(sample.bytes.count), at: sample.offset)
             if received != sample.bytes {
                 return false
             }

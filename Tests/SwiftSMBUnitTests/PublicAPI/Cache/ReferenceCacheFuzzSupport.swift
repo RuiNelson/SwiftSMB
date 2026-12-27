@@ -250,7 +250,7 @@ enum CacheFuzz {
         _ cache: any SMBBlockLevelReadCache,
         path: String,
         offset: UInt64 = 0,
-        upTo: Int
+        upTo: FileSize
     ) async -> Data? {
         let request = SMBCacheRequestID()
         let data = await cache.retrieveBlock(path: path, offset: offset, upTo: upTo, request: request)
@@ -288,7 +288,7 @@ enum CacheFuzz {
 
     /// A cache without a control connection.
     static func makeCache(
-        byteBudget: Int = 1024 * 1024,
+        byteBudget: FileSize = 1024 * 1024,
         maximumFileSize: UInt64? = nil,
         keepsUploads: Bool = true,
         metadata: SMBReferenceCache.MetadataPolicy = .neverAnswer,
@@ -565,7 +565,7 @@ extension SMBReferenceCache {
     }
 
     /// Bytes the cache's storage holds.
-    var storedByteCount: Int {
+    var storedByteCount: FileSize {
         memoryStorage.byteCount
     }
 
@@ -583,7 +583,7 @@ extension SMBInMemoryCacheStorage {
     /// What is wrong with the storage's bookkeeping: nothing, unless there is a bug.
     func invariantViolations() -> [String] {
         var violations: [String] = []
-        var held = 0
+        var held: FileSize = 0
         for file in storedFiles {
             guard let blocks = blocks(of: file) else {
                 continue

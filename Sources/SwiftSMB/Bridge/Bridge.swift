@@ -736,7 +736,7 @@ class Bridge {
     /// Reads up to `count` bytes from a file at an explicit offset.
     ///
     /// - Returns: The bytes read. An empty value indicates end of file.
-    static func read(context: Context, file: FileHandle, count: Int, offset: UInt64) async throws -> Data {
+    static func read(context: Context, file: FileHandle, count: Int, offset: FileOffset) async throws -> Data {
         let byteCount = try count.asUInt32(operation: .smb2Pread)
         return try await perform(context: context) {
             let raw = try file.requireRaw(operation: .smb2Pread)
@@ -756,7 +756,7 @@ class Bridge {
     /// Writes bytes to a file at an explicit offset.
     ///
     /// - Returns: The number of bytes the server accepted, which may be fewer than `data.count`.
-    static func write(context: Context, file: FileHandle, data: Data, offset: UInt64) async throws -> Int {
+    static func write(context: Context, file: FileHandle, data: Data, offset: FileOffset) async throws -> Int {
         let byteCount = try data.count.asUInt32(operation: .smb2Pwrite)
         return try await perform(context: context) {
             let raw = try file.requireRaw(operation: .smb2Pwrite)
@@ -811,16 +811,16 @@ class Bridge {
     private static func _seek(
         context: Context,
         file: FileHandle,
-        offset: Int64,
+        offset: FileOffset,
         whence: Int32
-    ) throws -> UInt64 {
+    ) throws -> FileOffset {
         let raw = try file.requireRaw(operation: .smb2Lseek)
-        let base: UInt64
+        let base: FileOffset
         switch whence {
         case SEEK_SET:
             base = 0
         case SEEK_CUR:
-            var previousOffset: UInt64 = 0
+            var previousOffset: FileOffset = 0
             let status = smb2_lseek(context.raw, raw, 0, SEEK_CUR, &previousOffset)
             guard status >= 0 else {
                 throw SMBError.fromBridge(context, operation: "smb2_lseek", status: Int32(clamping: status))
@@ -838,7 +838,7 @@ class Bridge {
         // libsmb2 performs unchecked signed addition and changes the position before validating SEEK_END. Calculate the
         // destination first, and use an absolute seek so a failure never corrupts the current position.
         let destination = try seekDestination(from: base, offset: offset)
-        var currentOffset: UInt64 = 0
+        var currentOffset: FileOffset = 0
         let status = smb2_lseek(context.raw, raw, Int64(destination), SEEK_SET, &currentOffset)
         guard status >= 0 else {
             throw SMBError.fromBridge(context, operation: "smb2_lseek", status: Int32(clamping: status))
@@ -847,30 +847,10 @@ class Bridge {
         return currentOffset
     }
 
-    static func seekDestination(from base: UInt64, offset: Int64) throws -> UInt64 {
-        let destination: UInt64
-        if offset < 0 {
-            guard base >= offset.magnitude else {
-                throw SMBError.posix(
-                    code: POSIXErrorCode.EINVAL.rawValue,
-                    operation: "smb2_lseek",
-                    message: "Seek offset would become negative"
-                )
-            }
-            destination = base - offset.magnitude
-        }
-        else {
-            let (sum, overflow) = base.addingReportingOverflow(UInt64(offset))
-            guard !overflow else {
-                throw SMBError.posix(
-                    code: EOVERFLOW,
-                    operation: "smb2_lseek",
-                    message: "Seek offset cannot be represented as Int64"
-                )
-            }
-            destination = sum
-        }
-        guard destination <= UInt64(Int64.max) else {
+    /// The position `offset` bytes past `base`, which must fit in the signed offset libsmb2 seeks with.
+    static func seekDestination(from base: FileOffset, offset: FileOffset) throws -> FileOffset {
+        let (destination, overflow) = base.addingReportingOverflow(offset)
+        guard !overflow, destination <= FileOffset(Int64.max) else {
             throw SMBError.posix(
                 code: EOVERFLOW,
                 operation: "smb2_lseek",
@@ -884,9 +864,9 @@ class Bridge {
     static func seek(
         context: Context,
         file: FileHandle,
-        offset: Int64,
+        offset: FileOffset,
         whence: Int32
-    ) async throws -> UInt64 {
+    ) async throws -> FileOffset {
         try await perform(context: context) {
             try _seek(context: context, file: file, offset: offset, whence: whence)
         }
@@ -1050,7 +1030,7 @@ class Bridge {
     private final class QueryFileSizeState: PendingOperationState {
         var status: Int32 = SMB2_STATUS_SUCCESS
         var isFinished = false
-        var size: UInt64?
+        var size: FileSize?
     }
 
     private static let queryFileSizeCallback: smb2_command_cb = { rawContext, status, commandData, callbackData in
@@ -1071,7 +1051,7 @@ class Bridge {
     }
 
     /// Queries the original handle's current size without requiring read-data or read-attributes access.
-    private static func _fileSize(context: Context, file: FileHandle) throws -> UInt64 {
+    private static func _fileSize(context: Context, file: FileHandle) throws -> FileSize {
         let operation = "smb2_query_info(FILE_STANDARD_INFORMATION)"
         let raw = try file.requireRaw(operation: .smb2Fstat)
         guard let fileID = smb2_get_file_id(raw) else {
@@ -1234,7 +1214,7 @@ class Bridge {
         }
     }
 
-    private static func _truncate(context: Context, path: String, length: UInt64) throws {
+    private static func _truncate(context: Context, path: String, length: FileSize) throws {
         try check(
             path.withCString { smb2_truncate(context.raw, $0, length) },
             context: context,
@@ -1243,13 +1223,13 @@ class Bridge {
     }
 
     /// Truncates a file at a path to a length in bytes.
-    static func truncate(context: Context, path: String, length: UInt64) async throws {
+    static func truncate(context: Context, path: String, length: FileSize) async throws {
         try await perform(context: context) {
             try _truncate(context: context, path: path, length: length)
         }
     }
 
-    private static func _truncate(context: Context, file: FileHandle, length: UInt64) throws {
+    private static func _truncate(context: Context, file: FileHandle, length: FileSize) throws {
         let raw = try file.requireRaw(operation: .smb2Ftruncate)
         try performStatus(context: context, operation: "smb2_ftruncate") {
             smb2_ftruncate_async(context.raw, raw, length, $0, $1)
@@ -1257,7 +1237,7 @@ class Bridge {
     }
 
     /// Truncates an open file handle to a length in bytes.
-    static func truncate(context: Context, file: FileHandle, length: UInt64) async throws {
+    static func truncate(context: Context, file: FileHandle, length: FileSize) async throws {
         try await perform(context: context) {
             try _truncate(context: context, file: file, length: length)
         }
@@ -1665,8 +1645,8 @@ class Bridge {
 
     /// A single chunk in a server-side copy request.
     private struct CopyChunk {
-        let sourceOffset: UInt64
-        let targetOffset: UInt64
+        let sourceOffset: FileOffset
+        let targetOffset: FileOffset
         let length: UInt32
     }
 
@@ -1793,8 +1773,8 @@ class Bridge {
 
     /// Splits the region starting at `offset` into as many chunks as one COPYCHUNK request allows under `limits`.
     private static func planCopyChunks(
-        from offset: UInt64,
-        fileSize: UInt64,
+        from offset: FileOffset,
+        fileSize: FileSize,
         limits: CopyChunkLimits
     ) -> [CopyChunk] {
         var chunks: [CopyChunk] = []
@@ -1819,9 +1799,9 @@ class Bridge {
     /// Mutated only on the context's queue, through the `Bridge` functions that take it.
     final class ServerSideCopy: @unchecked Sendable {
         /// The size of the source file when the copy began.
-        let fileSize: UInt64
+        let fileSize: FileSize
         /// The bytes the server has copied so far.
-        fileprivate(set) var copiedBytes: UInt64 = 0
+        fileprivate(set) var copiedBytes: FileSize = 0
         fileprivate let destinationPath: String
         fileprivate let exclusiveDestination: Bool
         fileprivate var source: FileHandle?
@@ -1831,7 +1811,7 @@ class Bridge {
         fileprivate var didAdoptServerLimits = false
 
         fileprivate init(
-            fileSize: UInt64,
+            fileSize: FileSize,
             destinationPath: String,
             exclusiveDestination: Bool,
             limits: CopyChunkLimits

@@ -69,7 +69,7 @@ Read at an explicit offset using `seek` first:
 let info = try await file.stat
 try await file.seek(offset: 0, from: .start)
 let header = try await file.read(upTo: 1024)
-try await file.seek(offset: Int64(info.size - 1024), from: .start)
+try await file.seek(offset: info.size - 1024, from: .start)
 let footer = try await file.read(upTo: 1024)
 ```
 
@@ -125,7 +125,14 @@ try await file.seek(offset: 1024, from: .current)
 try await file.seek(offset: 0, from: .end)
 ```
 
-The method returns the new absolute offset.
+The method returns the new absolute offset. The offset you pass is a ``FileOffset``, which has no sign: it moves forward
+from `.start`, `.current`, or `.end`. To go back, compute the position and seek to it from the start:
+
+```swift
+// Go back 512 bytes
+let position = try await file.seek(offset: 0, from: .current)
+try await file.seek(offset: position - 512, from: .start)
+```
 
 ## File metadata from a handle
 

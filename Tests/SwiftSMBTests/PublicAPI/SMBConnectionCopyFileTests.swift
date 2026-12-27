@@ -278,7 +278,7 @@ struct SMBConnectionCopyFileTests {
         let content = try await Self.largeContent(for: connection)
         try await connection.dumpToFile(content, path: sourcePath)
 
-        let reports = SendableBox<[(transferred: UInt64, total: UInt64, blockSize: Int)]>([])
+        let reports = SendableBox<[(transferred: FileSize, total: FileSize, blockSize: FileSize)]>([])
         try await connection.copyFile(from: sourcePath, to: destPath) { transferred, total, blockSize, _ in
             await Task.yield()
             reports.value.append((transferred, total, blockSize))

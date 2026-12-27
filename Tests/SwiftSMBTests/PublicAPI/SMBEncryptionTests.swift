@@ -37,7 +37,7 @@ struct SMBEncryptionTests {
 
         let file = try await connection.openFile([.read, .write, .create, .truncate], path: path)
         try await file.write(payload)
-        let readBack = try await file.pread(upTo: payload.count, at: 0)
+        let readBack = try await file.pread(upTo: FileSize(payload.count), at: 0)
         try await file.close()
 
         #expect(readBack.count == payload.count)

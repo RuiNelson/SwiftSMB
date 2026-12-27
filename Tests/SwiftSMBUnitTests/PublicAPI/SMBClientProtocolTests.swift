@@ -96,35 +96,35 @@ private final class InMemoryFile: SMBFileProtocol, @unchecked Sendable {
 
     private var contents: Data { storage[path] ?? Data() }
 
-    func seek(offset: Int64, from _: SMBSeekOrigin) async throws -> FileOffset {
+    func seek(offset: FileOffset, from _: SMBSeekOrigin) async throws -> FileOffset {
         self.offset = Int(offset)
-        return FileOffset(offset)
+        return offset
     }
 
-    func read(upTo: Int, transferChunkSize _: Int?) async throws -> Data {
-        let data = Data(contents.dropFirst(offset).prefix(upTo))
+    func read(upTo: FileSize, transferChunkSize _: FileSize?) async throws -> Data {
+        let data = Data(contents.dropFirst(offset).prefix(Int(clamping: upTo)))
         offset += data.count
         return data
     }
 
-    func readAll(transferChunkSize: Int?) async throws -> Data {
+    func readAll(transferChunkSize: FileSize?) async throws -> Data {
         try await read(upTo: .max, transferChunkSize: transferChunkSize)
     }
 
-    func pread(upTo: Int, at offset: FileOffset, transferChunkSize _: Int?) async throws -> Data {
-        Data(contents.dropFirst(Int(offset)).prefix(upTo))
+    func pread(upTo: FileSize, at offset: FileOffset, transferChunkSize _: FileSize?) async throws -> Data {
+        Data(contents.dropFirst(Int(offset)).prefix(Int(clamping: upTo)))
     }
 
-    func write(_ data: Data, transferChunkSize: Int?) async throws -> Int {
+    func write(_ data: Data, transferChunkSize: FileSize?) async throws -> FileSize {
         let count = try await pwrite(data, at: FileOffset(offset), transferChunkSize: transferChunkSize)
-        offset += count
+        offset += Int(count)
         return count
     }
 
-    func pwrite(_ data: Data, at offset: FileOffset, transferChunkSize _: Int?) async throws -> Int {
+    func pwrite(_ data: Data, at offset: FileOffset, transferChunkSize _: FileSize?) async throws -> FileSize {
         let old = contents
         storage[path] = Data(old.prefix(Int(offset))) + data + Data(old.dropFirst(Int(offset) + data.count))
-        return data.count
+        return FileSize(data.count)
     }
 
     func fsync() async throws {
@@ -180,8 +180,8 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
 
     var negotiatedDialect: SMBNegotiatedDialect { .smb3_11 }
     var latency: TimeInterval { 0 }
-    var acceptedReadBlockSize: Int { 65536 }
-    var acceptedWriteBlockSize: Int { 65536 }
+    var acceptedReadBlockSize: FileSize { 65536 }
+    var acceptedWriteBlockSize: FileSize { 65536 }
     func setTimeout(_: Int) async throws {
     }
 
@@ -257,7 +257,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         storage[destinationPath] = storage[sourcePath]
     }
 
-    func followLink(path _: String, bufferSize _: Int) async throws -> String { throw Unsupported() }
+    func followLink(path _: String, bufferSize _: FileSize) async throws -> String { throw Unsupported() }
     func createSymLink(path _: String, destination _: String, isDirectory _: Bool?, isAbsolute _: Bool) async throws {
     }
 
@@ -271,14 +271,14 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         return InMemoryFile(path: path, storage: storage)
     }
 
-    func loadFile(path: String, chunkSize _: Int?) async throws -> Data {
+    func loadFile(path: String, chunkSize _: FileSize?) async throws -> Data {
         guard let data = storage[path] else {
             throw SMBFileTransferErrors.remoteFileNotFound(path: path)
         }
         return data
     }
 
-    func dumpToFile(_ data: Data, path: String, flags: SMBOpenFlags, chunkSize _: Int?) async throws {
+    func dumpToFile(_ data: Data, path: String, flags: SMBOpenFlags, chunkSize _: FileSize?) async throws {
         #expect(flags == [.write, .create, .truncate])
         storage[path] = data
     }
@@ -290,7 +290,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         overwrite _: Bool,
         atomic: Bool,
         makePath: Bool,
-        maxBlockSize _: UInt64?,
+        maxBlockSize _: FileSize?,
         continuation _: @escaping SMBTransferProgress
     ) async throws {
         #expect(atomic && makePath)
@@ -303,7 +303,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         resume _: Bool,
         overwrite _: Bool,
         atomic: Bool,
-        maxBlockSize _: UInt64?,
+        maxBlockSize _: FileSize?,
         continuation _: @escaping SMBTransferProgress
     ) async throws {
         #expect(atomic)
@@ -318,7 +318,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         overwrite _: Bool,
         atomic _: Bool,
         makePath _: Bool,
-        maxBlockSize _: UInt64?,
+        maxBlockSize _: FileSize?,
         continuation _: @escaping SMBTransferProgress
     ) async throws {
         throw Unsupported()
@@ -328,7 +328,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         from _: String,
         to _: OutputStream,
         startFromFileOffset _: FileOffset,
-        maxBlockSize _: UInt64?,
+        maxBlockSize _: FileSize?,
         continuation _: @escaping SMBTransferProgress
     ) async throws {
         throw Unsupported()

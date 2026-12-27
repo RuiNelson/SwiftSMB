@@ -76,10 +76,10 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     var latency: TimeInterval { get async throws }
 
     /// The block size used for reads by default, clamped to what the server accepts.
-    var acceptedReadBlockSize: Int { get async throws }
+    var acceptedReadBlockSize: FileSize { get async throws }
 
     /// The block size used for writes by default, clamped to what the server accepts.
-    var acceptedWriteBlockSize: Int { get async throws }
+    var acceptedWriteBlockSize: FileSize { get async throws }
 
     /// Sets the command timeout for subsequent operations.
     ///
@@ -210,7 +210,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     /// - Parameters:
     ///   - path: The path of the link.
     ///   - bufferSize: The most bytes the destination may take.
-    func followLink(path: String, bufferSize: Int) async throws -> String
+    func followLink(path: String, bufferSize: FileSize) async throws -> String
 
     /// Creates a symbolic link.
     ///
@@ -243,7 +243,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     /// - Parameters:
     ///   - path: The path of the file.
     ///   - chunkSize: The preferred block size, or `nil` for the largest the server accepts.
-    func loadFile(path: String, chunkSize: Int?) async throws -> Data
+    func loadFile(path: String, chunkSize: FileSize?) async throws -> Data
 
     /// Writes data to a file.
     ///
@@ -252,7 +252,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     ///   - path: The path of the file.
     ///   - flags: How to open the file. They must include ``SMBOpenFlags/write``.
     ///   - chunkSize: The preferred block size, or `nil` for the largest the server accepts.
-    func dumpToFile(_ data: Data, path: String, flags: SMBOpenFlags, chunkSize: Int?) async throws
+    func dumpToFile(_ data: Data, path: String, flags: SMBOpenFlags, chunkSize: FileSize?) async throws
 
     // MARK: Transfers
 
@@ -266,7 +266,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
         overwrite: Bool,
         atomic: Bool,
         makePath: Bool,
-        maxBlockSize: UInt64?,
+        maxBlockSize: FileSize?,
         continuation: @escaping SMBTransferProgress
     ) async throws
 
@@ -279,7 +279,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
         resume: Bool,
         overwrite: Bool,
         atomic: Bool,
-        maxBlockSize: UInt64?,
+        maxBlockSize: FileSize?,
         continuation: @escaping SMBTransferProgress
     ) async throws
 
@@ -295,7 +295,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
         overwrite: Bool,
         atomic: Bool,
         makePath: Bool,
-        maxBlockSize: UInt64?,
+        maxBlockSize: FileSize?,
         continuation: @escaping SMBTransferProgress
     ) async throws
 
@@ -306,7 +306,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
         from remotePath: String,
         to stream: OutputStream,
         startFromFileOffset: FileOffset,
-        maxBlockSize: UInt64?,
+        maxBlockSize: FileSize?,
         continuation: @escaping SMBTransferProgress
     ) async throws
 }

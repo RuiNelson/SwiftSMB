@@ -6,7 +6,7 @@ import Testing
 actor RecordingCache: SMBBlockLevelReadCache {
     enum Event: Equatable, CustomStringConvertible {
         case storeBlock(path: String, offset: UInt64, data: Data, source: SMBCacheBlockSource)
-        case retrieveBlock(path: String, offset: UInt64, upTo: Int)
+        case retrieveBlock(path: String, offset: FileOffset, upTo: FileSize)
         case storeStat(path: String, size: UInt64?)
         case storeDirectoryListing(path: String, names: Set<String>)
         case retrieveStat(path: String)
@@ -191,7 +191,7 @@ actor RecordingCache: SMBBlockLevelReadCache {
         requestCalls.append(.store(request))
     }
 
-    func retrieveBlock(path: String, offset: UInt64, upTo: Int, request: SMBCacheRequestID) -> Data? {
+    func retrieveBlock(path: String, offset: FileOffset, upTo: FileSize, request: SMBCacheRequestID) -> Data? {
         events.append(.retrieveBlock(path: path, offset: offset, upTo: upTo))
         requestCalls.append(.lookup(request))
         guard let block = blocks[path], block.offset == offset else {

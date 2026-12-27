@@ -120,10 +120,10 @@ public protocol SMBBlockLevelReadCache: Sendable {
     /// - Parameters:
     ///   - path: Share-relative path of the file.
     ///   - offset: Position in the file of the first byte wanted.
-    ///   - upTo: Most bytes wanted.
+    ///   - upTo: Most bytes wanted, never more than `Int.max`.
     ///   - request: The request this lookup starts.
     /// - Returns: Bytes starting at `offset`, or `nil`.
-    func retrieveBlock(path: String, offset: FileOffset, upTo: Int, request: SMBCacheRequestID) async -> Data?
+    func retrieveBlock(path: String, offset: FileOffset, upTo: FileSize, request: SMBCacheRequestID) async -> Data?
 
     // MARK: Metadata
 

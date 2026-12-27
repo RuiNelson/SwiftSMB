@@ -20,7 +20,7 @@ import Testing
 final class CacheSimulation {
     /// The limits of the in-memory storage the cache keeps its bytes in.
     struct StorageLimits: Sendable {
-        var byteBudget = 256 * 1024 * 1024
+        var byteBudget: FileSize = 256 * 1024 * 1024
         var maximumFileSize: UInt64?
     }
 
@@ -685,7 +685,7 @@ final class CacheSimulation {
             var position = 0
             while position < content.count + 4 {
                 let upTo = generator.int(1 ... 48)
-                let answer = await CacheFuzz.retrieve(cache, path: path, offset: UInt64(position), upTo: upTo)
+                let answer = await CacheFuzz.retrieve(cache, path: path, offset: UInt64(position), upTo: FileSize(upTo))
                 guard let answer else {
                     position += 1
                     continue
@@ -732,7 +732,7 @@ final class CacheSimulation {
 
             var contents = Data()
             while violations.isEmpty, contents.count < 100_000 {
-                let read = makeRead(handle: handle, upTo: generator.int(1 ... 64), repositioning: false)
+                let read = makeRead(handle: handle, upTo: FileSize(generator.int(1 ... 64)), repositioning: false)
                 await runToCompletion(read)
                 guard let chunk = read.result else {
                     break
@@ -899,7 +899,11 @@ final class CacheSimulation {
             guard let handle = freeHandle(where: \.reads) else {
                 return randomOpen()
             }
-            return makeRead(handle: handle, upTo: generator.int(1 ... 64), repositioning: generator.chance(0.3))
+            return makeRead(
+                handle: handle,
+                upTo: FileSize(generator.int(1 ... 64)),
+                repositioning: generator.chance(0.3)
+            )
 
         case 26 ..< 40:
             guard let handle = freeHandleForChange(where: { $0.writes && !$0.appends }) else {
@@ -1169,7 +1173,7 @@ final class CacheSimulation {
 
     /// The steps of `SMBFile.read(upTo:)` and `SMBFile.read(upTo:atOffset:)` on a file opened for reading with a
     /// cache attached.
-    private func makeRead(handle: Handle, upTo: Int, repositioning: Bool) -> Operation {
+    private func makeRead(handle: Handle, upTo: FileSize, repositioning: Bool) -> Operation {
         if repositioning {
             handle.offset = UInt64(generator.int(0 ... server.content(of: handle.inode).count + 4))
         }
@@ -1227,17 +1231,17 @@ final class CacheSimulation {
             if answer.isEmpty {
                 simulation.violate("[\(operation.id) \(operation.name)] \(call) answered with no bytes")
             }
-            cached = Data(answer.prefix(upTo))
+            cached = Data(answer.prefix(Int(upTo)))
             simulation.checkBlocks(cached, inode: handle.inode, offset: start, operation, call)
         }
 
         let steps: [Operation.Step] = [
             { simulation, operation in
-                guard ticket != nil, cached.count < upTo else {
+                guard ticket != nil, FileSize(cached.count) < upTo else {
                     return
                 }
                 let from = start + UInt64(cached.count)
-                fetched = simulation.server.read(handle.inode, at: from, upTo: upTo - cached.count)
+                fetched = simulation.server.read(handle.inode, at: from, upTo: upTo - FileSize(cached.count))
                 simulation.note(operation, "server: read at \(from) -> \(Self.describe(fetched))")
             },
             { simulation, operation in

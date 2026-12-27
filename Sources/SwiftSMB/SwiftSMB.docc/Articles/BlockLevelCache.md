@@ -235,7 +235,7 @@ uploaded, and ``SMBCacheFileID`` names a file's bytes inside a storage.
 
 In practice:
 
-- to change **where** bytes are kept, or **how many**, write a `CacheStorage` and keep `SMBReferenceCache`;
+- to change **where** bytes are kept, or **how many**, write a `SMBCacheStorage` and keep `SMBReferenceCache`;
 - to change **what** is kept or **when it is trusted**, write an `SMBBlockLevelReadCache`.
 
 The first is much smaller and much harder to get wrong. Prefer it whenever it is enough.
@@ -249,7 +249,7 @@ part — deciding what is current — and only asks your storage to hold bytes.
 
 ### What `SMBReferenceCache` expects
 
-Think of your storage as a set of sparse files. For each `CacheFileID`, it holds some byte ranges of a file on the
+Think of your storage as a set of sparse files. For each `SMBCacheFileID`, it holds some byte ranges of a file on the
 share, and `SMBReferenceCache` writes ranges (`write(_:at:of:)`), reads them back from a given offset
 (`read(_:at:upTo:)`), asks which ranges you hold (`ranges(of:)`), and tells you to keep only some of them
 (`retain(_:of:)`) or to forget the file (`remove(_:)`).
@@ -263,7 +263,7 @@ Besides that, it relies on a few promises:
 - **Failure means "nothing held".** Your methods cannot throw. When something goes wrong, forget the file: the cost is
   one download, never wrong bytes. A `write` that fails, or that would not fit, forgets the file and returns `false`;
   the cache then stops storing that file until its version changes.
-- **You protect your own state.** Your storage is a class (`CacheStorage` requires `AnyObject` and `Sendable`), several
+- **You protect your own state.** Your storage is a class (`SMBCacheStorage` requires `AnyObject` and `Sendable`), several
   caches may share it, and you may evict from your own threads, so synchronize access yourself.
 - **`accepts(fileSize:)` is your size limit.** Return `false` for files you would not keep whole, and the cache will not
   try.
@@ -272,7 +272,7 @@ Besides that, it relies on a few promises:
 
 ### One thing to know before you persist
 
-A `CacheFileID` is unique within the running process only, and `SMBReferenceCache` creates a new one whenever it starts
+A `SMBCacheFileID` is unique within the running process only, and `SMBReferenceCache` creates a new one whenever it starts
 tracking a file. A disk storage therefore gives the cache more room, not a longer life: clear it when your app starts.
 If you want a cache that survives restarts, that is a policy decision, and it belongs in a custom cache.
 
@@ -315,7 +315,7 @@ struct SkippingScratch: SMBBlockLevelReadCache {
         path.lowercased().hasPrefix("scratch/")
     }
 
-    func retrieveBlock(path: String, offset: FileOffset, upTo: Int, request: SMBCacheRequestID) async -> Data? {
+    func retrieveBlock(path: String, offset: FileOffset, upTo: FileSize, request: SMBCacheRequestID) async -> Data? {
         if skips(path) {
             return nil
         }
@@ -368,7 +368,7 @@ struct SkippingScratch: SMBBlockLevelReadCache {
         await inner.didRename(from: from, to: to)
     }
 
-    func didAppend(path: String, byteCount: UInt64) async {
+    func didAppend(path: String, byteCount: FileSize) async {
         await inner.didAppend(path: path, byteCount: byteCount)
     }
 

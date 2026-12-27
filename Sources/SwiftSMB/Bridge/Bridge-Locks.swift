@@ -43,8 +43,8 @@ extension Bridge {
         context: Context,
         file: FileHandle,
         flags: LockFlags,
-        offset: UInt64 = 0,
-        length: UInt64 = UInt64.max,
+        offset: FileOffset = 0,
+        length: FileSize = .max,
         signal: CancellationSignal? = nil
     ) throws {
         guard let fileIDPtr = try smb2_get_file_id(file.requireRaw(operation: .smb2Flock)) else {
@@ -127,8 +127,8 @@ extension Bridge {
         context: Context,
         file: FileHandle,
         flags: LockFlags,
-        offset: UInt64 = 0,
-        length: UInt64 = UInt64.max
+        offset: FileOffset = 0,
+        length: FileSize = .max
     ) async throws {
         try await performCancellable(context: context) { signal in
             try _lock(context: context, file: file, flags: flags, offset: offset, length: length, signal: signal)
@@ -139,8 +139,8 @@ extension Bridge {
     static func unlock(
         context: Context,
         file: FileHandle,
-        offset: UInt64 = 0,
-        length: UInt64 = UInt64.max
+        offset: FileOffset = 0,
+        length: FileSize = .max
     ) async throws {
         try await lock(context: context, file: file, flags: .unlock, offset: offset, length: length)
     }

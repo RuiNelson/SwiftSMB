@@ -208,7 +208,7 @@ struct ReferenceCacheByteEdgeTests {
         #expect(await cache.invariantViolations() == [])
     }
 
-    @Test("empty stores, and lookups for nothing or less, change nothing and open no request")
+    @Test("empty stores, and lookups for nothing, change nothing and open no request")
     func emptyCalls() async {
         let cache = CacheFuzz.makeCache()
         let path = "f"
@@ -218,15 +218,13 @@ struct ReferenceCacheByteEdgeTests {
         #expect(await cache.trackedPaths == [path])
         #expect(await cache.storedByteCount == 0)
 
-        for upTo in [0, -1, .min] {
-            let request = SMBCacheRequestID()
-            #expect(await cache.retrieveBlock(path: path, offset: 0, upTo: upTo, request: request) == nil)
-            #expect(await cache.requests.count == 0)
+        let request = SMBCacheRequestID()
+        #expect(await cache.retrieveBlock(path: path, offset: 0, upTo: 0, request: request) == nil)
+        #expect(await cache.requests.count == 0)
 
-            // No lookup was made, so there is no request to store for.
-            await cache.storeBlock(CacheFuzz.bytes(10), path: path, offset: 0, source: .download, request: request)
-            await cache.requestEnded(request)
-        }
+        // No lookup was made, so there is no request to store for.
+        await cache.storeBlock(CacheFuzz.bytes(10), path: path, offset: 0, source: .download, request: request)
+        await cache.requestEnded(request)
         #expect(await cache.cachedRanges(path: path) == [])
     }
 

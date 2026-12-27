@@ -90,9 +90,9 @@ struct SMBPublicAPIIntegrationTests {
 
     @Test(
         "fork prefers the block sizes the server accepted over the configured one",
-        arguments: [nil, 4096, 1 << 30] as [Int?]
+        arguments: [nil, 4096, 1 << 30] as [FileSize?]
     )
-    func forkPrefersTheBlockSizesTheServerAccepted(transferBlockSize: Int?) async throws {
+    func forkPrefersTheBlockSizesTheServerAccepted(transferBlockSize: FileSize?) async throws {
         let connection = try await SMBClient(
             SMBLocation(host: testServerHost),
             share: TestShare.public,

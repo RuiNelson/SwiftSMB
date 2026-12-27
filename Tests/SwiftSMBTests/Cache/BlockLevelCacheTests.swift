@@ -122,7 +122,7 @@ struct BlockLevelCacheTests {
 
             #expect(data == cached + Self.payload[100 ..< 5000])
             #expect(await cache.events.filter(\.isBlockEvent) == [
-                .retrieveBlock(path: path, offset: 0, upTo: .max),
+                .retrieveBlock(path: path, offset: 0, upTo: FileSize(Int.max)),
                 .storeBlock(path: path, offset: 100, data: Self.payload[100 ..< 5000], source: .download),
             ])
             #expect(await cache.requestContractViolations() == [])
@@ -477,7 +477,7 @@ struct BlockLevelCacheTests {
                 source: .upload
             )))
             #expect(uploadEvents.contains(.storeStat(path: temporary, size: UInt64(content.count))))
-            #expect(downloadEvents.contains(.retrieveBlock(path: remote, offset: 0, upTo: content.count)))
+            #expect(downloadEvents.contains(.retrieveBlock(path: remote, offset: 0, upTo: FileSize(content.count))))
             #expect(!downloadEvents.contains {
                 switch $0 {
                 case .storeBlock:

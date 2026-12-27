@@ -568,10 +568,10 @@ public struct SMBStat: Equatable, CustomDebugStringConvertible, Sendable {
 /// Filesystem statistics for a share path.
 public struct SMBFilesystemStat: Equatable, CustomDebugStringConvertible, Sendable {
     /// The preferred block size for filesystem operations.
-    public let blockSize: UInt32
+    public let blockSize: FileSize
 
     /// The fundamental filesystem fragment size.
-    public let fragmentSize: UInt32
+    public let fragmentSize: FileSize
 
     /// The total number of blocks.
     public let blocks: UInt64
@@ -615,8 +615,8 @@ public struct SMBFilesystemStat: Equatable, CustomDebugStringConvertible, Sendab
     }
 
     /// Multiplies server-reported values without trapping on overflow.
-    private static func byteCount(blocks: UInt64, blockSize: UInt32) -> FileSize {
-        let (bytes, overflow) = blocks.multipliedReportingOverflow(by: UInt64(blockSize))
+    private static func byteCount(blocks: UInt64, blockSize: FileSize) -> FileSize {
+        let (bytes, overflow) = blocks.multipliedReportingOverflow(by: blockSize)
         return overflow ? .max : bytes
     }
 
@@ -629,7 +629,7 @@ public struct SMBFilesystemStat: Equatable, CustomDebugStringConvertible, Sendab
     ///   - availableBlocks: The number of blocks available to the current user, or `nil` for `freeBlocks`.
     ///   - maximumNameLength: The maximum file name length.
     public init(
-        blockSize: UInt32,
+        blockSize: FileSize,
         blocks: UInt64,
         freeBlocks: UInt64,
         availableBlocks: UInt64? = nil,
@@ -650,8 +650,8 @@ public struct SMBFilesystemStat: Equatable, CustomDebugStringConvertible, Sendab
 
     /// Creates a public filesystem stat value from a bridge value.
     init(_ bridgeValue: Bridge.VFSStat) {
-        blockSize = bridgeValue.blockSize
-        fragmentSize = bridgeValue.fragmentSize
+        blockSize = FileSize(bridgeValue.blockSize)
+        fragmentSize = FileSize(bridgeValue.fragmentSize)
         blocks = bridgeValue.blocks
         freeBlocks = bridgeValue.freeBlocks
         availableBlocks = bridgeValue.availableBlocks

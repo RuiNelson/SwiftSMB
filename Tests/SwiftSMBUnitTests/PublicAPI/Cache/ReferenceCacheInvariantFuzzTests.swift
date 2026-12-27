@@ -76,7 +76,7 @@ struct ReferenceCacheInvariantFuzzTests {
     /// Makes 300 calls drawn from `seed`, and returns what went wrong, if anything did.
     static func fuzz(seed: UInt64) async -> String? {
         var generator = SeededGenerator(seed: seed)
-        let budgets = [0, 1, 64, 500, 1 << 20]
+        let budgets: [FileSize] = [0, 1, 64, 500, 1 << 20]
         let fileSizes: [UInt64?] = [nil, nil, 0, 50, 1000]
         let policies: [SMBReferenceCache.MetadataPolicy] = [
             .neverAnswer,
@@ -137,7 +137,7 @@ struct ReferenceCacheInvariantFuzzTests {
 
             switch generator.int(0 ... 99) {
             case 0 ..< 18:
-                let upTo = generator.pick([-5, 0, 1, 7, 64, 1000, .max])
+                let upTo: FileSize = generator.pick([0, 0, 1, 7, 64, 1000, .max])
                 let lookup = SMBCacheRequestID()
                 open.append(lookup)
                 let answer = await cache.retrieveBlock(path: path, offset: offset, upTo: upTo, request: lookup)
@@ -147,7 +147,7 @@ struct ReferenceCacheInvariantFuzzTests {
                     )
 
                 if let answer {
-                    guard !answer.isEmpty, answer.count <= upTo else {
+                    guard !answer.isEmpty, FileSize(answer.count) <= upTo else {
                         return fail(step, "an answer of \(answer.count) bytes for a read of up to \(upTo)")
                     }
                     if let size = await cache.knownSize(path: path), offset + UInt64(answer.count) > size {
@@ -450,7 +450,7 @@ struct ReferenceCacheLimitTests {
                         let time = UInt64(1000 + round)
 
                         await CacheFuzz.cacheFile(cache, path: path, contents: contents, modificationTime: time)
-                        if let answer = await CacheFuzz.retrieve(cache, path: path, upTo: contents.count),
+                        if let answer = await CacheFuzz.retrieve(cache, path: path, upTo: FileSize(contents.count)),
                            answer != contents.prefix(answer.count) {
                             wrong.append("\(path): read back other bytes than were stored in round \(round)")
                         }

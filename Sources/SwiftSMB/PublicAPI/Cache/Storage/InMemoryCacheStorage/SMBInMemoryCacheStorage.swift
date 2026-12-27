@@ -16,7 +16,7 @@ import Foundation
 /// ```
 public final class SMBInMemoryCacheStorage: SMBCacheStorage, Sendable {
     /// Most bytes of file contents kept, across all files. `0` keeps nothing.
-    public let byteBudget: Int
+    public let byteBudget: FileSize
 
     /// Size above which a file is not kept, or `nil` for no limit other than ``byteBudget``.
     ///
@@ -33,11 +33,9 @@ public final class SMBInMemoryCacheStorage: SMBCacheStorage, Sendable {
     /// Creates an empty storage.
     ///
     /// - Parameters:
-    ///   - byteBudget: Most bytes of file contents kept, across all files. 256 MiB by default. Must not be
-    /// negative.
+    ///   - byteBudget: Most bytes of file contents kept, across all files. 256 MiB by default.
     ///   - maximumFileSize: Size above which a file is not kept; no limit by default.
-    public init(byteBudget: Int = 256 * 1024 * 1024, maximumFileSize: FileSize? = nil) {
-        precondition(byteBudget >= 0, "byteBudget must not be negative")
+    public init(byteBudget: FileSize = 256 * 1024 * 1024, maximumFileSize: FileSize? = nil) {
         self.byteBudget = byteBudget
         self.maximumFileSize = maximumFileSize
 
@@ -49,7 +47,7 @@ public final class SMBInMemoryCacheStorage: SMBCacheStorage, Sendable {
     }
 
     /// Bytes held across all files.
-    public var byteCount: Int {
+    public var byteCount: FileSize {
         state.withLock { $0.byteCount }
     }
 
@@ -57,7 +55,7 @@ public final class SMBInMemoryCacheStorage: SMBCacheStorage, Sendable {
 
     /// Accepts files no larger than ``maximumFileSize`` and ``byteBudget``.
     public func accepts(fileSize: FileSize) -> Bool {
-        fileSize <= min(maximumFileSize ?? .max, UInt64(byteBudget))
+        fileSize <= min(maximumFileSize ?? .max, byteBudget)
     }
 
     /// Stores the bytes, then drops the least recently used other files until the bytes held fit the budget.
@@ -73,7 +71,7 @@ public final class SMBInMemoryCacheStorage: SMBCacheStorage, Sendable {
         return state.withLock { state in
             state.tick += 1
             let tick = state.tick
-            let fileByteCount = state.update(file, creating: true) { stored in
+            let fileByteCount: FileSize = state.update(file, creating: true) { stored in
                 stored.blocks.write(data, at: offset)
                 stored.lastUsed = tick
                 return stored.blocks.byteCount
@@ -90,7 +88,7 @@ public final class SMBInMemoryCacheStorage: SMBCacheStorage, Sendable {
     }
 
     /// The stored run of `file` at `offset`, counting as a use of the file.
-    public func read(_ file: SMBCacheFileID, at offset: FileOffset, upTo: Int) -> Data? {
+    public func read(_ file: SMBCacheFileID, at offset: FileOffset, upTo: FileSize) -> Data? {
         state.withLock { state in
             guard let run = state.files[file]?.blocks.run(at: offset, upTo: upTo) else {
                 return nil
@@ -165,7 +163,7 @@ extension SMBInMemoryCacheStorage {
         var files: [SMBCacheFileID: StoredFile] = [:]
 
         /// Bytes held across all files.
-        var byteCount = 0
+        var byteCount: FileSize = 0
 
         /// Counts uses, for least-recently-used eviction.
         var tick: UInt64 = 0
@@ -203,7 +201,7 @@ extension SMBInMemoryCacheStorage {
         }
 
         /// Drops the least recently used files, other than `protected`, until at most `target` bytes remain.
-        mutating func evict(downTo target: Int, protecting protected: SMBCacheFileID?) {
+        mutating func evict(downTo target: FileSize, protecting protected: SMBCacheFileID?) {
             guard byteCount > target else {
                 return
             }

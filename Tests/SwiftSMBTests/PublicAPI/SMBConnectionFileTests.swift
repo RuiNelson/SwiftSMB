@@ -36,7 +36,7 @@ struct SMBConnectionFileTests {
         await #expect(try connection.loadFile(path: path) == Data("payload".utf8))
     }
 
-    @Test("write rejects a non-positive chunk size") func writeRejectsNonPositiveChunkSize() async throws {
+    @Test("write rejects an empty chunk size") func writeRejectsEmptyChunkSize() async throws {
         let connection = try await publicFileConnection()
         defer { try? await connection.close() }
 
@@ -48,9 +48,6 @@ struct SMBConnectionFileTests {
 
         await #expect(throws: SMBError.self) {
             try await file.write(Data("x".utf8), transferChunkSize: 0)
-        }
-        await #expect(throws: SMBError.self) {
-            try await file.write(Data("x".utf8), transferChunkSize: -1)
         }
     }
 
@@ -409,7 +406,33 @@ struct SMBConnectionFileTests {
         #expect(try await file.pread(upTo: 100, at: size).isEmpty)
         #expect(try await file.pread(upTo: 100, at: size + 10).isEmpty)
         #expect(try await file.pread(upTo: 0, at: 0).isEmpty)
-        #expect(try await file.pread(upTo: -1, at: 0).isEmpty)
+        #expect(try await file.pread(upTo: .max, at: 0) == Data(TestContent.helloBytes))
+        #expect(try await file.pread(upTo: 100, at: 0, transferChunkSize: .max) == Data(TestContent.helloBytes))
+    }
+
+    @Test("seek counts forward from its origin, and goes back from the start")
+    func seekOrigins() async throws {
+        let connection = try await publicFileConnection()
+        defer { try? await connection.close() }
+
+        let file = try await connection.openFile([.read], path: TestContent.helloPath)
+        defer { try? await file.close() }
+
+        let size = FileSize(TestContent.helloBytes.count)
+        #expect(try await file.seek(offset: 3, from: .start) == 3)
+        #expect(try await file.seek(offset: 2, from: .current) == 5)
+        #expect(try await file.seek(offset: 0, from: .end) == size)
+        #expect(try await file.seek(offset: 4, from: .end) == size + 4)
+
+        let position = try await file.seek(offset: 0, from: .current)
+        #expect(try await file.seek(offset: position - 7, from: .start) == size - 3)
+        #expect(try await file.readAll() == Data(TestContent.helloBytes.suffix(3)))
+
+        // The bridge seeks with a signed offset; a larger one fails and leaves the file where it was.
+        await #expect(throws: SMBError.self) {
+            try await file.seek(offset: .max, from: .start)
+        }
+        #expect(try await file.seek(offset: 0, from: .current) == size)
     }
 
     @Test("concurrent reads at offsets on one handle return their own ranges")
@@ -431,7 +454,7 @@ struct SMBConnectionFileTests {
             for range in ranges {
                 group.addTask {
                     let data = try await file.pread(
-                        upTo: range.count,
+                        upTo: FileSize(range.count),
                         at: UInt64(range.lowerBound),
                         transferChunkSize: 1000
                     )

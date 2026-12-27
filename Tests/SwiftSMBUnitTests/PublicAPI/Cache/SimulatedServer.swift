@@ -228,13 +228,13 @@ struct SimulatedServer {
         inodes[inode]?.content ?? Data()
     }
 
-    func read(_ inode: Int, at offset: UInt64, upTo: Int) -> Data? {
+    func read(_ inode: Int, at offset: UInt64, upTo: FileSize) -> Data? {
         let content = content(of: inode)
         guard upTo > 0, offset < UInt64(content.count) else {
             return nil
         }
         let start = Int(offset)
-        return Data(content[start ..< min(start + upTo, content.count)])
+        return Data(content[start ..< min(start + Int(upTo), content.count)])
     }
 
     /// Whether a path still leads to `inode`.

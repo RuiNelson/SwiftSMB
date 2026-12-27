@@ -64,8 +64,8 @@ public extension SMBClient {
             server: server
         )
 
-        let maxReadSize: UInt32
-        let maxWriteSize: UInt32
+        let maxReadSize: FileSize
+        let maxWriteSize: FileSize
         do {
             try await Bridge.connectShare(
                 context: context,
@@ -73,8 +73,8 @@ public extension SMBClient {
                 share: share,
                 user: credentials?.user
             )
-            maxReadSize = try await Bridge.maxReadSize(context: context)
-            maxWriteSize = try await Bridge.maxWriteSize(context: context)
+            maxReadSize = try await FileSize(Bridge.maxReadSize(context: context))
+            maxWriteSize = try await FileSize(Bridge.maxWriteSize(context: context))
         }
         catch {
             await Bridge.destroyContext(context: context)

@@ -109,7 +109,7 @@ public final class SMBFile: SMBFileProtocol, CustomDebugStringConvertible {
     ///   - transferChunkSize: The preferred transfer block size, or `nil` to use the server's maximum read size.
     /// - Returns: The bytes read. An empty value indicates end of file.
     /// - Throws: ``SMBError`` if the read fails, or `CancellationError` if the task is cancelled between chunks.
-    public func read(upTo: Int, transferChunkSize: Int? = nil) async throws -> Data {
+    public func read(upTo: FileSize, transferChunkSize: FileSize? = nil) async throws -> Data {
         guard upTo > 0 else {
             return try await connection.withOperation { Data() }
         }
@@ -125,12 +125,12 @@ public final class SMBFile: SMBFileProtocol, CustomDebugStringConvertible {
     /// size.
     /// - Returns: The bytes read, empty at the end of the file.
     /// - Throws: ``SMBError`` if the read fails, or `CancellationError` if the task is cancelled between chunks.
-    public func readAll(transferChunkSize: Int? = nil) async throws -> Data {
+    public func readAll(transferChunkSize: FileSize? = nil) async throws -> Data {
         try await readFromCurrentOffset(upTo: nil, transferChunkSize: transferChunkSize)
     }
 
     /// Reads up to `upTo` bytes, or to the end of the file when `nil`, from the file's current offset.
-    private func readFromCurrentOffset(upTo: Int?, transferChunkSize: Int?) async throws -> Data {
+    private func readFromCurrentOffset(upTo: FileSize?, transferChunkSize: FileSize?) async throws -> Data {
         try await connection.withOperation {
             // Clamps to the server maximum and rejects non-positive sizes.
             let chunkSize = try await connection.acceptedReadBlockSize(transferChunkSize ?? .max)
@@ -147,10 +147,10 @@ public final class SMBFile: SMBFileProtocol, CustomDebugStringConvertible {
             }
 
             var result = Data()
-            while upTo.map({ result.count < $0 }) ?? true {
+            while upTo.map({ FileSize(result.count) < $0 }) ?? true {
                 try Task.checkCancellation()
-                let byteCount = upTo.map { min($0 - result.count, chunkSize) } ?? chunkSize
-                let data = try await Bridge.read(context: context, file: handle, count: byteCount)
+                let byteCount = upTo.map { min($0 - FileSize(result.count), chunkSize) } ?? chunkSize
+                let data = try await Bridge.read(context: context, file: handle, count: Int(clamping: byteCount))
                 guard !data.isEmpty else { break }
                 result.append(data)
             }
@@ -173,9 +173,9 @@ public final class SMBFile: SMBFileProtocol, CustomDebugStringConvertible {
     /// when `offset` is at or past the end of the file.
     /// - Throws: ``SMBError`` if the read fails, or `CancellationError` if the task is cancelled between chunks.
     public func pread(
-        upTo: Int,
+        upTo: FileSize,
         at offset: FileOffset,
-        transferChunkSize: Int? = nil
+        transferChunkSize: FileSize? = nil
     ) async throws -> Data {
         try await connection.withOperation {
             guard upTo > 0 else {
@@ -203,9 +203,9 @@ public final class SMBFile: SMBFileProtocol, CustomDebugStringConvertible {
     ///
     /// - Returns: The bytes read, shorter than `upTo` at the end of the file.
     func readFromServer(
-        upTo: Int,
+        upTo: FileSize,
         at offset: FileOffset,
-        chunkSize: Int,
+        chunkSize: FileSize,
         context: Bridge.Context,
         handle: Bridge.FileHandle
     ) async throws -> Data {
@@ -216,11 +216,16 @@ public final class SMBFile: SMBFileProtocol, CustomDebugStringConvertible {
         while remaining > 0 {
             try Task.checkCancellation()
             let byteCount = min(remaining, chunkSize)
-            let data = try await Bridge.read(context: context, file: handle, count: byteCount, offset: position)
+            let data = try await Bridge.read(
+                context: context,
+                file: handle,
+                count: Int(clamping: byteCount),
+                offset: position
+            )
             guard !data.isEmpty else { break }
             result.append(data)
-            remaining -= data.count
-            let (next, overflow) = position.addingReportingOverflow(UInt64(data.count))
+            remaining -= FileSize(data.count)
+            let (next, overflow) = position.addingReportingOverflow(FileOffset(data.count))
             guard !overflow else { break }
             position = next
         }
@@ -242,10 +247,10 @@ public final class SMBFile: SMBFileProtocol, CustomDebugStringConvertible {
     @discardableResult
     public func write(
         _ data: Data,
-        transferChunkSize: Int? = nil
-    ) async throws -> Int {
+        transferChunkSize: FileSize? = nil
+    ) async throws -> FileSize {
         try await connection.withOperation {
-            let maxWriteSize = try await Int(clamping: connection.maxWriteSize)
+            let maxWriteSize = try await connection.maxWriteSize
             // The server accepts at most `maxWriteSize` bytes per write, so a larger chunk would only be copied
             // again, minus the accepted prefix, on every iteration.
             let chunkSize = min(transferChunkSize ?? maxWriteSize, maxWriteSize)
@@ -260,7 +265,7 @@ public final class SMBFile: SMBFileProtocol, CustomDebugStringConvertible {
 
             // The server decides where appended bytes land, so only other writes need the position they start at.
             let appends = flags.contains(.append)
-            let cacheOffset: UInt64? = if cacheAttachment != nil, !appends {
+            let cacheOffset: FileOffset? = if cacheAttachment != nil, !appends {
                 try await Bridge.seek(context: context, file: handle, offset: 0, whence: SEEK_CUR)
             }
             else {
@@ -272,7 +277,7 @@ public final class SMBFile: SMBFileProtocol, CustomDebugStringConvertible {
             }
 
             // Index relative to startIndex: `data` may be a slice whose indices do not begin at zero.
-            let maxChunk = min(chunkSize, data.count)
+            let maxChunk = Int(min(chunkSize, FileSize(data.count)))
             var written = 0
             // Bytes handed to a write call that has not returned, which may reach the file if it fails.
             var inFlight = 0
@@ -318,7 +323,7 @@ public final class SMBFile: SMBFileProtocol, CustomDebugStringConvertible {
                 inFlight: 0,
                 since: snapshot
             )
-            return written
+            return FileSize(written)
         }
     }
 
@@ -342,10 +347,10 @@ public final class SMBFile: SMBFileProtocol, CustomDebugStringConvertible {
     public func pwrite(
         _ data: Data,
         at offset: FileOffset,
-        transferChunkSize: Int? = nil
-    ) async throws -> Int {
+        transferChunkSize: FileSize? = nil
+    ) async throws -> FileSize {
         try await connection.withOperation {
-            let maxWriteSize = try await Int(clamping: connection.maxWriteSize)
+            let maxWriteSize = try await connection.maxWriteSize
             let chunkSize = min(transferChunkSize ?? maxWriteSize, maxWriteSize)
             guard chunkSize > 0 else {
                 throw SMBError.invalidArgument(
@@ -353,7 +358,7 @@ public final class SMBFile: SMBFileProtocol, CustomDebugStringConvertible {
                     onOperation: .smb2Pwrite
                 )
             }
-            guard UInt64(data.count) <= UInt64.max - offset else {
+            guard FileSize(data.count) <= FileOffset.max - offset else {
                 throw SMBError.posix(
                     code: POSIXErrorCode.EFBIG.rawValue,
                     operation: "smb2_pwrite",
@@ -368,7 +373,7 @@ public final class SMBFile: SMBFileProtocol, CustomDebugStringConvertible {
             }
 
             // Index relative to startIndex: `data` may be a slice whose indices do not begin at zero.
-            let maxChunk = min(chunkSize, data.count)
+            let maxChunk = Int(min(chunkSize, FileSize(data.count)))
             var written = 0
             // Bytes handed to a write call that has not returned, which may reach the file if it fails.
             var inFlight = 0
@@ -415,19 +420,22 @@ public final class SMBFile: SMBFileProtocol, CustomDebugStringConvertible {
                 inFlight: 0,
                 since: snapshot
             )
-            return written
+            return FileSize(written)
         }
     }
 
     /// Moves the current file offset.
     ///
+    /// The offset is added to `origin`, so it only moves forward from there. To move backwards, compute the position
+    /// and seek to it from ``SMBSeekOrigin/start``.
+    ///
     /// - Parameters:
-    ///   - offset: The offset to apply.
+    ///   - offset: The number of bytes past `origin` to move to.
     ///   - origin: The origin from which `offset` is interpreted.
     /// - Returns: The resulting absolute file offset.
     /// - Throws: ``SMBError`` if seeking fails.
     @discardableResult
-    public func seek(offset: Int64, from origin: SMBSeekOrigin) async throws -> FileOffset {
+    public func seek(offset: FileOffset, from origin: SMBSeekOrigin) async throws -> FileOffset {
         try await connection.withOperation {
             let context = try connection.requireContext()
             let handle = try requireHandle(operation: .smb2Lseek)
@@ -544,7 +552,7 @@ public final class SMBFile: SMBFileProtocol, CustomDebugStringConvertible {
     private static func validateLockRange(_ range: Range<FileOffset>?) throws
     -> (offset: FileOffset, length: FileSize) {
         guard let range else {
-            return (0, UInt64.max)
+            return (0, FileSize.max)
         }
         guard !range.isEmpty else {
             throw SMBError.invalidArgument(

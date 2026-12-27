@@ -181,7 +181,7 @@ public struct SMBConfiguration: Codable, CustomDebugStringConvertible, Equatable
     ///
     /// Values larger than the connected server supports are clamped by ``SMBClient/acceptedReadBlockSize(_:)``
     /// and ``SMBClient/acceptedWriteBlockSize(_:)``.
-    public var transferBlockSize: Int?
+    public var transferBlockSize: FileSize?
 
     /// How strictly paths are checked before they are sent to the server.
     ///
@@ -237,7 +237,7 @@ public struct SMBConfiguration: Codable, CustomDebugStringConvertible, Equatable
         encryption: Encryption = .automatic,
         signing: Signing = .automatic,
         authentication: SMBAuthenticationMethod? = nil,
-        transferBlockSize: Int? = nil,
+        transferBlockSize: FileSize? = nil,
         pathValidation: PathValidation = .smb
     ) {
         self.timeout = timeout
@@ -262,7 +262,7 @@ public struct SMBConfiguration: Codable, CustomDebugStringConvertible, Equatable
         encryptionRequirement = try container.decodeIfPresent(Bool.self, forKey: .encryptionRequirement)
         signingRequirement = try container.decodeIfPresent(Bool.self, forKey: .signingRequirement)
         authentication = try container.decodeIfPresent(SMBAuthenticationMethod.self, forKey: .authentication)
-        transferBlockSize = try container.decodeIfPresent(Int.self, forKey: .transferBlockSize)
+        transferBlockSize = try container.decodeIfPresent(FileSize.self, forKey: .transferBlockSize)
         let pathValidation = try container.decodeIfPresent(String.self, forKey: ._pathValidation)
         self.pathValidation = pathValidation.flatMap(PathValidation.init(rawValue:)) ?? .smb
     }

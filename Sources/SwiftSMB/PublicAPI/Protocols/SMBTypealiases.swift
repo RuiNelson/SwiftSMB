@@ -18,4 +18,4 @@ public typealias FileSize = UInt64
 ///
 /// It returns `true` to continue, or `false` to stop the transfer, which then throws
 /// ``SMBFileTransferErrors/transferCancelled``. A transfer with nothing to move never calls it.
-public typealias SMBTransferProgress = @Sendable (FileSize, FileSize, Int, TimeInterval) async -> Bool
+public typealias SMBTransferProgress = @Sendable (FileSize, FileSize, FileSize, TimeInterval) async -> Bool

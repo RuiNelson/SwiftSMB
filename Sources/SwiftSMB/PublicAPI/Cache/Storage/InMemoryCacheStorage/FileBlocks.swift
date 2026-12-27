@@ -12,7 +12,7 @@ struct FileBlocks {
 
         /// Position just past the last byte.
         var end: FileOffset {
-            start + UInt64(bytes.count)
+            start + FileSize(bytes.count)
         }
     }
 
@@ -20,7 +20,7 @@ struct FileBlocks {
     private(set) var segments: [Segment] = []
 
     /// Total bytes held.
-    private(set) var byteCount = 0
+    private(set) var byteCount: FileSize = 0
 
     var isEmpty: Bool {
         segments.isEmpty
@@ -41,13 +41,13 @@ struct FileBlocks {
     /// A copy of the stored bytes starting exactly at `offset`, at most `upTo` of them.
     ///
     /// - Returns: The bytes, or `nil` when no run holds the byte at `offset`.
-    func run(at offset: FileOffset, upTo: Int) -> Data? {
+    func run(at offset: FileOffset, upTo: FileSize) -> Data? {
         guard upTo > 0, let index = segmentIndex(containing: offset) else {
             return nil
         }
 
         let segment = segments[index]
-        let count = Int(min(UInt64(upTo), segment.end - offset))
+        let count = Int(min(upTo, segment.end - offset))
         return copy(of: segment, from: offset, count: count)
     }
 
@@ -59,7 +59,7 @@ struct FileBlocks {
             return
         }
 
-        let end = offset + UInt64(data.count)
+        let end = offset + FileSize(data.count)
 
         // Overwriting bytes inside one run: replace them in place. No local copy of the run may hold its storage
         // meanwhile, or replacing would copy all of it.
@@ -78,11 +78,11 @@ struct FileBlocks {
 
         guard low < high else {
             segments.insert(Segment(start: offset, bytes: Self.copy(data)), at: low)
-            byteCount += data.count
+            byteCount += FileSize(data.count)
             return
         }
 
-        let removed = segments[low ..< high].reduce(0) { $0 + $1.bytes.count }
+        let removed = segments[low ..< high].reduce(0) { $0 + FileSize($1.bytes.count) }
         let start = min(segments[low].start, offset)
 
         // The bytes of the last run past the new ones. When the first run also holds them, the new bytes fall inside it
@@ -113,7 +113,7 @@ struct FileBlocks {
         }
 
         segments.replaceSubrange(low ..< high, with: [Segment(start: start, bytes: merged)])
-        byteCount += merged.count - removed
+        byteCount = byteCount - removed + FileSize(merged.count)
     }
 
     /// Drops every byte outside `keptRanges`, which are sorted and neither overlap nor touch.
@@ -135,7 +135,7 @@ struct FileBlocks {
 
         // The kept ranges are merged, so the kept runs neither overlap nor touch.
         segments = kept
-        byteCount = kept.reduce(0) { $0 + $1.bytes.count }
+        byteCount = kept.reduce(0) { $0 + FileSize($1.bytes.count) }
     }
 
     /// Drops every byte.
@@ -152,13 +152,13 @@ struct FileBlocks {
             let count = segments[index].bytes.count
             if segments[index].start >= size {
                 segments.removeLast()
-                byteCount -= count
+                byteCount -= FileSize(count)
             }
             else {
                 let kept = Int(size - segments[index].start)
                 let from = segments[index].bytes.startIndex + kept
                 segments[index].bytes.removeSubrange(from ..< from + (count - kept))
-                byteCount -= count - kept
+                byteCount -= FileSize(count - kept)
             }
         }
     }

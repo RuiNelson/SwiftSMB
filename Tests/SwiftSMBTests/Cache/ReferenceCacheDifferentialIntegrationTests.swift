@@ -84,7 +84,7 @@ struct ReferenceCacheDifferentialIntegrationTests {
         let configuration: SMBReferenceCache.Configuration
 
         /// Most bytes the cache's storage keeps.
-        var byteBudget = 64 * 1024 * 1024
+        var byteBudget: FileSize = 64 * 1024 * 1024
 
         var testDescription: String {
             name

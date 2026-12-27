@@ -43,7 +43,7 @@ public protocol SMBCacheStorage: AnyObject, Sendable {
     ///   - offset: Position of the first byte wanted.
     ///   - upTo: Most bytes wanted.
     /// - Returns: The stored run of bytes starting at `offset`, or `nil` when the byte at `offset` is not stored.
-    func read(_ file: SMBCacheFileID, at offset: FileOffset, upTo: Int) -> Data?
+    func read(_ file: SMBCacheFileID, at offset: FileOffset, upTo: FileSize) -> Data?
 
     /// The ranges of `file` the storage holds, sorted, neither overlapping nor touching.
     ///

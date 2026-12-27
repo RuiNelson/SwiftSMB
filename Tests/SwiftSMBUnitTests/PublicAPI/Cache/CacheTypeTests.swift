@@ -215,7 +215,7 @@ private actor RecordingCache: SMBBlockLevelReadCache {
         calls.append("storeBlock(\(path), \(offset), \(data.count))")
     }
 
-    func retrieveBlock(path: String, offset: UInt64, upTo: Int, request: SMBCacheRequestID) -> Data? {
+    func retrieveBlock(path: String, offset: FileOffset, upTo: FileSize, request: SMBCacheRequestID) -> Data? {
         calls.append("retrieveBlock(\(path), \(offset), \(upTo))")
         return nil
     }

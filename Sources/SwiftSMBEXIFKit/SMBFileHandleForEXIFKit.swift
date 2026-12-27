@@ -56,7 +56,7 @@
         /// past the end, `FileAccessError.shortRead(expected:actual:)` when the file ends early, `CancellationError`,
         /// or
         /// `SMBError`.
-        func read(at offset: UInt64, count: Int) async throws -> Data {
+        func read(at offset: FileOffset, count: Int) async throws -> Data {
             guard count > 0 else {
                 let size = try await size
                 guard count == 0, offset <= size else {
@@ -64,12 +64,12 @@
                 }
                 return Data()
             }
-            let (end, overflow) = offset.addingReportingOverflow(UInt64(count))
+            let (end, overflow) = offset.addingReportingOverflow(FileOffset(count))
             guard !overflow else {
                 throw try await FileAccessError.invalidRange(offset: offset, count: count, size: size)
             }
 
-            let data = try await file.pread(upTo: count, at: offset)
+            let data = try await file.pread(upTo: FileSize(count), at: offset)
             guard data.count == count else {
                 // Only an unexpected end costs the round trip that tells the two failures apart.
                 let size = try await size
@@ -89,11 +89,11 @@
         /// - Throws: `FileAccessError.invalidRange(offset:count:size:)` when the file would grow past `UInt64.max`
         /// bytes,
         /// `CancellationError`, or `SMBError`.
-        func write(_ data: Data, at offset: UInt64) async throws {
+        func write(_ data: Data, at offset: FileOffset) async throws {
             guard !data.isEmpty else {
                 return
             }
-            guard UInt64(data.count) <= FileSize.max - offset else {
+            guard FileSize(data.count) <= FileSize.max - offset else {
                 throw try await FileAccessError.invalidRange(offset: offset, count: data.count, size: size)
             }
             try await file.pwrite(data, at: offset)
@@ -102,7 +102,7 @@
         /// Sets the remote file's length to `size` bytes.
         ///
         /// - Throws: `SMBError` if the server rejects the length.
-        func truncate(to size: UInt64) async throws {
+        func truncate(to size: FileSize) async throws {
             try await file.truncate(toSize: size)
         }
 

@@ -70,14 +70,15 @@ struct BridgeRegressionTests {
         try await Bridge.closeDir(context: context, directory: directory)
     }
 
-    @Test("relative seek arithmetic rejects underflow and overflow")
-    func relativeSeekRejectsOverflow() throws {
-        #expect(try Bridge.seekDestination(from: 10, offset: -10) == 0)
-        #expect(try Bridge.seekDestination(from: 10, offset: -9) == 1)
-        #expect(throws: SMBError.self) { try Bridge.seekDestination(from: 0, offset: -1) }
-        #expect(throws: SMBError.self) { try Bridge.seekDestination(from: 0, offset: Int64.min) }
-        #expect(throws: SMBError.self) { try Bridge.seekDestination(from: UInt64(Int64.max), offset: 1) }
-        #expect(throws: SMBError.self) { try Bridge.seekDestination(from: UInt64.max, offset: 1) }
+    @Test("seek arithmetic rejects positions past the signed offset of libsmb2")
+    func seekRejectsOverflow() throws {
+        let last = FileOffset(Int64.max)
+        #expect(try Bridge.seekDestination(from: 10, offset: 0) == 10)
+        #expect(try Bridge.seekDestination(from: 10, offset: 5) == 15)
+        #expect(try Bridge.seekDestination(from: last - 1, offset: 1) == last)
+        #expect(throws: SMBError.self) { try Bridge.seekDestination(from: last, offset: 1) }
+        #expect(throws: SMBError.self) { try Bridge.seekDestination(from: 0, offset: last + 1) }
+        #expect(throws: SMBError.self) { try Bridge.seekDestination(from: .max, offset: 1) }
     }
 
     @Test("basic information timestamps handle the Unix epoch and invalid dates")

@@ -129,7 +129,7 @@ try await source.writeImageMetadata(metadata, to: destination)
   A failure can leave a partial image in it; edit by path to replace files safely.
 - An edit throws `SMBFileHandleForEXIFKitError.sameSourceAndDestination` when the source and destination are the same
   handle. Never pass two handles on the same file.
-- Reads and writes are positional (`read(upTo:atOffset:)` and `write(_:atOffset:)`), so they neither use nor move the
+- Reads and writes are positional (`pread(upTo:at:)` and `pwrite(_:at:)`), so they neither use nor move the
   handle's current offset, and EXIFKit's concurrent reads can share one handle.
 
 ## Read options and performance

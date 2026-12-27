@@ -137,13 +137,50 @@ let file = try await client.openFile([.read, .write, .create, .append], path: "l
 |---|---|
 | `isOpen` | `closed`, **with the opposite value**; also in `SMBDirectory` |
 | `read()` | `readAll()` |
-| `read(upTo:transferChunkSize:)`, with `Int64` | the same, with `Int` |
+| `read(upTo:transferChunkSize:)`, with `Int64` | the same, with `FileSize` |
 | `read(upTo:atOffset:transferChunkSize:)` | `pread(upTo:at:transferChunkSize:)` |
 | `write(_:atOffset:transferChunkSize:)` | `pwrite(_:at:transferChunkSize:)` |
 | `sync()` | `fsync()` |
 | `truncate(toLength:)` | `truncate(toSize:)` |
 | `stat()` | `stat`, a property |
 | `lock` and `unlock` with a `Range<Int64>` | with a `Range<FileOffset>` |
+| `seek(offset:from:)`, with `Int64` | the same, with `FileOffset`: see [Offsets and sizes](#offsets-and-sizes) |
+
+### Offsets and sizes
+
+- **Affects:** code that passes or keeps byte counts in variables
+- **Compiler error:** yes
+
+Every offset is a `FileOffset` and every byte count a `FileSize`, both `UInt64`. They used to be a mix of `Int`, `Int64`,
+`UInt32`, and `UInt64`. Literals need no change; convert the count of a `Data` with `FileSize(data.count)`.
+
+| API | 5.4.0 | 6.0.0 |
+|---|---|---|
+| `upTo:` and `transferChunkSize:` in `SMBFile`, and the result of its `write` | `Int64` | `FileSize` |
+| `chunkSize:` of `loadFile` and `dumpToFile`, `bufferSize:` of `followLink` | `Int` | `FileSize` |
+| `maxReadSize`, `maxWriteSize` | `UInt32` | `FileSize` |
+| `acceptedReadBlockSize`, `acceptedWriteBlockSize`, `SMBConfiguration.transferBlockSize` | `Int` | `FileSize` |
+| `SMBFilesystemStat.blockSize`, `fragmentSize` | `UInt32` | `FileSize` |
+| `upTo:` in `SMBBlockLevelReadCache` and `SMBCacheStorage` | `Int` | `FileSize` |
+| `SMBInMemoryCacheStorage.byteBudget`, `byteCount` | `Int` | `FileSize` |
+| Offset of `seek(offset:from:)` | `Int64` | `FileOffset` |
+
+`seek` therefore only moves forward from its origin. To go back, compute the position:
+
+```swift
+// 5.4.0
+try await file.seek(offset: -512, from: .current)
+try await file.seek(offset: -1024, from: .end)
+
+// 6.0.0
+let position = try await file.seek(offset: 0, from: .current)
+try await file.seek(offset: position - 512, from: .start)
+
+let size = try await file.stat.size
+try await file.seek(offset: size - 1024, from: .start)
+```
+
+Converting a negative `Int64` with `FileOffset(_:)` stops the program, so look for negative offsets before you add a conversion.
 
 ### Transfers
 

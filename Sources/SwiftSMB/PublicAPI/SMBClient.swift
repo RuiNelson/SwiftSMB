@@ -29,10 +29,10 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache, CustomDebug
     private let credentials: SMBCredentials?
 
     /// The maximum read size negotiated when connecting. It does not change afterwards.
-    private let negotiatedMaxReadSize: UInt32
+    private let negotiatedMaxReadSize: FileSize
 
     /// The maximum write size negotiated when connecting. It does not change afterwards.
-    private let negotiatedMaxWriteSize: UInt32
+    private let negotiatedMaxWriteSize: FileSize
 
     private let protectedContext = ProtectedHandle<Bridge.Context>(
         label: "com.ruinelson.SwiftSMB.SMBClient.context"
@@ -122,7 +122,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache, CustomDebug
     /// The value is negotiated when connecting and does not change afterwards.
     ///
     /// - Throws: ``SMBError`` if the connection is already closed.
-    public var maxReadSize: UInt32 {
+    public var maxReadSize: FileSize {
         get async throws {
             try await self.withOperation {
                 _ = try requireContext()
@@ -136,7 +136,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache, CustomDebug
     /// The value is negotiated when connecting and does not change afterwards.
     ///
     /// - Throws: ``SMBError`` if the connection is already closed.
-    public var maxWriteSize: UInt32 {
+    public var maxWriteSize: FileSize {
         get async throws {
             try await self.withOperation {
                 _ = try requireContext()
@@ -154,8 +154,8 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache, CustomDebug
         configuration: SMBConfiguration,
         credentials: SMBCredentials?,
         context: Bridge.Context,
-        maxReadSize: UInt32,
-        maxWriteSize: UInt32
+        maxReadSize: FileSize,
+        maxWriteSize: FileSize
     ) {
         self.server = server
         self.share = share
@@ -606,11 +606,11 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache, CustomDebug
     ///   - bufferSize: The maximum number of bytes to read for the target.
     /// - Returns: The link target path.
     /// - Throws: ``SMBError`` if the link cannot be read.
-    public func followLink(path: String, bufferSize: Int = 16384) async throws -> String {
+    public func followLink(path: String, bufferSize: FileSize = 16384) async throws -> String {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: .smb2Readlink)
             let context = try requireContext()
-            return try await Bridge.readLink(context: context, path: path, bufferSize: bufferSize)
+            return try await Bridge.readLink(context: context, path: path, bufferSize: Int(clamping: bufferSize))
         }
     }
 

@@ -219,13 +219,13 @@ private final class LocalCompareReader: @unchecked Sendable {
     }
 
     /// Reads up to `length` bytes at `offset`.
-    func read(offset: FileOffset, length: Int) async throws -> Data {
+    func read(offset: FileOffset, length: FileSize) async throws -> Data {
         try await perform {
             guard let handle = self.handle else {
                 return Data()
             }
             try handle.seek(toOffset: offset)
-            return try handle.read(upToCount: length) ?? Data()
+            return try handle.read(upToCount: Int(clamping: length)) ?? Data()
         }
     }
 
@@ -255,7 +255,7 @@ private final class LocalCompareReader: @unchecked Sendable {
 struct FileCompareGrid: Equatable {
     let size: FileSize
     let blockCount: UInt64
-    private let base: FileOffset
+    private let base: FileSize
     private let remainder: UInt64
 
     init(size: FileSize, maximumBlockSize: FileSize) {
@@ -286,7 +286,7 @@ struct FileBlockComparison {
     let minimumCoverage: Double
 
     /// Compares one block: returns whether the `length` bytes at `offset` match.
-    typealias CompareBlock = (_ offset: FileOffset, _ length: Int) async throws -> Bool
+    typealias CompareBlock = (_ offset: FileOffset, _ length: FileSize) async throws -> Bool
 
     /// The number of bytes to compare before the files count as equal: `minimumCoverage` of `size`, rounded up.
     ///
@@ -298,20 +298,20 @@ struct FileBlockComparison {
             return size
         }
         let target = (minimumCoverage * Double(size)).rounded(.up)
-        return target < Double(size) ? UInt64(target) : size
+        return target < Double(size) ? FileSize(target) : size
     }
 
     func run(_ compareBlock: CompareBlock) async throws -> Bool {
         // A block is held in memory as `Data`, so its length must fit in `Int`.
-        let grid = FileCompareGrid(size: size, maximumBlockSize: min(maximumBlockSize, UInt64(Int.max)))
+        let grid = FileCompareGrid(size: size, maximumBlockSize: min(maximumBlockSize, FileSize(Int.max)))
         let targetBytes = Self.targetBytes(size: size, minimumCoverage: minimumCoverage)
 
-        var compared: UInt64 = 0
+        var compared: FileSize = 0
         for index in FileCompareBlockOrder(blockCount: grid.blockCount, scan: scan) {
             try Task.checkCancellation()
 
             let length = grid.length(index)
-            let matches = try await compareBlock(grid.offset(index), Int(length))
+            let matches = try await compareBlock(grid.offset(index), length)
 
             // A read cut short by cancellation must report the cancellation, not a difference.
             try Task.checkCancellation()

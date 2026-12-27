@@ -25,7 +25,7 @@ struct ReferenceCacheSimulationTests {
     /// to happen within a few hundred steps.
     static func options(seed: UInt64, answersMetadata: Bool, concurrent: Bool) -> CacheSimulation.Options {
         var generator = SeededGenerator(seed: seed ^ 0xC0FFEE)
-        let budgets = [0, 96, 300, 1 << 20, 1 << 20]
+        let budgets: [FileSize] = [0, 96, 300, 1 << 20, 1 << 20]
         let fileSizes: [UInt64?] = [nil, nil, 60, 1000]
 
         // Samba most of the time.

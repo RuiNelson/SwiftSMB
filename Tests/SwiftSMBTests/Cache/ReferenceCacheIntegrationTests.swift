@@ -189,13 +189,13 @@ private func feed(
         try await connection.loadFile(path: path)
     }
     let readRequest = SMBCacheRequestID()
-    _ = await cache.retrieveBlock(path: path, offset: 0, upTo: contents.count, request: readRequest)
+    _ = await cache.retrieveBlock(path: path, offset: 0, upTo: FileSize(contents.count), request: readRequest)
     await cache.storeBlock(contents, path: path, offset: 0, source: .download, request: readRequest)
     await cache.requestEnded(readRequest)
 }
 
 /// Asks `cache` for the bytes of `path` from its start, ending the request at once.
-private func retrieve(_ cache: SMBReferenceCache, path: String, upTo: Int = 1 << 20) async -> Data? {
+private func retrieve(_ cache: SMBReferenceCache, path: String, upTo: FileSize = 1 << 20) async -> Data? {
     let request = SMBCacheRequestID()
     let data = await cache.retrieveBlock(path: path, offset: 0, upTo: upTo, request: request)
     await cache.requestEnded(request)
