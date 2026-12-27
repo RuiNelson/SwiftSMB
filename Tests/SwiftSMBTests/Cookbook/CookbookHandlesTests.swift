@@ -9,7 +9,7 @@ struct CookbookHandlesTests {
         let connection = try await cookbookConnection()
         defer { try? await connection.close() }
 
-        switch try await connection.negotiatedDialectKind {
+        switch try await connection.negotiatedDialect {
         case .smb3_11:
             break
         case let .unknown(rawValue):

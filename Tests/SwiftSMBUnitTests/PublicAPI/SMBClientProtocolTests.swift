@@ -178,7 +178,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
     func closeGracefully() async throws { closed = true }
     func fork() async throws -> InMemoryClient { self }
 
-    var negotiatedDialectKind: SMBNegotiatedDialect { .smb3_11 }
+    var negotiatedDialect: SMBNegotiatedDialect { .smb3_11 }
     var latency: TimeInterval { 0 }
     var acceptedReadBlockSize: Int { 65536 }
     var acceptedWriteBlockSize: Int { 65536 }

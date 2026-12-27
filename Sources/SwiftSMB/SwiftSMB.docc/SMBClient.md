@@ -41,7 +41,7 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 - ``server``
 - ``share``
 - ``configuration``
-- ``negotiatedDialectKind``
+- ``negotiatedDialect``
 - ``serverGUID``
 - ``sessionID``
 - ``maxReadSize``

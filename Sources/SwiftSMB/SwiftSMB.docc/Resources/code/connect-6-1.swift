@@ -17,7 +17,7 @@ do {
     defer { try? await connection.close() }
 
     print("Connected to \(connection.share) on \(connection.server.host)")
-    try await print("Dialect: \(connection.negotiatedDialectKind)")
+    try await print("Dialect: \(connection.negotiatedDialect)")
     try await print("Server: \(connection.serverGUID)")
 
     for entry in try await connection.listDirectory() {

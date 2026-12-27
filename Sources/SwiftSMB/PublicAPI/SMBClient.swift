@@ -81,7 +81,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache, CustomDebug
     /// The negotiated SMB dialect, as a known dialect case.
     ///
     /// - Throws: ``SMBError`` if the connection is already closed.
-    public var negotiatedDialectKind: SMBNegotiatedDialect {
+    public var negotiatedDialect: SMBNegotiatedDialect {
         get async throws {
             try await self.withOperation {
                 let context = try requireContext()

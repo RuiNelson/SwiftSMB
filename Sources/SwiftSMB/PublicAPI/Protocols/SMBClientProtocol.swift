@@ -70,7 +70,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     var configuration: SMBConfiguration { get }
 
     /// The negotiated SMB dialect.
-    var negotiatedDialectKind: SMBNegotiatedDialect { get async throws }
+    var negotiatedDialect: SMBNegotiatedDialect { get async throws }
 
     /// The round-trip time of a request to the server, in seconds.
     var latency: TimeInterval { get async throws }

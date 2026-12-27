@@ -130,12 +130,12 @@ attached to the fork too; see <doc:BlockLevelCache#Forks-several-shares-and-clos
 
 ## Checking the negotiated dialect
 
-``SMBClient/negotiatedDialectKind`` returns the dialect the server agreed to after connecting as
+``SMBClient/negotiatedDialect`` returns the dialect the server agreed to after connecting as
 ``SMBNegotiatedDialect``, a typed enum covering the known SMB2/SMB3 dialects with a `.unknown(UInt16)` fallback for
 revisions this library doesn't recognize yet. Its `rawValue` is the raw dialect revision:
 
 ```swift
-switch try await connection.negotiatedDialectKind {
+switch try await connection.negotiatedDialect {
 case .smb3_11:
     print("Connected using SMB 3.1.1")
 case .unknown(let rawValue):

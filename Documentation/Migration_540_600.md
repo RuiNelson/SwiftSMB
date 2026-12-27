@@ -104,6 +104,7 @@ let client = try await SMBClient(server, share: "Documents", credentials: creden
 | `makeLink(at:pointingTo:isDirectory:isAbsolute:)` | `createSymLink(path:destination:isDirectory:isAbsolute:)` |
 | `makeHardLink(at:pointingTo:)` | `createHardLink(path:existingPath:)` |
 | `statFilesystem(at:)` | `filesystemStat(path:)` |
+| `negotiatedDialectKind` | `negotiatedDialect` |
 | `dumpToFile(_:to:options:chunkSize:)` | `dumpToFile(_:path:flags:chunkSize:)`; the flags must include `.write` |
 
 `openDirectory`, `listDirectory`, `watchDirectory`, `stat`, `itemExists`, `attributes`, `changeAttributes`, `changeDate`,
@@ -186,7 +187,7 @@ transfers you want to continue with `resume: true`.
 
 | Removed | Use instead |
 |---|---|
-| `SMB.Connection.negotiatedDialect` | `negotiatedDialectKind`; its `rawValue` is the raw dialect revision |
+| `SMB.Connection.negotiatedDialect`, a `UInt16` | `negotiatedDialect`, now an `SMBNegotiatedDialect`; its `rawValue` is the raw dialect revision |
 | `SMB.Configuration.requiresSigning` | `signing` |
 | `SMB.Configuration` initializer with `requiresSigning:` | The initializer with `signing:` |
 
@@ -205,8 +206,11 @@ let revision = try await connection.negotiatedDialect
 
 // 6.0.0
 let configuration = SMBConfiguration(signing: .required)
-let revision = try await client.negotiatedDialectKind.rawValue
+let revision = try await client.negotiatedDialect.rawValue
 ```
+
+`negotiatedDialect` is the new name of `negotiatedDialectKind`, which 5.4.0 had beside the raw revision. Code that only
+prints the old `negotiatedDialect` still compiles, and now prints the case.
 
 Stored configurations need no migration: `SMBConfiguration` still encodes and decodes the `requiresSigning` key.
 

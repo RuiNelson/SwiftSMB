@@ -19,15 +19,15 @@ struct SMBPublicAPIIntegrationTests {
         await #expect(try Bridge.timeout(context: connection.requireContext()) == Int32.max)
     }
 
-    @Test("negotiated dialect kind matches raw negotiated dialect")
-    func negotiatedDialectKindMatchesRawNegotiatedDialect() async throws {
+    @Test("the negotiated dialect is a known one")
+    func negotiatedDialectIsKnown() async throws {
         let connection = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
         defer { try? await connection.close() }
 
-        let dialectKind = try await connection.negotiatedDialectKind
+        let dialect = try await connection.negotiatedDialect
 
-        if case .unknown = dialectKind {
-            Issue.record("Expected a known negotiated dialect, got raw value \(dialectKind.rawValue)")
+        if case .unknown = dialect {
+            Issue.record("Expected a known negotiated dialect, got raw value \(dialect.rawValue)")
         }
     }
 
@@ -144,7 +144,7 @@ struct SMBPublicAPIIntegrationTests {
         var expectedConfiguration = configuration
         expectedConfiguration.transferBlockSize = try await connection.acceptedReadBlockSize
         #expect(fork.configuration == expectedConfiguration)
-        #expect(try await fork.negotiatedDialectKind == connection.negotiatedDialectKind)
+        #expect(try await fork.negotiatedDialect == connection.negotiatedDialect)
     }
 
     @Test("fork throws after disconnect")
