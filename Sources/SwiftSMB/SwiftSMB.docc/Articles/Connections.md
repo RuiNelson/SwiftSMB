@@ -137,20 +137,16 @@ attached to the fork too; see <doc:BlockLevelCache#Forks-several-shares-and-clos
 ## Checking the negotiated dialect
 
 ``SMBConfiguration/dialect`` controls which dialect to negotiate through ``SMBConfiguration/DialectPreference``:
-`.anyDialect` (the default), `.atLeast(_:)`, or `.exact(_:)`. With the last two, connecting to a server that
+`.any` (the default), `.atLeast(_:)`, or `.exact(_:)`. With the last two, connecting to a server that
 supports no acceptable dialect throws an ``SMBError`` whose ``SMBError/posixCode`` is `EPROTONOSUPPORT`.
 
 ``SMBClient/negotiatedDialect`` returns the dialect the server agreed to when connecting as an
-``SMBConfiguration/Dialect``:
+``SMBConfiguration/Dialect``. Newer dialects compare as greater:
 
 ```swift
-switch connection.negotiatedDialect {
-case .smb3_11:
-    print("Connected using SMB 3.1.1")
-case let .unknown(raw):
-    print("Connected using an unrecognized dialect: 0x\(String(raw, radix: 16, uppercase: true))")
-default:
-    print("Connected using \(connection.negotiatedDialect)")
+print("Connected using \(connection.negotiatedDialect)")
+if connection.negotiatedDialect < .smb3_00 {
+    print("This connection cannot be encrypted")
 }
 ```
 

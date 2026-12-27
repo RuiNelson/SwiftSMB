@@ -78,7 +78,16 @@ public extension SMBClient {
                 user: credentials?.user,
                 dialectRequirement: configuration.dialect.bridgeRequirement
             )
-            negotiatedDialect = try await SMBConfiguration.Dialect(rawValue: Bridge.dialect(context: context).rawValue)
+            let revision = try await Bridge.dialect(context: context)
+            // libsmb2 only accepts a dialect that it offered, and it offers only these.
+            guard let dialect = SMBConfiguration.Dialect(rawValue: revision.rawValue) else {
+                throw SMBError.posix(
+                    code: POSIXErrorCode.EPROTONOSUPPORT.rawValue,
+                    operation: "smb2_connect_share",
+                    message: "The server negotiated \(revision), which SwiftSMB does not support"
+                )
+            }
+            negotiatedDialect = dialect
             serverGUID = try await Bridge.serverGUID(context: context)
             sessionID = try await Bridge.sessionID(context: context)
             maxReadSize = try await FileSize(Bridge.maxReadSize(context: context))
@@ -128,11 +137,7 @@ public extension SMBClient {
             try await Bridge.setTimeout(context: context, seconds: timeoutSeconds)
         }
 
-        guard let bridgeDialect = configuration.dialect.bridgeValue else {
-            preconditionFailure(
-                "dialect must be .anyDialect, or .atLeast / .exact with a known SMBConfiguration.Dialect"
-            )
-        }
+        let bridgeDialect = configuration.dialect.bridgeValue
         if bridgeDialect != .any {
             try await Bridge.setDialect(context: context, dialect: bridgeDialect)
         }

@@ -188,17 +188,15 @@ struct SMBPublicAPITests {
         #expect(!unknown.description.contains("\t"))
     }
 
-    @Test("dialect maps known and unknown raw values, compares, and round-trips Codable")
+    @Test("dialect maps raw values, compares, and round-trips Codable")
     func dialectMapsRawValues() throws {
         #expect(SMBConfiguration.Dialect(rawValue: 0x0202) == .smb2_02)
         #expect(SMBConfiguration.Dialect(rawValue: 0x0210) == .smb2_10)
         #expect(SMBConfiguration.Dialect(rawValue: 0x0300) == .smb3_00)
         #expect(SMBConfiguration.Dialect(rawValue: 0x0302) == .smb3_02)
         #expect(SMBConfiguration.Dialect(rawValue: 0x0311) == .smb3_11)
-        #expect(SMBConfiguration.Dialect.smb2_10.isKnown)
         #expect(SMBConfiguration.Dialect.smb2_10.isSMB2)
         #expect(!SMBConfiguration.Dialect.smb2_10.isSMB3)
-        #expect(SMBConfiguration.Dialect.smb3_11.isKnown)
         #expect(SMBConfiguration.Dialect.smb3_11.isSMB3)
         #expect(SMBConfiguration.Dialect.smb3_11.description == "SMB 3.1.1")
         #expect(SMBConfiguration.Dialect.smb2_02 < .smb2_10)
@@ -206,35 +204,31 @@ struct SMBPublicAPITests {
         #expect(SMBConfiguration.Dialect.smb3_00 < .smb3_02)
         #expect(SMBConfiguration.Dialect.smb3_02 < .smb3_11)
 
-        let unknown = SMBConfiguration.Dialect(rawValue: 0x9999)
-        #expect(unknown == .unknown(0x9999))
-        #expect(!unknown.isKnown)
-        #expect(unknown.rawValue == 0x9999)
-        #expect(unknown.description == "SMB 0x9999")
+        #expect(SMBConfiguration.Dialect(rawValue: 0x9999) == nil)
 
-        for dialect in SMBConfiguration.Dialect.allKnown + [.unknown(0x9999)] {
+        for dialect in SMBConfiguration.Dialect.allCases {
             let encoded = try JSONEncoder().encode(dialect)
             #expect(try JSONDecoder().decode(SMBConfiguration.Dialect.self, from: encoded) == dialect)
         }
     }
 
-    @Test("dialect round-trips its raw value and covers allCases on configuration")
-    func dialectRoundTripsRawValue() {
-        for raw: UInt16 in [0x0202, 0x0210, 0x0300, 0x0302, 0x0311, 0x9999] {
-            #expect(SMBConfiguration.Dialect(rawValue: raw).rawValue == raw)
+    @Test("dialect preference covers every dialect and has a stable encoding")
+    func dialectPreferenceEncoding() throws {
+        #expect(SMBConfiguration.DialectPreference.allCases.count == 1 + 2 * SMBConfiguration.Dialect.allCases.count)
+
+        let encodings: [(SMBConfiguration.DialectPreference, String)] = [
+            (.any, #""any""#),
+            (.atLeast(.smb3_00), #""atLeast:smb3_00""#),
+            (.exact(.smb3_11), #""exact:smb3_11""#),
+        ]
+        for (preference, text) in encodings {
+            #expect(try String(decoding: JSONEncoder().encode(preference), as: UTF8.self) == text)
         }
-        #expect(SMBConfiguration.DialectPreference.allCases.count == 1 + 2 * SMBConfiguration.Dialect.allKnown.count)
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(
-                SMBConfiguration.DialectPreference.self,
-                from: Data(#""atLeast:0x9999""#.utf8)
-            )
-        }
-        #expect(throws: EncodingError.self) {
-            try JSONEncoder().encode(SMBConfiguration.DialectPreference.atLeast(.unknown(0x9999)))
-        }
-        #expect(throws: EncodingError.self) {
-            try JSONEncoder().encode(SMBConfiguration.DialectPreference.exact(.unknown(0x9999)))
+
+        for text in [#""atLeast:0x9999""#, #""exact:""#, #""smb3_11""#, "311"] {
+            #expect(throws: DecodingError.self) {
+                try JSONDecoder().decode(SMBConfiguration.DialectPreference.self, from: Data(text.utf8))
+            }
         }
     }
 

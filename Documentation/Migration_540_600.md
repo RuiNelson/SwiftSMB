@@ -83,7 +83,7 @@ types:
 | `SMB.ParsedURL`, `SMB.parseURL(_:)` | `SMBURL`, `SMBURL(_:)` |
 | `SMB.SMBStatus`, `SMB.SMBStatusSeverity` | `SMBStatus` (struct), `SMBStatus.Severity` |
 | `SMB.Offset` | `FileOffset`, and `FileSize` for sizes; both are `UInt64` |
-| `SMB.Dialect` | `SMBConfiguration.Dialect` (concrete dialect enum, including `.unknown(UInt16)`) and `SMBConfiguration.DialectPreference` (`.anyDialect`, `.atLeast(Dialect)`, `.exact(Dialect)`) |
+| `SMB.Dialect` | `SMBConfiguration.Dialect` (concrete dialect enum) and `SMBConfiguration.DialectPreference` (`.any`, `.atLeast(Dialect)`, `.exact(Dialect)`) |
 | `SMB.AuthenticationMethod` | `SMBConfiguration.Authentication` |
 | `SMB.SecurityMode` | Removed; use `SMBConfiguration.signing` |
 | `SMB.KeepAliveConfiguration`, `SMB.KeepAliveProblem` | `SMBKeepAlive.Configuration`, `SMBKeepAlive.Problem` |
@@ -125,7 +125,7 @@ let parsed = try SMBURL("smb://user@nas.local/Documents/file.txt")
 - **Affects:** code using `SMBConfiguration` or `SMBCredentials`
 - **Compiler error:** yes (except JSON Codable layout)
 
-- `SMBConfiguration.dialect` (`SMBConfiguration.DialectPreference = .anyDialect`, with `.atLeast(Dialect)` and
+- `SMBConfiguration.dialect` (`SMBConfiguration.DialectPreference = .any`, with `.atLeast(Dialect)` and
   `.exact(Dialect)`) and `authentication` (`SMBConfiguration.Authentication = .automatic`) are no longer optional. The
   table below has the replacement of each dialect.
 - `SMBConfiguration.Authentication.kerberos` is removed (libsmb2 in SwiftSMB has no GSSAPI/Kerberos support).
@@ -137,8 +137,8 @@ let parsed = try SMBURL("smb://user@nas.local/Documents/file.txt")
 
 | `SMB.Dialect` | In JSON | `SMBConfiguration.DialectPreference` | In JSON |
 |---|---|---|---|
-| `nil` | no key | `.anyDialect` | `"anyDialect"`, or no key |
-| `.any` | `0` | `.anyDialect` | `"anyDialect"` |
+| `nil` | no key | `.any` | `"any"`, or no key |
+| `.any` | `0` | `.any` | `"any"` |
 | `.anySMB2` | `2` | Removed, see below | |
 | `.anySMB3` | `3` | `.atLeast(.smb3_00)` | `"atLeast:smb3_00"` |
 | `.smb2_02` | `202` | `.exact(.smb2_02)` | `"exact:smb2_02"` |
@@ -148,7 +148,7 @@ let parsed = try SMBURL("smb://user@nas.local/Documents/file.txt")
 | `.smb3_11` | `311` | `.exact(.smb3_11)` | `"exact:smb3_11"` |
 
 `.anySMB2` has no equivalent: a preference can no longer offer both SMB 2 dialects without SMB 3. Use
-`.exact(.smb2_10)` or `.exact(.smb2_02)` to stay on SMB 2, or `.anyDialect` to let the server choose.
+`.exact(.smb2_10)` or `.exact(.smb2_02)` to stay on SMB 2, or `.any` to let the server choose.
 
 ### Negotiated client properties are synchronous, and `setTimeout` is a property
 

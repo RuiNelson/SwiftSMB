@@ -78,67 +78,23 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
     /// A concrete SMB protocol dialect.
     ///
     /// ``SMBClient/negotiatedDialect`` reports the dialect agreed with the server using this type, and
-    /// ``DialectPreference/atLeast(_:)`` and ``DialectPreference/exact(_:)`` take it to constrain negotiation.
-    /// Unrecognized dialect revisions reported by future servers preserve their wire value in ``unknown(_:)``.
-    public enum Dialect: Equatable, Hashable, Comparable, Codable, CustomStringConvertible, Sendable {
+    /// ``DialectPreference/atLeast(_:)`` and ``DialectPreference/exact(_:)`` take it to constrain negotiation. The raw
+    /// value is the dialect revision sent on the wire. Newer dialects compare as greater.
+    public enum Dialect: UInt16, CaseIterable, Comparable, Codable, CustomStringConvertible, Sendable {
         /// SMB 2.0.2 (`0x0202`).
-        case smb2_02
+        case smb2_02 = 0x0202
 
         /// SMB 2.1 (`0x0210`).
-        case smb2_10
+        case smb2_10 = 0x0210
 
         /// SMB 3.0 (`0x0300`).
-        case smb3_00
+        case smb3_00 = 0x0300
 
         /// SMB 3.0.2 (`0x0302`).
-        case smb3_02
+        case smb3_02 = 0x0302
 
         /// SMB 3.1.1 (`0x0311`).
-        case smb3_11
-
-        /// An unrecognized SMB dialect revision reported by the server.
-        case unknown(UInt16)
-
-        /// All SMB dialects recognized by SwiftSMB and `libsmb2`, ordered from oldest to newest.
-        public static let allKnown: [Dialect] = [
-            .smb2_02,
-            .smb2_10,
-            .smb3_00,
-            .smb3_02,
-            .smb3_11,
-        ]
-
-        /// Creates a dialect from its raw SMB2/SMB3 wire revision value.
-        public init(rawValue: UInt16) {
-            switch rawValue {
-            case 0x0202: self = .smb2_02
-            case 0x0210: self = .smb2_10
-            case 0x0300: self = .smb3_00
-            case 0x0302: self = .smb3_02
-            case 0x0311: self = .smb3_11
-            default: self = .unknown(rawValue)
-            }
-        }
-
-        /// The raw SMB2/SMB3 dialect revision, as reported on the wire.
-        public var rawValue: UInt16 {
-            switch self {
-            case .smb2_02: 0x0202
-            case .smb2_10: 0x0210
-            case .smb3_00: 0x0300
-            case .smb3_02: 0x0302
-            case .smb3_11: 0x0311
-            case let .unknown(rawValue): rawValue
-            }
-        }
-
-        /// Whether this dialect is one of the dialects recognized by SwiftSMB and `libsmb2`.
-        public var isKnown: Bool {
-            if case .unknown = self {
-                return false
-            }
-            return true
-        }
+        case smb3_11 = 0x0311
 
         /// Whether this dialect is in the SMB 2.x family.
         public var isSMB2: Bool {
@@ -158,7 +114,6 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
             case .smb3_00: "SMB 3.0"
             case .smb3_02: "SMB 3.0.2"
             case .smb3_11: "SMB 3.1.1"
-            case let .unknown(rawValue): "SMB 0x\(String(rawValue, radix: 16, uppercase: true))"
             }
         }
 
@@ -171,70 +126,30 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
             .init(rawValue: rawValue)
         }
 
-        /// The canonical string token for known dialects, or `nil` for `.unknown(_)`.
-        var knownCodingName: String? {
+        /// The name of this dialect in an encoded ``DialectPreference``.
+        var codingName: String {
             switch self {
             case .smb2_02: "smb2_02"
             case .smb2_10: "smb2_10"
             case .smb3_00: "smb3_00"
             case .smb3_02: "smb3_02"
             case .smb3_11: "smb3_11"
-            case .unknown: nil
             }
         }
 
-        /// Parses a canonical known dialect string token.
-        init?(knownCodingName: Substring) {
-            switch knownCodingName {
-            case "smb2_02": self = .smb2_02
-            case "smb2_10": self = .smb2_10
-            case "smb3_00": self = .smb3_00
-            case "smb3_02": self = .smb3_02
-            case "smb3_11": self = .smb3_11
-            default: return nil
-            }
-        }
-
-        public init(from decoder: any Decoder) throws {
-            let container = try decoder.singleValueContainer()
-            let value = try container.decode(String.self)
-            if let known = Dialect(knownCodingName: value[...]) {
-                self = known
-                return
-            }
-            if value.hasPrefix("0x") || value.hasPrefix("0X"),
-               let raw = UInt16(value.dropFirst(2), radix: 16) {
-                self = Dialect(rawValue: raw)
-                return
-            }
-            throw DecodingError.dataCorruptedError(
-                in: container,
-                debugDescription: "Unsupported SMB dialect: \(value)"
-            )
-        }
-
-        public func encode(to encoder: any Encoder) throws {
-            var container = encoder.singleValueContainer()
-            if let name = knownCodingName {
-                try container.encode(name)
-            }
-            else {
-                let hex = String(rawValue, radix: 16, uppercase: true)
-                let padded = String(repeating: "0", count: max(0, 4 - hex.count)) + hex
-                try container.encode("0x\(padded)")
-            }
+        /// The dialect with a ``codingName``, or `nil` when there is none.
+        init?(codingName: Substring) {
+            guard let dialect = Self.allCases.first(where: { $0.codingName == codingName }) else { return nil }
+            self = dialect
         }
     }
 
     /// SMB dialect negotiation preferences.
     public enum DialectPreference: Codable, Equatable, Hashable, CaseIterable, Sendable {
         /// Negotiate any supported SMB2 or SMB3 dialect.
-        case anyDialect
+        case any
 
         /// Negotiate the specified dialect or any newer supported dialect.
-        ///
-        /// Pass one of the known ``Dialect`` cases (such as ``Dialect/smb3_00``). Passing ``Dialect/unknown(_:)``
-        /// stops the process when assigned to an ``SMBConfiguration``.
         ///
         /// Connecting to a server that only supports older dialects throws an ``SMBError`` whose
         /// ``SMBError/posixCode`` is `EPROTONOSUPPORT`.
@@ -248,29 +163,24 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
         ///
         /// Connecting to a server that does not support it throws an ``SMBError`` whose ``SMBError/posixCode`` is
         /// `EPROTONOSUPPORT`.
-        ///
-        /// Pass one of the known ``Dialect`` cases (such as ``Dialect/smb3_11``). Passing ``Dialect/unknown(_:)``
-        /// stops the process when assigned to an ``SMBConfiguration``.
         case exact(Dialect)
 
-        /// All valid dialect preferences: ``anyDialect``, plus ``atLeast(_:)`` and ``exact(_:)`` for every dialect in
-        /// ``Dialect/allKnown``.
-        public static let allCases: [DialectPreference] = [
-            .anyDialect,
-        ] + Dialect.allKnown.map(DialectPreference.atLeast) + Dialect.allKnown.map(DialectPreference.exact)
+        /// All dialect preferences: ``any``, plus ``atLeast(_:)`` and ``exact(_:)`` for every ``Dialect``.
+        public static let allCases: [DialectPreference] =
+            [.any] + Dialect.allCases.map(DialectPreference.atLeast) + Dialect.allCases.map(DialectPreference.exact)
 
         public init(from decoder: any Decoder) throws {
             let container = try decoder.singleValueContainer()
             let value = try container.decode(String.self)
-            if value == "anyDialect" {
-                self = .anyDialect
+            if value == "any" {
+                self = .any
                 return
             }
-            if value.hasPrefix("atLeast:"), let dialect = Dialect(knownCodingName: value.dropFirst("atLeast:".count)) {
+            if value.hasPrefix("atLeast:"), let dialect = Dialect(codingName: value.dropFirst("atLeast:".count)) {
                 self = .atLeast(dialect)
                 return
             }
-            if value.hasPrefix("exact:"), let dialect = Dialect(knownCodingName: value.dropFirst("exact:".count)) {
+            if value.hasPrefix("exact:"), let dialect = Dialect(codingName: value.dropFirst("exact:".count)) {
                 self = .exact(dialect)
                 return
             }
@@ -283,44 +193,25 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
         public func encode(to encoder: any Encoder) throws {
             var container = encoder.singleValueContainer()
             switch self {
-            case .anyDialect:
-                try container.encode("anyDialect")
+            case .any:
+                try container.encode("any")
             case let .atLeast(dialect):
-                guard let name = dialect.knownCodingName else {
-                    throw EncodingError.invalidValue(
-                        dialect,
-                        EncodingError.Context(
-                            codingPath: encoder.codingPath,
-                            debugDescription: "Unsupported SMB dialect: \(dialect)"
-                        )
-                    )
-                }
-                try container.encode("atLeast:\(name)")
+                try container.encode("atLeast:\(dialect.codingName)")
             case let .exact(dialect):
-                guard let name = dialect.knownCodingName else {
-                    throw EncodingError.invalidValue(
-                        dialect,
-                        EncodingError.Context(
-                            codingPath: encoder.codingPath,
-                            debugDescription: "Unsupported SMB dialect: \(dialect)"
-                        )
-                    )
-                }
-                try container.encode("exact:\(name)")
+                try container.encode("exact:\(dialect.codingName)")
             }
         }
 
-        /// The `libsmb2` dialect offer for this preference, or `nil` when carrying an unrecognized dialect.
-        var bridgeValue: Bridge.DialectPreference? {
+        /// The `libsmb2` dialect offer for this preference.
+        var bridgeValue: Bridge.DialectPreference {
             switch self {
-            case .anyDialect:
+            case .any:
                 .any
             case let .atLeast(dialect):
                 switch dialect {
                 case .smb2_02, .smb2_10: .any
                 case .smb3_00, .smb3_02: .anySMB3
                 case .smb3_11: .smb3_11
-                case .unknown: nil
                 }
             case let .exact(dialect):
                 switch dialect {
@@ -329,7 +220,6 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
                 case .smb3_00: .smb3_00
                 case .smb3_02: .smb3_02
                 case .smb3_11: .smb3_11
-                case .unknown: nil
                 }
             }
         }
@@ -337,7 +227,7 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
         /// What the negotiated dialect must satisfy, if anything.
         var bridgeRequirement: Bridge.DialectRequirement? {
             switch self {
-            case .anyDialect: nil
+            case .any: nil
             case let .atLeast(dialect): .atLeast(dialect.bridgeValue)
             case let .exact(dialect): .exact(dialect.bridgeValue)
             }
@@ -423,12 +313,7 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
     }
 
     /// The SMB dialect negotiation preference.
-    ///
-    /// Passing ``Dialect/unknown(_:)`` inside ``DialectPreference/atLeast(_:)`` or ``DialectPreference/exact(_:)``
-    /// stops the process with a precondition failure.
-    public var dialect: DialectPreference {
-        didSet { Self.validateDialect(dialect) }
-    }
+    public var dialect: DialectPreference
 
     /// The SMB encryption negotiation policy.
     public var encryption: Encryption
@@ -464,7 +349,7 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
     ///   - pathValidation: How strictly paths are checked before they are sent to the server.
     public init(
         timeout: TimeInterval? = nil,
-        dialect: DialectPreference = .anyDialect,
+        dialect: DialectPreference = .any,
         encryption: Encryption = .automatic,
         signing: Signing = .automatic,
         authentication: Authentication = .automatic,
@@ -472,7 +357,6 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
         pathValidation: PathValidation = .smb
     ) {
         Self.validateTimeout(timeout)
-        Self.validateDialect(dialect)
         Self.validateBlockSize(blockSize)
         self.timeout = timeout
         self.dialect = dialect
@@ -508,7 +392,7 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
             )
         }
         timeout = decodedTimeout
-        dialect = try container.decodeIfPresent(DialectPreference.self, forKey: .dialect) ?? .anyDialect
+        dialect = try container.decodeIfPresent(DialectPreference.self, forKey: .dialect) ?? .any
         encryption = try container.decodeIfPresent(Encryption.self, forKey: .encryption) ?? .automatic
         signing = try container.decodeIfPresent(Signing.self, forKey: .signing) ?? .automatic
         authentication = try container.decodeIfPresent(Authentication.self, forKey: .authentication) ?? .automatic
@@ -546,14 +430,6 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
         precondition(
             timeout == .infinity || (timeout.isFinite && timeout > 0),
             "timeout must be positive, .infinity, or nil"
-        )
-    }
-
-    /// Validates a dialect preference: `.atLeast(_)` and `.exact(_)` must carry a known dialect.
-    static func validateDialect(_ dialect: DialectPreference) {
-        precondition(
-            dialect.bridgeValue != nil,
-            "dialect must be .anyDialect, or .atLeast / .exact with a known SMBConfiguration.Dialect"
         )
     }
 

@@ -21,13 +21,12 @@ struct SMBPublicAPIIntegrationTests {
         await #expect(try Bridge.timeout(context: connection.requireContext()) == Int32.max)
     }
 
-    @Test("the negotiated dialect is a known one")
-    func negotiatedDialectIsKnown() async throws {
+    @Test("the default configuration negotiates the newest dialect")
+    func defaultNegotiatesNewestDialect() async throws {
         let connection = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
         defer { try? await connection.close() }
 
-        let dialect = connection.negotiatedDialect
-        #expect(dialect.isKnown, "Expected a known negotiated dialect, got \(dialect)")
+        #expect(connection.negotiatedDialect == .smb3_11)
     }
 
     @Test("connection timeout reports misuse after disconnect")

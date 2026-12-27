@@ -9,13 +9,9 @@ struct CookbookHandlesTests {
         let connection = try await cookbookConnection()
         defer { try? await connection.close() }
 
-        switch connection.negotiatedDialect {
-        case .smb3_11:
-            break
-        case let .unknown(raw):
-            _ = raw
-        default:
-            break
+        print("Connected using \(connection.negotiatedDialect)")
+        if connection.negotiatedDialect < .smb3_00 {
+            print("This connection cannot be encrypted")
         }
     }
 

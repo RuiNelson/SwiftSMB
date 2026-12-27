@@ -74,7 +74,7 @@ struct ContextConfigurationTests {
     @Test("dialect preference configures libsmb2 version and dialect requirement")
     func dialectPreferenceConfiguresLibSMB2Version() async throws {
         let expectations: [(SMBConfiguration.DialectPreference, smb2_negotiate_version, Bridge.DialectRequirement?)] = [
-            (.anyDialect, SMB2_VERSION_ANY, nil),
+            (.any, SMB2_VERSION_ANY, nil),
             (.atLeast(.smb2_02), SMB2_VERSION_ANY, .atLeast(.smb2_02)),
             (.atLeast(.smb2_10), SMB2_VERSION_ANY, .atLeast(.smb2_10)),
             (.atLeast(.smb3_00), SMB2_VERSION_ANY3, .atLeast(.smb3_00)),
