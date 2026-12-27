@@ -35,7 +35,7 @@ public extension SMBClient {
     ///   - atomic: Whether to download through a temporary local file, moved into place once complete.
     ///   - bufferSize: The most bytes to read per step, or `nil` for the client's default. Values larger than the
     /// server's maximum read size are clamped. Zero or values exceeding `Int.max` stop the process.
-    ///   - continuation: Called after each block. The download waits for it before reading the next block. Return
+    ///   - continuation: Called after each block, in order, while later blocks may already be on their way. Return
     /// `true` to continue, or `false` to stop.
     /// - Throws: ``SMBFileTransferErrors`` for a missing remote file, a remote directory, an existing local file, a
     /// short read, or a stop requested by `continuation`; `CancellationError` if the task is cancelled;
@@ -155,6 +155,10 @@ public extension SMBClient {
     /// later call with `resume` to continue. Local disk reads happen on a background queue one block ahead, so they
     /// overlap the network writes.
     ///
+    /// An atomic upload has several blocks on their way at a time. One with `atomic` set to `false` sends each block
+    /// only after the server acknowledged the previous one, which is slower over a distant connection: that way the
+    /// size of a partial file always tells how much of it there is.
+    ///
     /// With `resume`, a file at `remotePath` is taken for the start of the local file, whatever its contents: the
     /// upload continues from its current size, which is asked of the server, not of an attached cache. When there is
     /// none, `resume` changes nothing. An atomic upload copies the existing bytes to the temporary file first, through
@@ -174,8 +178,8 @@ public extension SMBClient {
     /// directory is an error. Directories created are not removed if the upload fails.
     ///   - bufferSize: The most bytes to write per step, or `nil` for the client's default. Values larger than the
     /// server's maximum write size are clamped. Zero or values exceeding `Int.max` stop the process.
-    ///   - continuation: Called after each block. The upload waits for it before writing the next block. Return `true`
-    /// to continue, or `false` to stop.
+    ///   - continuation: Called after each block, in order, while later blocks may already be on their way. Return
+    /// `true` to continue, or `false` to stop.
     /// - Throws: ``SMBFileTransferErrors`` for a missing local file, an existing remote file, a remote directory, a
     /// short read/write, or a stop requested by `continuation`; `CancellationError` if the task is cancelled;
     /// ``SMBMisuseError/clientUsedAfterClosing``; otherwise ``SMBError`` or a local file error.
@@ -276,8 +280,8 @@ public extension SMBClient {
     ///   - makePath: Whether to create missing parent directories of `remotePath`.
     ///   - bufferSize: The most bytes to write per step, or `nil` for the client's default. Values larger than the
     /// server's maximum write size are clamped. Zero or values exceeding `Int.max` stop the process.
-    ///   - continuation: Called after each block. The upload waits for it before writing the next block. Return `true`
-    /// to continue, or `false` to stop.
+    ///   - continuation: Called after each block, in order, while later blocks may already be on their way. Return
+    /// `true` to continue, or `false` to stop.
     /// - Throws: ``SMBFileTransferErrors`` for an existing remote file, a remote directory, a short read/write, or a
     /// stop requested by `continuation`; `CancellationError` if the task is cancelled;
     /// ``SMBMisuseError/clientUsedAfterClosing``; ``SMBError`` if a remote operation fails, the remote file is shorter
@@ -350,7 +354,7 @@ public extension SMBClient {
     ///   - startFromFileOffset: Where in the remote file the download begins.
     ///   - bufferSize: The most bytes to read per step, or `nil` for the client's default. Values larger than the
     /// server's maximum read size are clamped. Zero or values exceeding `Int.max` stop the process.
-    ///   - continuation: Called after each block. The download waits for it before reading the next block. Return
+    ///   - continuation: Called after each block, in order, while later blocks may already be on their way. Return
     /// `true` to continue, or `false` to stop.
     /// - Throws: ``SMBFileTransferErrors`` for a missing remote file, a remote directory, a short read, or a stop
     /// requested by `continuation`; `CancellationError` if the task is cancelled;
@@ -481,6 +485,8 @@ private func uploadBlocks(
             flags: flags,
             startingOffset: offset,
             totalBytes: totalBytes,
+            blockSize: blockSize,
+            keepsPrefix: !atomic,
             operation: operation,
             onTargetOpened: { shouldRemoveRemoteTemp = atomic },
             continuation: continuation
@@ -557,8 +563,8 @@ private struct ProgressTracker {
     }
 }
 
-/// Reads the remote file in server-sized blocks and hands each block to the background writer, so the local write of
-/// one block overlaps the network read of the next. Reports progress after each block.
+/// Reads the remote file in blocks, several of them in flight, and hands them in order to the background writer, so the
+/// local write of one block overlaps the network reads of the next ones. Reports progress after each block.
 private func transferRemoteFileToWriter(
     on connection: SMBClient,
     remote: String,
@@ -572,28 +578,35 @@ private func transferRemoteFileToWriter(
     let file = try await connection.openFile([.read], path: remote)
     defer { try? await file.close() }
 
-    var remoteOffset = startingOffset
     var tracker = ProgressTracker(totalBytes: totalBytes)
 
-    while tracker.transferred < totalBytes {
-        try Task.checkCancellation()
-        _ = try await file.seek(offset: remoteOffset, from: .start)
-        let requested = min(blockSize, totalBytes - tracker.transferred)
-        guard let data = try await file.read(upTo: requested) else {
+    try await withOrderedBlocks(window: SMBBlockWindow(blockSize: blockSize)) { index in
+        let start = FileSize(index) * blockSize
+        return start < totalBytes ? start ..< start + min(blockSize, totalBytes - start) : nil
+    } process: { (range: Range<FileSize>) in
+        let count = range.upperBound - range.lowerBound
+        let data = try await file.pread(upTo: count, at: startingOffset + range.lowerBound, blockSize: blockSize)
+        return (count, data ?? Data())
+    } consume: { count, data in
+        if !data.isEmpty {
+            try await writer.append(data)
+            try await tracker.record(FileSize(data.count), continuation: continuation)
+        }
+        guard FileSize(data.count) == count else {
             throw SMBFileTransferErrors.shortRead(expected: totalBytes, actual: tracker.transferred)
         }
-
-        try await writer.append(data)
-        remoteOffset += FileOffset(data.count)
-        try await tracker.record(FileSize(data.count), continuation: continuation)
+        return true
     }
     try await file.close()
 }
 
 /// Writes blocks produced by the read-ahead reader to the remote file, so the local read of one block overlaps the
-/// network write of the previous one. Each block may be split into multiple SMB writes when the server accepts only a
-/// prefix. Reports progress after each SMB write. When `totalBytes` is `nil`, the transfer ends at the reader's first
-/// empty block.
+/// network writes of the previous ones. Reports progress as the server acknowledges each block, in order. When
+/// `totalBytes` is `nil`, the transfer ends at the reader's first empty block.
+///
+/// With `keepsPrefix`, each block is sent only after the server acknowledged the previous one. The size of a partial
+/// file then tells what it holds, so a later transfer can resume from it. Blocks in flight together can reach the file
+/// in any order, and leave a hole that its size does not show when the transfer is interrupted.
 private func transferReaderToRemoteFile(
     on connection: SMBClient,
     reader: some UploadBlockReader,
@@ -601,6 +614,8 @@ private func transferReaderToRemoteFile(
     flags: SMBOpenFlags,
     startingOffset: FileOffset,
     totalBytes: FileSize?,
+    blockSize: FileSize,
+    keepsPrefix: Bool,
     operation: String,
     onTargetOpened: () -> Void,
     continuation: SMBTransferProgress
@@ -609,28 +624,39 @@ private func transferReaderToRemoteFile(
     onTargetOpened()
     defer { try? await file.close() }
 
-    var remoteOffset = startingOffset
     var tracker = ProgressTracker(totalBytes: totalBytes)
+    // Blocks are produced one at a time, so this only moves forward.
+    let produced = Protected<FileSize>(0, label: "com.ruinelson.SwiftSMB.SMBClient.upload.produced")
+    let window = SMBBlockWindow(blockSize: blockSize, oneAtATime: keepsPrefix)
 
-    // Without a known length, `remaining` stays `nil` and only an empty block ends the loop.
-    while tracker.remaining != 0 {
-        try Task.checkCancellation()
-        let data = try await reader.next()
-        guard !data.isEmpty else {
-            if let totalBytes {
-                throw SMBFileTransferErrors.shortRead(expected: totalBytes, actual: tracker.transferred)
-            }
-            break
+    try await withOrderedBlocks(window: window) { _ in
+        let start = produced.current
+        // Without a known length, only an empty block ends the transfer.
+        let remaining = totalBytes.map { $0 - start }
+        guard remaining != 0 else { return nil }
+        var data = try await reader.next()
+        if let remaining, FileSize(data.count) > remaining {
+            data = data.prefix(Int(remaining))
         }
-        let remaining = tracker.remaining ?? FileSize(data.count)
-        let block = data.prefix(Int(min(FileSize(data.count), remaining)))
-
-        try await writeEntireData(block, to: file, at: remoteOffset) { written in
-            remoteOffset += written
-            try await tracker.record(written, continuation: continuation)
-        }
+        guard !data.isEmpty else { return nil }
+        produced.current = start + FileSize(data.count)
+        return UploadBlock(data: data, offset: startingOffset + start)
+    } process: { (block: UploadBlock) in
+        try await file.pwrite(block.data, at: block.offset, blockSize: blockSize)
+    } consume: { written in
+        try await tracker.record(written, continuation: continuation)
+        return true
+    }
+    if let totalBytes, tracker.transferred < totalBytes {
+        throw SMBFileTransferErrors.shortRead(expected: totalBytes, actual: tracker.transferred)
     }
     try await file.close()
+}
+
+/// A block of an upload and where it goes in the remote file.
+private struct UploadBlock: Sendable {
+    let data: Data
+    let offset: FileOffset
 }
 
 // MARK: - Local Disk Workers
@@ -1173,47 +1199,21 @@ private func copyRemotePrefix(
 
     try await connection.changeAttributes(path: target) { $0.union(.temporary) }
 
-    var copied: FileSize = 0
-    while copied < byteCount {
-        try Task.checkCancellation()
-        let requested = min(blockSize, byteCount - copied)
-        _ = try await input.seek(offset: copied, from: .start)
-        guard let data = try await input.read(upTo: requested) else {
+    try await withOrderedBlocks(window: SMBBlockWindow(blockSize: blockSize)) { index in
+        let start = FileSize(index) * blockSize
+        return start < byteCount ? start ..< start + min(blockSize, byteCount - start) : nil
+    } process: { (range: Range<FileSize>) in
+        let count = range.upperBound - range.lowerBound
+        let data = try await input.pread(upTo: count, at: range.lowerBound, blockSize: blockSize) ?? Data()
+        guard FileSize(data.count) == count else {
             throw SMBError.invalidArgument(
                 .remoteFileShorterThanResumeOffset,
                 operation: operation
             )
         }
-        try await writeEntireData(data, to: output, at: copied)
-        copied += FileSize(data.count)
-    }
-}
-
-/// Writes a complete data buffer to a remote file, retrying internally if the server accepts only a prefix.
-///
-/// - Parameter onBlockWritten: Called after each SMB write with the number of bytes written. An error it throws
-/// ends the writing.
-private func writeEntireData(
-    _ data: Data,
-    to file: SMBFile,
-    at baseOffset: FileOffset,
-    onBlockWritten: (FileSize) async throws -> Void = { _ in }
-) async throws {
-    var dataOffset = 0
-    var fileOffset = baseOffset
-    while dataOffset < data.count {
-        try Task.checkCancellation()
-        _ = try await file.seek(offset: fileOffset, from: .start)
-        let written = try await file.write(data.subdata(in: dataOffset ..< data.count))
-        guard written > 0 else {
-            throw SMBFileTransferErrors.shortWrite(
-                expected: FileSize(data.count),
-                actual: FileSize(dataOffset)
-            )
-        }
-        dataOffset += Int(written)
-        fileOffset += written
-        try await onBlockWritten(written)
+        try await output.pwrite(data, at: range.lowerBound, blockSize: blockSize)
+    } consume: { _ in
+        true
     }
 }
 

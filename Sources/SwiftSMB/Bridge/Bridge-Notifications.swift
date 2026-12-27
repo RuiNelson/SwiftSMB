@@ -130,6 +130,8 @@ extension Bridge {
         context: Context,
         timeoutMilliseconds: Int32 = defaultServiceTimeoutMilliseconds
     ) async throws {
+        // The loop of an open batch services everything the server sends. Enqueuing would only make it drain.
+        guard !context.hasOpenBatch else { return }
         try await perform(context: context) {
             try _serviceEvents(context: context, timeoutMilliseconds: timeoutMilliseconds)
         }

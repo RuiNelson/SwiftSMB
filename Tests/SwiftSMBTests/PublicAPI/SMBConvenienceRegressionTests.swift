@@ -147,7 +147,8 @@ struct SMBConvenienceRegressionTests {
         try Data(repeating: 0x42, count: 64).write(to: local)
         defer { try? FileManager.default.removeItem(at: local) }
 
-        await #expect(throws: SMBFileTransferErrors.shortRead(expected: 64, actual: 4)) {
+        // How much was sent before the source shrank depends on how many blocks were read ahead.
+        await #expect {
             try await connection
                 .upload(from: local, to: remote, overwrite: true, bufferSize: 4) { transferred, _, _, _ in
                     if transferred == 4 {
@@ -162,6 +163,9 @@ struct SMBConvenienceRegressionTests {
                     }
                     return true
                 }
+        } throws: { error in
+            guard case let SMBFileTransferErrors.shortRead(expected, actual) = error else { return false }
+            return expected == 64 && actual >= 4 && actual < 64
         }
         await #expect(try connection.loadFile(path: remote) == previous)
         let entries = try await connection.listDirectory(path: directory)

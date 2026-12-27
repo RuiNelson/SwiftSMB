@@ -8,7 +8,8 @@ public typealias FileSize = UInt64
 
 /// Follows a transfer, and decides whether it goes on.
 ///
-/// The transfer calls it after each block, and waits for it to return before the next one. Its arguments are:
+/// The transfer calls it after each block, in order, and waits for it to return before reporting the next one. Later
+/// blocks may already be on their way meanwhile. Its arguments are:
 ///
 /// 1. The bytes transferred so far, not counting those an interrupted transfer had already moved.
 /// 2. The bytes the transfer moves in all, counted the same way. When the length of the source is not known, the bytes

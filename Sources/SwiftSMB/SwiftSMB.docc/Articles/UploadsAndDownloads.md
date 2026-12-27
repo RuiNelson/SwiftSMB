@@ -187,6 +187,11 @@ not acquire locks automatically.
 
 ## Choosing a block size
 
+Data moves in blocks of 2 MiB by default, several of them on their way at a time (up to 16 MiB), so a transfer to a
+distant server doesn't wait a round trip for each block. The number adapts to the speed of the connection. An upload with
+`atomic: false` is the exception: it sends each block once the previous one was acknowledged, so that the size of a
+partial file always tells where to resume.
+
 Both upload and download accept an optional `bufferSize`, and `loadFile` / `dumpToFile` / `SMBFile` I/O accept an
 optional `blockSize`. Values above the server's negotiated maximum are clamped automatically, and
 ``SMBClient/acceptedReadBlockSize`` / ``SMBClient/acceptedWriteBlockSize`` report the effective block sizes negotiated

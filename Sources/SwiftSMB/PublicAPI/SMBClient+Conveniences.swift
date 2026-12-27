@@ -212,6 +212,9 @@ public extension SMBClient {
 }
 
 extension SMBClient {
+    /// The block size used without ``SMBConfiguration/blockSize``, before clamping it to what the server accepts.
+    static let defaultBlockSize: FileSize = 2 * 1024 * 1024
+
     /// Clamps a preferred read block size (or the connection default) to ``maxReadSize``.
     func clampedReadBlockSize(_ preferredBlockSize: FileSize?) -> FileSize {
         clampedBlockSize(preferredBlockSize, serverMaximum: maxReadSize)
@@ -224,7 +227,7 @@ extension SMBClient {
 
     /// Clamps a preferred block size to a server maximum.
     private func clampedBlockSize(_ preferredBlockSize: FileSize?, serverMaximum: FileSize) -> FileSize {
-        let blockSize = preferredBlockSize ?? configuration.blockSize ?? 65536
+        let blockSize = preferredBlockSize ?? configuration.blockSize ?? Self.defaultBlockSize
         precondition(blockSize > 0, "blockSize must be greater than zero")
         return max(1, min(blockSize, serverMaximum))
     }

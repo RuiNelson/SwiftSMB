@@ -85,7 +85,7 @@ is the default for ``SMBClient/listDirectory(path:recursive:)``.
 
 The handles are `Sendable` and the library is built with strict concurrency checking. Operations on one
 ``SMBClient`` run one at a time, in the order they were requested; to run work in parallel, open more connections
-with ``SMBClient/fork()``. Cancelling a task stops the operation it is running, and
+with ``SMBClient/fork()``. Concurrent metadata queries and positional reads and writes share one connection. Cancelling a task stops the operation it is running, and
 long operations such as transfers check for cancellation between blocks.
 
 ## Where to go next

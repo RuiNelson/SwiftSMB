@@ -304,7 +304,8 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
     /// The command timeout, in seconds, or `nil` (or `.infinity`) to disable command timeouts.
     ///
     /// Positive finite values are rounded up to whole seconds for `libsmb2` (and clamped to `Int32.max`). Commands that
-    /// exceed the timeout are aborted with an I/O timeout status. Establishing the connection always has a deadline:
+    /// exceed the timeout are aborted with an I/O timeout status; for blocks of data and metadata queries, the timeout
+    /// counts from the last time the connection made progress. Establishing the connection always has a deadline:
     /// this value when finite, otherwise 30 seconds.
     ///
     /// Zero, negative, and NaN values stop the process with a precondition failure.
@@ -324,7 +325,7 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
     /// The authentication mechanism to request.
     public var authentication: Authentication
 
-    /// The preferred read/write block size, in bytes, or `nil` for the library default.
+    /// The preferred read/write block size, in bytes, or `nil` for the library default, 2 MiB.
     ///
     /// Values larger than the connected server supports are clamped to ``SMBClient/maxReadSize`` and
     /// ``SMBClient/maxWriteSize``. A value of zero stops the process with a precondition failure.

@@ -112,13 +112,14 @@ public final class SMBFile: SMBFileProtocol {
 
     /// Reads up to `upTo` bytes from the file's current offset, and moves the offset past them.
     ///
-    /// A file opened for reading while a cache was attached reads what the cache holds first, and only the rest
-    /// from the server. A read that fails then leaves the file's current offset where it was.
+    /// More than one block is requested at a time, so a long read doesn't wait a round trip for each. A file opened for
+    /// reading while a cache was attached reads what the cache holds first, and only the rest from the server. A read
+    /// that fails leaves the file's current offset where it was.
     ///
     /// - Parameters:
     ///   - upTo: The maximum number of bytes to read. Must be greater than zero.
-    ///   - blockSize: The preferred transfer block size, or `nil` to use the server's maximum read size. Zero stops the
-    /// process.
+    ///   - blockSize: The preferred transfer block size, or `nil` for
+    /// ``SMBClient/acceptedReadBlockSize``. Zero stops the process.
     /// - Returns: The bytes read, or `nil` at the end of the file.
     /// - Throws: ``SMBMisuseError``, ``SMBError``, or `CancellationError`.
     public func read(upTo: FileSize, blockSize: FileSize? = nil) async throws -> Data? {
@@ -134,8 +135,8 @@ public final class SMBFile: SMBFileProtocol {
     /// The whole result is held in memory: read large files in parts with ``read(upTo:blockSize:)``, which this method
     /// otherwise behaves like.
     ///
-    /// - Parameter blockSize: The preferred transfer block size, or `nil` to use the server's maximum read size. Zero
-    /// stops the process.
+    /// - Parameter blockSize: The preferred transfer block size, or `nil` for
+    /// ``SMBClient/acceptedReadBlockSize``. Zero stops the process.
     /// - Returns: The bytes read, or `nil` when already at the end of the file.
     /// - Throws: ``SMBMisuseError``, ``SMBError``, or `CancellationError`.
     public func readAll(blockSize: FileSize? = nil) async throws -> Data? {
@@ -148,11 +149,12 @@ public final class SMBFile: SMBFileProtocol {
     /// Reads up to `upTo` bytes, or to the end of the file when `nil`, from the file's current offset.
     private func readFromCurrentOffset(upTo: FileSize?, blockSize: FileSize?) async throws -> Data? {
         try await connection.withOperation {
-            let chunkSize = connection.clampedReadBlockSize(blockSize ?? .max)
+            let chunkSize = connection.clampedReadBlockSize(blockSize)
             let context = try connection.requireContext()
             let handle = try requireHandle()
 
-            if consultsCache {
+            // A read of a single block takes the offset and moves it in one step, so concurrent ones never overlap.
+            if consultsCache || upTo.map({ $0 > chunkSize }) ?? true {
                 let data = try await readAtPositionThroughCache(
                     upTo: upTo,
                     chunkSize: chunkSize,
@@ -162,10 +164,11 @@ public final class SMBFile: SMBFileProtocol {
                 return data.isEmpty ? nil : data
             }
 
+            let upTo = upTo ?? chunkSize
             var result = Data()
-            while upTo.map({ FileSize(result.count) < $0 }) ?? true {
+            while FileSize(result.count) < upTo {
                 try Task.checkCancellation()
-                let byteCount = upTo.map { min($0 - FileSize(result.count), chunkSize) } ?? chunkSize
+                let byteCount = upTo - FileSize(result.count)
                 let data = try await Bridge.read(context: context, file: handle, count: Int(clamping: byteCount))
                 guard !data.isEmpty else { break }
                 result.append(data)
@@ -184,8 +187,8 @@ public final class SMBFile: SMBFileProtocol {
     /// - Parameters:
     ///   - upTo: The maximum number of bytes to read. Must be greater than zero.
     ///   - offset: The absolute file offset at which reading starts.
-    ///   - blockSize: The preferred transfer block size, or `nil` to use the server's maximum read size. Zero stops the
-    /// process.
+    ///   - blockSize: The preferred transfer block size, or `nil` for
+    /// ``SMBClient/acceptedReadBlockSize``. Zero stops the process.
     /// - Returns: The bytes read, fewer than `upTo` when the end of the file is reached, or `nil` when `offset` is at
     /// or past the end of the file.
     /// - Throws: ``SMBMisuseError``, ``SMBError``, or `CancellationError`.
@@ -199,7 +202,7 @@ public final class SMBFile: SMBFileProtocol {
             precondition(blockSize > 0, "blockSize must be greater than zero")
         }
         return try await connection.withOperation {
-            let chunkSize = connection.clampedReadBlockSize(blockSize ?? .max)
+            let chunkSize = connection.clampedReadBlockSize(blockSize)
             let context = try connection.requireContext()
             let handle = try requireHandle()
 
@@ -215,7 +218,7 @@ public final class SMBFile: SMBFileProtocol {
     }
 
     /// Reads up to `upTo` bytes from the server starting at `offset`, in blocks of `chunkSize`, without moving the
-    /// file's current offset.
+    /// file's current offset. Requests several blocks at a time when it takes more than one.
     ///
     /// - Returns: The bytes read, shorter than `upTo` at the end of the file.
     func readFromServer(
@@ -225,41 +228,159 @@ public final class SMBFile: SMBFileProtocol {
         context: Bridge.Context,
         handle: Bridge.FileHandle
     ) async throws -> Data {
-        var result = Data()
-        var remaining = upTo
-        var position = offset
+        guard upTo > chunkSize else {
+            return try await readBlock(count: upTo, at: offset, context: context, handle: handle)
+        }
 
-        while remaining > 0 {
-            try Task.checkCancellation()
-            let byteCount = min(remaining, chunkSize)
+        var result = Data()
+        // The part a short answer left out, until it is known whether the file ends there.
+        var missing: (offset: FileOffset, count: FileSize)?
+
+        try await withOrderedBlocks(window: SMBBlockWindow(blockSize: chunkSize)) { index in
+            let (start, overflow) = FileSize(index).multipliedReportingOverflow(by: chunkSize)
+            let lastOffset = FileOffset(Int64.max)
+            // The server judges the offset asked for, but blocks past the last one possible are not worth a request.
+            guard !overflow, start < upTo, index == 0 || (start <= lastOffset && offset <= lastOffset - start) else {
+                return FileBlock?.none
+            }
+            return FileBlock(offset: offset + start, count: min(chunkSize, upTo - start))
+        } process: { block in
             let data = try await Bridge.read(
                 context: context,
                 file: handle,
-                count: Int(clamping: byteCount),
+                count: Int(clamping: block.count),
+                offset: block.offset
+            )
+            return (block, data)
+        } consume: { block, data in
+            if let gap = missing {
+                // Nothing after the short block either: that was the end of the file.
+                guard !data.isEmpty else {
+                    missing = nil
+                    return false
+                }
+                missing = nil
+                let rest = try await self.readBlock(count: gap.count, at: gap.offset, context: context, handle: handle)
+                result.append(rest)
+                guard FileSize(rest.count) == gap.count else { return false }
+            }
+            guard !data.isEmpty else { return false }
+            result.append(data)
+            if FileSize(data.count) < block.count {
+                missing = (block.offset + FileOffset(data.count), block.count - FileSize(data.count))
+            }
+            return true
+        }
+
+        if let missing {
+            try await result.append(readBlock(
+                count: missing.count,
+                at: missing.offset,
+                context: context,
+                handle: handle
+            ))
+        }
+        return result
+    }
+
+    /// Part of the file, small enough for one request.
+    private struct FileBlock: Sendable {
+        let offset: FileOffset
+        let count: FileSize
+    }
+
+    /// Reads one block from the server, asking again for what a short answer leaves out.
+    ///
+    /// - Returns: The bytes read, shorter than `count` at the end of the file.
+    private func readBlock(
+        count: FileSize,
+        at offset: FileOffset,
+        context: Bridge.Context,
+        handle: Bridge.FileHandle
+    ) async throws -> Data {
+        var result = Data()
+        while FileSize(result.count) < count {
+            try Task.checkCancellation()
+            let (position, overflow) = offset.addingReportingOverflow(FileOffset(result.count))
+            guard !overflow else { break }
+            let data = try await Bridge.read(
+                context: context,
+                file: handle,
+                count: Int(clamping: count - FileSize(result.count)),
                 offset: position
             )
             guard !data.isEmpty else { break }
-            result.append(data)
-            remaining -= FileSize(data.count)
-            let (next, overflow) = position.addingReportingOverflow(FileOffset(data.count))
-            guard !overflow else { break }
-            position = next
+            if result.isEmpty {
+                result = data
+            }
+            else {
+                result.append(data)
+            }
         }
-
         return result
+    }
+
+    /// Writes `data` to the server starting at `offset`, in blocks of `chunkSize`, without moving the file's current
+    /// offset. Sends several blocks at a time when it takes more than one, and returns only once none is in flight.
+    ///
+    /// - Parameter onAcknowledged: Called with the number of bytes the server acknowledged, counted from the start of
+    /// `data`, each time it grows.
+    private func writeToServer(
+        _ data: Data,
+        at offset: FileOffset,
+        chunkSize: FileSize,
+        context: Bridge.Context,
+        handle: Bridge.FileHandle,
+        onAcknowledged: (Int) -> Void
+    ) async throws {
+        let total = data.count
+        // Smaller than the data, so it fits in an `Int`.
+        let blockLength = Int(min(chunkSize, FileSize(max(total, 1))))
+        var acknowledged = 0
+
+        try await withOrderedBlocks(window: SMBBlockWindow(blockSize: chunkSize)) { index in
+            let (start, overflow) = index.multipliedReportingOverflow(by: blockLength)
+            return overflow || start >= total ? nil : start ..< start + min(blockLength, total - start)
+        } process: { (block: Range<Int>) in
+            var written = 0
+            while written < block.count {
+                try Task.checkCancellation()
+                // Relative to startIndex: `data` may be a slice whose indices do not begin at zero.
+                let start = data.startIndex + block.lowerBound + written
+                let count = try await Bridge.write(
+                    context: context,
+                    file: handle,
+                    data: data[start ..< data.startIndex + block.upperBound],
+                    offset: offset + FileOffset(block.lowerBound + written)
+                )
+                guard count > 0 else { break }
+                written += count
+            }
+            return (block, written)
+        } consume: { block, written in
+            acknowledged += written
+            onAcknowledged(acknowledged)
+            guard written == block.count else {
+                throw SMBFileTransferErrors.shortWrite(expected: FileSize(total), actual: FileSize(acknowledged))
+            }
+            return true
+        }
     }
 
     /// Writes bytes to the file.
     ///
-    /// Data larger than the transfer block size is automatically split into accepted block sizes.
+    /// Data larger than the transfer block size is split into blocks, and several are sent at a time. If the write
+    /// fails, or its task is cancelled, blocks may be missing before others that reached the file, and the current
+    /// offset is left after the last byte before the first one missing. Bytes appended with ``SMBOpenFlags/append`` are
+    /// sent one block at a time instead, each to the end the file has by then.
     ///
     /// - Parameters:
     ///   - data: The bytes to write.
-    ///   - blockSize: The preferred transfer block size, or `nil` to use the server's maximum write size. Values above
-    /// the server maximum are clamped. Zero stops the process.
+    ///   - blockSize: The preferred transfer block size, or `nil` for
+    /// ``SMBClient/acceptedWriteBlockSize``. Values above the server maximum are clamped. Zero stops the process.
     /// - Returns: The total number of bytes written.
     /// - Throws: ``SMBMisuseError``, ``SMBFileTransferErrors/shortWrite(expected:actual:)``, ``SMBError``, or
-    /// `CancellationError`. Chunks written before cancellation stay written.
+    /// `CancellationError`. Blocks written before cancellation stay written.
     @discardableResult
     public func write(
         _ data: Data,
@@ -269,7 +390,7 @@ public final class SMBFile: SMBFileProtocol {
             precondition(blockSize > 0, "blockSize must be greater than zero")
         }
         return try await connection.withOperation {
-            let chunkSize = connection.clampedWriteBlockSize(blockSize ?? .max)
+            let chunkSize = connection.clampedWriteBlockSize(blockSize)
             let context = try connection.requireContext()
             let handle = try requireHandle()
 
@@ -293,6 +414,39 @@ public final class SMBFile: SMBFileProtocol {
             var inFlight = 0
 
             do {
+                // A write of a single block takes the offset and moves it in one step, so concurrent ones never
+                // overlap.
+                if !appends, data.count > maxChunk {
+                    let position = try await Bridge.seek(context: context, file: handle, offset: 0, whence: SEEK_CUR)
+                    try Self.validateEnd(of: data, at: position, operation: "smb2_write")
+                    inFlight = data.count
+                    defer { inFlight = data.count - written }
+                    let result: Result<Void, any Error>
+                    do {
+                        result = try await .success(writeToServer(
+                            data,
+                            at: position,
+                            chunkSize: chunkSize,
+                            context: context,
+                            handle: handle
+                        ) { written = $0 })
+                    }
+                    catch {
+                        result = .failure(error)
+                    }
+                    let end = position + FileOffset(written)
+                    if case .success = result {
+                        _ = try await Bridge.seek(context: context, file: handle, offset: end, whence: SEEK_SET)
+                    }
+                    else {
+                        // The connection may be gone; what failed is the write.
+                        await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+                            _ = try? await Bridge.seek(context: context, file: handle, offset: end, whence: SEEK_SET)
+                        }
+                    }
+                    try result.get()
+                }
+
                 while written < data.count {
                     try Task.checkCancellation()
                     let start = data.startIndex + written
@@ -344,14 +498,19 @@ public final class SMBFile: SMBFileProtocol {
     /// extends it; the server fills the gap as its file system does, usually with zeros. The ``SMBOpenFlags/append``
     /// option doesn't apply: the bytes always go to `offset`.
     ///
+    /// Writes in flight at the same time, from concurrent calls or the blocks of one, reach the file in any order:
+    /// don't
+    /// overlap the ranges of concurrent calls. After a write that failed, blocks may be missing before others that
+    /// reached the file.
+    ///
     /// - Parameters:
     ///   - data: The bytes to write.
     ///   - offset: The absolute file offset at which writing starts.
-    ///   - blockSize: The preferred transfer block size, or `nil` to use the server's maximum write size. Values above
-    /// the server maximum are clamped. Zero stops the process.
+    ///   - blockSize: The preferred transfer block size, or `nil` for
+    /// ``SMBClient/acceptedWriteBlockSize``. Values above the server maximum are clamped. Zero stops the process.
     /// - Returns: The total number of bytes written.
     /// - Throws: ``SMBMisuseError``, ``SMBFileTransferErrors/shortWrite(expected:actual:)``, ``SMBError``, or
-    /// `CancellationError`. Chunks written before cancellation stay written.
+    /// `CancellationError`. Blocks written before cancellation stay written.
     @discardableResult
     public func pwrite(
         _ data: Data,
@@ -362,14 +521,8 @@ public final class SMBFile: SMBFileProtocol {
             precondition(blockSize > 0, "blockSize must be greater than zero")
         }
         return try await connection.withOperation {
-            let chunkSize = connection.clampedWriteBlockSize(blockSize ?? .max)
-            guard FileSize(data.count) <= FileOffset.max - offset else {
-                throw SMBError.posix(
-                    code: POSIXErrorCode.EFBIG.rawValue,
-                    operation: "smb2_pwrite",
-                    message: "Write would end past the largest representable file offset"
-                )
-            }
+            let chunkSize = connection.clampedWriteBlockSize(blockSize)
+            try Self.validateEnd(of: data, at: offset, operation: "smb2_pwrite")
             let context = try connection.requireContext()
             let handle = try requireHandle()
             let snapshot = changeSnapshot
@@ -377,41 +530,24 @@ public final class SMBFile: SMBFileProtocol {
                 protectedWroteToFile.current = true
             }
 
-            // Index relative to startIndex: `data` may be a slice whose indices do not begin at zero.
-            let maxChunk = Int(min(chunkSize, FileSize(data.count)))
             var written = 0
-            // Bytes handed to a write call that has not returned, which may reach the file if it fails.
-            var inFlight = 0
-
             do {
-                while written < data.count {
-                    try Task.checkCancellation()
-                    let start = data.startIndex + written
-                    let end = min(start + maxChunk, data.endIndex)
-                    inFlight = end - start
-                    let count = try await Bridge.write(
-                        context: context,
-                        file: handle,
-                        data: data.subdata(in: start ..< end),
-                        offset: offset + FileOffset(written)
-                    )
-                    inFlight = 0
-                    guard count > 0 else {
-                        throw SMBFileTransferErrors.shortWrite(
-                            expected: FileSize(data.count),
-                            actual: FileSize(written)
-                        )
-                    }
-                    written += count
-                }
+                try await writeToServer(
+                    data,
+                    at: offset,
+                    chunkSize: chunkSize,
+                    context: context,
+                    handle: handle
+                ) { written = $0 }
             }
             catch {
+                // Any of the bytes not acknowledged may have reached the file.
                 await reportWrite(
                     data,
                     at: offset,
                     appends: false,
                     acknowledged: written,
-                    inFlight: inFlight,
+                    inFlight: data.count - written,
                     since: snapshot
                 )
                 throw error
@@ -426,6 +562,16 @@ public final class SMBFile: SMBFileProtocol {
                 since: snapshot
             )
             return FileSize(written)
+        }
+    }
+
+    private static func validateEnd(of data: Data, at offset: FileOffset, operation: String) throws {
+        guard FileSize(data.count) <= FileOffset.max - offset else {
+            throw SMBError.posix(
+                code: POSIXErrorCode.EFBIG.rawValue,
+                operation: operation,
+                message: "Write would end past the largest representable file offset"
+            )
         }
     }
 

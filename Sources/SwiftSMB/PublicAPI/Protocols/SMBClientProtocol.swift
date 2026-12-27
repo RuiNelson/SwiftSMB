@@ -268,7 +268,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     ///
     /// - Parameters:
     ///   - path: The path of the file.
-    ///   - blockSize: The preferred block size, or `nil` for the largest the server accepts.
+    ///   - blockSize: The preferred block size, or `nil` for the client's default.
     func loadFile(path: String, blockSize: FileSize?) async throws -> Data
 
     /// Writes data to a file.
@@ -277,7 +277,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     ///   - data: The bytes to write.
     ///   - path: The path of the file.
     ///   - flags: How to open the file. They must include ``SMBOpenFlags/write``.
-    ///   - blockSize: The preferred block size, or `nil` for the largest the server accepts.
+    ///   - blockSize: The preferred block size, or `nil` for the client's default.
     func dumpToFile(_ data: Data, path: String, flags: SMBOpenFlags, blockSize: FileSize?) async throws
 
     // MARK: Transfers
@@ -432,7 +432,7 @@ public extension SMBClientProtocol {
         try await openFile(flags, path: path, opLock: .none)
     }
 
-    /// Reads a whole file into memory, in the largest blocks the server accepts.
+    /// Reads a whole file into memory, in blocks of the client's default size.
     func loadFile(path: String) async throws -> Data {
         try await loadFile(path: path, blockSize: nil)
     }

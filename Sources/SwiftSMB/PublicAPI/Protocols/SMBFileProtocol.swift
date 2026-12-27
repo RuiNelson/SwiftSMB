@@ -28,13 +28,13 @@ public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
     ///
     /// - Parameters:
     ///   - upTo: The maximum number of bytes to read. Must be greater than zero.
-    ///   - blockSize: The preferred transfer block size, or `nil` for the largest the server accepts.
+    ///   - blockSize: The preferred transfer block size, or `nil` for the client's default.
     /// - Returns: The bytes read, or `nil` at the end of the file.
     func read(upTo: FileSize, blockSize: FileSize?) async throws -> Data?
 
     /// Reads from the current file offset to the end of the file.
     ///
-    /// - Parameter blockSize: The preferred transfer block size, or `nil` for the largest the server accepts.
+    /// - Parameter blockSize: The preferred transfer block size, or `nil` for the client's default.
     /// - Returns: The bytes read, or `nil` when already at the end of the file.
     func readAll(blockSize: FileSize?) async throws -> Data?
 
@@ -43,7 +43,7 @@ public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
     /// - Parameters:
     ///   - upTo: The maximum number of bytes to read. Must be greater than zero.
     ///   - offset: The file offset at which reading starts.
-    ///   - blockSize: The preferred transfer block size, or `nil` for the largest the server accepts.
+    ///   - blockSize: The preferred transfer block size, or `nil` for the client's default.
     /// - Returns: The bytes read, fewer than `upTo` when the end of the file is reached, or `nil` when `offset` is at
     /// or past the end of the file.
     func pread(upTo: FileSize, at offset: FileOffset, blockSize: FileSize?) async throws -> Data?
@@ -52,7 +52,7 @@ public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
     ///
     /// - Parameters:
     ///   - data: The bytes to write.
-    ///   - blockSize: The preferred transfer block size, or `nil` for the largest the server accepts.
+    ///   - blockSize: The preferred transfer block size, or `nil` for the client's default.
     /// - Returns: The number of bytes written.
     @discardableResult func write(_ data: Data, blockSize: FileSize?) async throws -> FileSize
 
@@ -61,7 +61,7 @@ public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
     /// - Parameters:
     ///   - data: The bytes to write.
     ///   - offset: The file offset at which writing starts.
-    ///   - blockSize: The preferred transfer block size, or `nil` for the largest the server accepts.
+    ///   - blockSize: The preferred transfer block size, or `nil` for the client's default.
     /// - Returns: The number of bytes written.
     @discardableResult func pwrite(
         _ data: Data,
@@ -107,27 +107,27 @@ public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
 }
 
 public extension SMBFileProtocol {
-    /// Reads up to `upTo` bytes from the current file offset, in the largest blocks the server accepts.
+    /// Reads up to `upTo` bytes from the current file offset, in blocks of the client's default size.
     func read(upTo: FileSize) async throws -> Data? {
         try await read(upTo: upTo, blockSize: nil)
     }
 
-    /// Reads from the current file offset to the end of the file, in the largest blocks the server accepts.
+    /// Reads from the current file offset to the end of the file, in blocks of the client's default size.
     func readAll() async throws -> Data? {
         try await readAll(blockSize: nil)
     }
 
-    /// Reads up to `upTo` bytes starting at `offset`, in the largest blocks the server accepts.
+    /// Reads up to `upTo` bytes starting at `offset`, in blocks of the client's default size.
     func pread(upTo: FileSize, at offset: FileOffset) async throws -> Data? {
         try await pread(upTo: upTo, at: offset, blockSize: nil)
     }
 
-    /// Writes `data` at the current file offset, in the largest blocks the server accepts.
+    /// Writes `data` at the current file offset, in blocks of the client's default size.
     @discardableResult func write(_ data: Data) async throws -> FileSize {
         try await write(data, blockSize: nil)
     }
 
-    /// Writes `data` starting at `offset`, in the largest blocks the server accepts.
+    /// Writes `data` starting at `offset`, in blocks of the client's default size.
     @discardableResult func pwrite(_ data: Data, at offset: FileOffset) async throws -> FileSize {
         try await pwrite(data, at: offset, blockSize: nil)
     }

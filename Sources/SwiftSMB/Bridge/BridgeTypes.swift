@@ -15,6 +15,11 @@ extension Bridge {
         /// The serial queue that owns `raw`.
         let queue = DispatchQueue(label: "com.ruinelson.SwiftSMB.bridge.context")
 
+        /// The batch overlapped requests can still join, or `nil`. Everything is enqueued on `queue` under this lock,
+        /// by
+        /// ``enqueue(_:)`` and ``enqueueOverlapped(_:)``, so requests run in the order they were made.
+        let protectedOpenBatch = Protected<OverlappedBatch?>(nil, label: "com.ruinelson.SwiftSMB.bridge.context.batch")
+
         /// Whether `raw` has not been destroyed yet. Mutated on `queue`, and safe to observe from public handles.
         private let protectedLiveness = Protected(true, label: "com.ruinelson.SwiftSMB.bridge.context.liveness")
         var isAlive: Bool {

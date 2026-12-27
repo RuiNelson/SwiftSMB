@@ -62,7 +62,8 @@ let connection = try await SMBClient(
 ```
 
 Use ``SMBClient/timeout`` to read or change the timeout for subsequent operations on an existing connection. Assign
-`.infinity` to disable command timeouts. Establishing a connection always has a deadline: the configured timeout when
+`.infinity` to disable command timeouts. For transfers, blocks of data and metadata queries, the timeout is how long the
+connection may go without progress, not how long each block may take. Establishing a connection always has a deadline: the configured timeout when
 it is finite, otherwise 30 seconds.
 
 ```swift
@@ -117,8 +118,10 @@ The server always has the final word: a stricter level only rejects such names b
 
 ## Running operations in parallel
 
-Operations on a connection run one at a time, in the order they were requested. Open separate connections to run
-operations in parallel. ``SMBClient/fork()`` opens another connection to the same share, with the same
+Operations on a connection run one at a time, in the order they were requested. The exceptions are ``SMBClient/stat(path:)``,
+``SMBFile/pread(upTo:at:blockSize:)`` and ``SMBFile/pwrite(_:at:blockSize:)``: those requested together, from a task group
+for example, are sent together, which saves a round trip for each. Open separate connections to run other operations in
+parallel. ``SMBClient/fork()`` opens another connection to the same share, with the same
 credentials and configuration:
 
 ```swift

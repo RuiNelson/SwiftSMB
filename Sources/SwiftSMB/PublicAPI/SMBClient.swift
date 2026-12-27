@@ -11,7 +11,10 @@ import PathWorks
 /// operations on a single connected share.
 ///
 /// Operations on one connection run one at a time, in the order they were requested, on a queue owned by the
-/// connection. Use separate connections to run operations in parallel.
+/// connection. Use separate connections to run operations in parallel. Metadata queries (``stat(path:)`` and
+/// ``SMBFile/stat``) and positional reads and writes (``SMBFile/pread(upTo:at:blockSize:)`` and
+/// ``SMBFile/pwrite(_:at:blockSize:)``) are the exception: concurrent ones share the connection instead of waiting for
+/// each other, as do the blocks of a transfer.
 ///
 /// Using the client after ``close()`` is an ``SMBMisuseError``: a debug build stops there with an assertion failure,
 /// and a release build throws it.
@@ -94,7 +97,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
 
     /// The default read block size accepted by the server.
     ///
-    /// This value is the configured ``SMBConfiguration/blockSize``, or the library default (64 KiB), clamped to
+    /// This value is the configured ``SMBConfiguration/blockSize``, or the library default (2 MiB), clamped to
     /// ``maxReadSize``.
     public var acceptedReadBlockSize: FileSize {
         clampedReadBlockSize(nil)
@@ -102,7 +105,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
 
     /// The default write block size accepted by the server.
     ///
-    /// This value is the configured ``SMBConfiguration/blockSize``, or the library default (64 KiB), clamped to
+    /// This value is the configured ``SMBConfiguration/blockSize``, or the library default (2 MiB), clamped to
     /// ``maxWriteSize``.
     public var acceptedWriteBlockSize: FileSize {
         clampedWriteBlockSize(nil)
@@ -277,7 +280,9 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// operating system gives up on the TCP connection. A later ``startKeepAlive(_:)`` imposes a timeout again.
     ///
     /// The command timeout is also how long a blocking ``SMBFile/lock(_:nonBlocking:range:)`` waits; `.infinity` lets
-    /// it wait indefinitely.
+    /// it wait indefinitely. For transfers, reads and writes of several blocks, and metadata queries, it is how long
+    /// the
+    /// connection may go without progress, so a large block over a slow link does not exceed it.
     public var timeout: TimeInterval {
         get {
             guard !closed else {

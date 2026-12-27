@@ -17,7 +17,7 @@ class Bridge {
     // reseeds the process-wide `srandom` state. (Client contexts no longer go on libsmb2's active-context list.)
     //
     // Blocking libsmb2 calls never run on the Swift concurrency cooperative pool: callers suspend while the work runs
-    // on the context queue.
+    // on the context queue. Positional reads and writes, and stats, overlap instead (`Bridge-Overlapped.swift`).
 
     /// Serializes libsmb2 calls that mutate process-wide state.
     private static let lifecycleLock = Protected((), label: "com.ruinelson.SwiftSMB.bridge.lifecycle")
@@ -33,14 +33,17 @@ class Bridge {
     ) async throws -> T {
         let assertsOnMisuse = SMBMisuseScope.assertsOnMisuse
         return try await withCheckedThrowingContinuation { continuation in
-            context.queue.async {
+            context.enqueue {
                 guard context.isAlive else {
                     smbMisuseAssertion(.clientUsedAfterClosing, asserts: assertsOnMisuse)
                     continuation.resume(throwing: SMBMisuseError.clientUsedAfterClosing)
                     return
                 }
-                clearError(context: context)
-                continuation.resume(with: Result { try body() })
+                continuation.resume(with: Result {
+                    try settleWithdrawnRequests(context: context)
+                    clearError(context: context)
+                    return try body()
+                })
             }
         }
     }
@@ -58,8 +61,8 @@ class Bridge {
     ///
     /// `body` is skipped if the context has been destroyed by the time it runs.
     static func performInBackground(context: Context, _ body: @escaping @Sendable () -> Void) {
-        context.queue.async {
-            guard context.isAlive else {
+        context.enqueue {
+            guard context.isAlive, (try? settleWithdrawnRequests(context: context)) != nil else {
                 return
             }
             body()
@@ -69,7 +72,7 @@ class Bridge {
     /// Waits until every operation already enqueued on the context has finished.
     static func waitForPendingOperations(context: Context) async {
         await withCheckedContinuation { continuation in
-            context.queue.async {
+            context.enqueue {
                 continuation.resume()
             }
         }
@@ -800,46 +803,6 @@ class Bridge {
         return bytesWritten
     }
 
-    /// Reads up to `count` bytes from a file at an explicit offset.
-    ///
-    /// - Returns: The bytes read. An empty value indicates end of file.
-    static func read(context: Context, file: FileHandle, count: Int, offset: FileOffset) async throws -> Data {
-        let byteCount = try count.asUInt32(operation: "smb2_pread")
-        return try await perform(context: context) {
-            let raw = try file.requireRaw()
-            guard byteCount > 0 else { return Data() }
-            let previousOffset = try _seek(context: context, file: file, offset: 0, whence: SEEK_CUR)
-            defer {
-                if context.isAlive {
-                    _ = smb2_lseek(context.raw, raw, Int64(previousOffset), SEEK_SET, nil)
-                }
-            }
-            return try readData(count: count, context: context, operation: "smb2_pread") {
-                smb2_pread_async(context.raw, raw, $0, byteCount, offset, $1, $2)
-            }
-        }
-    }
-
-    /// Writes bytes to a file at an explicit offset.
-    ///
-    /// - Returns: The number of bytes the server accepted, which may be fewer than `data.count`.
-    static func write(context: Context, file: FileHandle, data: Data, offset: FileOffset) async throws -> Int {
-        let byteCount = try data.count.asUInt32(operation: "smb2_pwrite")
-        return try await perform(context: context) {
-            let raw = try file.requireRaw()
-            guard byteCount > 0 else { return 0 }
-            let previousOffset = try _seek(context: context, file: file, offset: 0, whence: SEEK_CUR)
-            defer {
-                if context.isAlive {
-                    _ = smb2_lseek(context.raw, raw, Int64(previousOffset), SEEK_SET, nil)
-                }
-            }
-            return try writeData(data, context: context, operation: "smb2_pwrite") {
-                smb2_pwrite_async(context.raw, raw, $0, byteCount, offset, $1, $2)
-            }
-        }
-    }
-
     /// Reads up to `count` bytes from the current file offset.
     ///
     /// - Returns: The bytes read. An empty value indicates end of file.
@@ -1231,21 +1194,6 @@ class Bridge {
         }
     }
 
-    private static func _fileStatistics(context: Context, file: FileHandle) throws -> Stat {
-        let raw = try file.requireRaw()
-        let stat = try performOutput(smb2_stat_64(), context: context, operation: "smb2_fstat") {
-            smb2_fstat_async(context.raw, raw, $0, $1, $2)
-        }
-        return Stat(stat)
-    }
-
-    /// Returns file statistics for an open file handle.
-    static func fileStatistics(context: Context, file: FileHandle) async throws -> Stat {
-        try await perform(context: context) {
-            try _fileStatistics(context: context, file: file)
-        }
-    }
-
     private static func _fileStatistics(context: Context, path: String) throws -> Stat {
         let stat = try performOutput(
             smb2_stat_64(),
@@ -1255,13 +1203,6 @@ class Bridge {
             path.withCString { smb2_stat_async(context.raw, $0, pointer, callback, data) }
         }
         return Stat(stat)
-    }
-
-    /// Returns file statistics for a path.
-    static func fileStatistics(context: Context, path: String) async throws -> Stat {
-        try await perform(context: context) {
-            try _fileStatistics(context: context, path: path)
-        }
     }
 
     private static func _rename(context: Context, oldPath: String, newPath: String) throws {

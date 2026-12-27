@@ -7,7 +7,8 @@ A client connected to one share on an SMB server.
 ``init(_:share:credentials:configuration:)`` connects and authenticates, so a client that exists is connected, and
 every operation after that goes through it: listing, reading, writing, copying, watching, and the rest.
 
-Operations on one client run one at a time, in the order they were requested. To run work in parallel, open more
+Operations on one client run one at a time, in the order they were requested, except metadata queries and positional
+reads and writes, which share the connection when they are requested together. To run other work in parallel, open more
 connections with ``fork()``. A client disconnects by itself when nothing refers to it any more, but calling
 ``close()`` makes the end of its life explicit.
 

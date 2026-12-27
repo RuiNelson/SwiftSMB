@@ -144,7 +144,7 @@ let metadata = try await connection.imageMetadata(
 )
 ```
 
-Every read and write is split into blocks the size of the server's maximum read or write size.
+Every read and write is split into blocks of the client's default size, `SMBConfiguration.blockSize` or 2 MiB.
 
 ## Errors
 
