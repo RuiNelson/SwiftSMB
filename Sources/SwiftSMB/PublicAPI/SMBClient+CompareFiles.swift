@@ -5,7 +5,7 @@ import Foundation
 /// The files are divided into the fewest blocks of at most `maximumBlockSize` bytes, all of the same size give or
 /// take one byte, so no short block is left at the end. The order matters only when `minimumCoverage` is below
 /// `1.0`, where it decides which part of the files the comparison covers before it stops.
-public enum SMBFileCompareScan: Equatable, Sendable {
+public enum SMBFileCompareScan: Equatable, Hashable, Sendable {
     /// Compares the blocks from the first to the last.
     case startToEnd
 
@@ -82,8 +82,10 @@ public extension SMBClient {
                     maximumBlockSize: maximumBlockSize,
                     minimumCoverage: minimumCoverage
                 ).run { offset, length in
-                    let a = try await fileA.pread(upTo: length, at: offset)
-                    let b = try await fileB.pread(upTo: length, at: offset)
+                    guard let a = try await fileA.pread(upTo: length, at: offset),
+                          let b = try await fileB.pread(upTo: length, at: offset) else {
+                        return false
+                    }
 
                     // A file that changed size under the comparison reads short; that is a difference.
                     return a.count == length && a == b
@@ -156,6 +158,9 @@ public extension SMBClient {
                     let remoteBlock = try await remoteFile.pread(upTo: length, at: offset)
                     let localData = try await localBlock
 
+                    guard let remoteBlock else {
+                        return false
+                    }
                     // A file that changed size under the comparison reads short; that is a difference.
                     return localData.count == length && localData == remoteBlock
                 }
@@ -174,13 +179,7 @@ public extension SMBClient {
 private extension SMBClient {
     /// The size of the regular file at `path`, or `nil` when nothing exists there or it isn't a regular file.
     func regularFileSize(at path: String) async throws -> FileSize? {
-        do {
-            let stat = try await stat(path: path)
-            return stat.type == .file ? stat.size : nil
-        }
-        catch let error as SMBError where error.isPathNotFound {
-            return nil
-        }
+        try await statFile(path: path)?.size
     }
 }
 

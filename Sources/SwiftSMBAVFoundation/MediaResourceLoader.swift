@@ -7,7 +7,7 @@
     /// Answers AVFoundation's byte-range requests for one SMB file.
     ///
     /// Each loading request is served by its own task. All tasks share a single read-only file handle and read with
-    /// ``SMBFile/pread(upTo:at:transferChunkSize:)``, which never moves the handle's offset.
+    /// ``SMBFile/pread(upTo:at:blockSize:)``, which never moves the handle's offset.
     ///
     /// AVFoundation doesn't cancel the requests of an asset it releases, so the tasks never retain the loader:
     /// releasing the asset releases the loader, and `deinit` cancels the tasks.
@@ -99,11 +99,13 @@
                     let end = range.toEnd ? file.size : min(range.end, file.size)
                     while offset < end {
                         try Task.checkCancellation()
-                        let data = try await file.handle.pread(
+                        guard !file.handle.closed else {
+                            throw SMBError.connectionClosed
+                        }
+                        guard let data = try await file.handle.pread(
                             upTo: min(file.blockSize, end - offset),
                             at: offset
-                        )
-                        guard !data.isEmpty else { break }
+                        ) else { break }
                         onQueue(request) { $0.dataRequest?.respond(with: data) }
                         offset += FileOffset(data.count)
                     }
@@ -137,6 +139,26 @@
         /// AVFoundation keeps only the code of that error and reads it as a POSIX code, so an ``SMBError`` becomes the
         /// POSIX error that matches it.
         private static func loadingError(for error: any Error) -> any Error {
+            if error is SMBMisuseError {
+                return NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTCONN))
+            }
+            if let transferError = error as? SMBFileTransferErrors {
+                let code: Int32 = switch transferError {
+                case .remoteFileNotFound, .remoteDirectoryNotFound, .localFileNotFound:
+                    ENOENT
+                case .remotePathIsADirectory:
+                    EISDIR
+                case .remotePathIsAFile:
+                    ENOTDIR
+                case .remoteFileAlreadyExists, .localFileAlreadyExists:
+                    EEXIST
+                case .transferCancelled:
+                    ECANCELED
+                case .shortRead, .shortWrite:
+                    EIO
+                }
+                return NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+            }
             guard let error = error as? SMBError else {
                 return error
             }
@@ -162,11 +184,15 @@
         }
 
         func prepared() async throws -> Prepared {
+            guard !connection.closed else {
+                throw SMBError.connectionClosed
+            }
             let task = opening ?? Task { [connection, path] in
                 let handle = try await connection.openFile([.read], path: path)
-                return try await Prepared(
+                let size = try await handle.stat.size
+                return Prepared(
                     handle: handle,
-                    size: handle.stat.size,
+                    size: size,
                     blockSize: connection.acceptedReadBlockSize
                 )
             }

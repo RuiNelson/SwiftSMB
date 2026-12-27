@@ -15,10 +15,10 @@ struct CacheReportsTests {
             connection.attachCache(cache)
 
             // A stat and a listing missed, then answered, and a listing the server fails.
-            let stat = try await connection.stat(path: file)
+            let stat = try #require(try await connection.stat(path: file))
             _ = try await connection.listDirectory(path: directory)
             await cache.answerStat(.doesNotExist, path: file)
-            _ = try await connection.itemExists(path: file)
+            _ = try await connection.statFile(path: file)
             await cache.answerListing([], path: directory)
             _ = try await connection.listDirectory(path: directory)
             await #expect(throws: (any Error).self) {
@@ -46,7 +46,7 @@ struct CacheReportsTests {
             _ = await Result { try await cancelled.value }
             try await handle.close()
 
-            #expect(atEnd.isEmpty)
+            #expect(atEnd == nil)
             #expect(await cache.requestContractViolations() == [])
             #expect(await cache.requestCalls.count > 20)
         }
@@ -212,7 +212,7 @@ struct CacheReportsTests {
             await cache.holdNextStore()
             let stat = Task { try await handle.stat }
             await cache.waitForHeldStore()
-            try await fork.changeDate(path: path, write: Date(timeIntervalSince1970: 1_000_000))
+            try await fork.changeDate(path: path, modification: Date(timeIntervalSince1970: 1_000_000))
             await cache.releaseHeldStore()
             _ = try await stat.value
             let afterStat = await cache.events
@@ -300,9 +300,8 @@ struct CacheReportsTests {
             try await writer.close()
             #expect(!writer.hasCacheAttached())
             await cache.reset()
-            let closed = await Result { try await handle.close() }
+            try await handle.close()
 
-            #expect(!closed.succeeded)
             #expect(handle.closed)
             #expect(await cache.events == [.invalidate(path: path)])
             #expect(await cache.requestContractViolations() == [])

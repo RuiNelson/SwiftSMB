@@ -112,7 +112,7 @@ let observation = item.observe(\.status) { item, _ in
 ## Performance notes
 
 - All requests from AVFoundation share one read-only file handle and read with `SMBFile.pread(upTo:at:)`, in
-  blocks of `SMBClient.acceptedReadBlockSize`. Set `SMBConfiguration.transferBlockSize` to tune it.
+  blocks of `SMBClient.acceptedReadBlockSize`. Set `SMBConfiguration.blockSize` to tune it.
 - Operations on one connection run one after another, so playback shares the connection with anything else you do on
   it. Use a separate connection for playback, such as one from `SMBClient.fork()`, if you run large transfers at
   the same time.

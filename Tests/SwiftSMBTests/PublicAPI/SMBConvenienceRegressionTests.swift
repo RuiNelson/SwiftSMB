@@ -57,7 +57,7 @@ struct SMBConvenienceRegressionTests {
         let disconnection = GracefulDisconnectRequest()
 
         try await connection
-            .upload(from: local, to: remote, overwrite: true, maxBlockSize: 256) { transferred, total, _, _ in
+            .upload(from: local, to: remote, overwrite: true, bufferSize: 256) { transferred, total, _, _ in
                 if transferred == 256 {
                     #expect(transferred < total)
                     disconnection.request(on: connection)
@@ -92,14 +92,14 @@ struct SMBConvenienceRegressionTests {
         try expected.write(to: local)
 
         let uploadBlocks = TransferProgressValues()
-        try await connection.upload(from: local, to: remote, maxBlockSize: 16) { transferred, _, _, _ in
+        try await connection.upload(from: local, to: remote, bufferSize: 16) { transferred, _, _, _ in
             uploadBlocks.append(transferred)
             return true
         }
         #expect(uploadBlocks.snapshot == [16, 19])
 
         let downloadBlocks = TransferProgressValues()
-        try await connection.download(from: remote, to: downloaded, maxBlockSize: 16) { transferred, _, _, _ in
+        try await connection.download(from: remote, to: downloaded, bufferSize: 16) { transferred, _, _, _ in
             downloadBlocks.append(transferred)
             return true
         }
@@ -147,9 +147,9 @@ struct SMBConvenienceRegressionTests {
         try Data(repeating: 0x42, count: 64).write(to: local)
         defer { try? FileManager.default.removeItem(at: local) }
 
-        await #expect(throws: SMBError.self) {
+        await #expect(throws: SMBFileTransferErrors.shortRead(expected: 64, actual: 4)) {
             try await connection
-                .upload(from: local, to: remote, overwrite: true, maxBlockSize: 4) { transferred, _, _, _ in
+                .upload(from: local, to: remote, overwrite: true, bufferSize: 4) { transferred, _, _, _ in
                     if transferred == 4 {
                         do {
                             let handle = try FileHandle(forWritingTo: local)
@@ -179,7 +179,7 @@ struct SMBConvenienceRegressionTests {
         let expected = Data([1, 2, 3, 4])
         try expected.write(to: local)
 
-        try await connection.upload(from: local, to: remote, maxBlockSize: 2) { transferred, total, _, _ in
+        try await connection.upload(from: local, to: remote, bufferSize: 2) { transferred, total, _, _ in
             #expect(total == 4)
             #expect(transferred <= total)
             if transferred == 2 {
@@ -211,7 +211,7 @@ struct SMBConvenienceRegressionTests {
                 to: directory + "/one/file.bin"
             ) { _, _, _, _ in true }
         }
-        await #expect(try connection.itemExists(path: directory) == .false)
+        await #expect(try connection.stat(path: directory) == nil)
     }
 
     @Test("an already cancelled recursive removal preserves a file and empty directory")
@@ -234,8 +234,8 @@ struct SMBConvenienceRegressionTests {
             }
             await #expect(throws: CancellationError.self) { try await task.value }
         }
-        await #expect(try connection.itemExists(path: directory) == .directory)
-        await #expect(try connection.itemExists(path: file) == .file)
+        await #expect(try connection.statDirectory(path: directory) != nil)
+        await #expect(try connection.statFile(path: file) != nil)
     }
 
     @Test("an already cancelled directory read leaves the stream untouched")
@@ -339,19 +339,19 @@ struct SMBConvenienceRegressionTests {
 
         for name in Self.ntfsOnlyNames {
             await #expect(throws: SMBError.invalidArgument(
-                cause: .invalidPathComponent(name),
-                onOperation: .smbClientDumpToFile
+                .invalidPathComponent(name),
+                operation: "SMBClient.dumpToFile"
             )) {
                 try await connection.dumpToFile(Data(name.utf8), path: parent + "/" + name)
             }
             await #expect(throws: SMBError.invalidArgument(
-                cause: .invalidPathComponent(name),
-                onOperation: .smb2Mkdir
+                .invalidPathComponent(name),
+                operation: "SMBClient.createDirectory"
             )) {
                 try await connection.createDirectory(path: parent + "/" + name)
             }
         }
-        let listed = try await connection.listDirectory(path: parent).filter { $0.name != "." && $0.name != ".." }
+        let listed = try await connection.listDirectory(path: parent)
         #expect(listed.isEmpty)
     }
 
@@ -370,8 +370,8 @@ struct SMBConvenienceRegressionTests {
         defer { try? await smb.delete(path: parent) }
 
         await #expect(throws: SMBError.invalidArgument(
-            cause: .invalidPathComponent(name),
-            onOperation: .smbClientDumpToFile
+            .invalidPathComponent(name),
+            operation: "SMBClient.dumpToFile"
         )) {
             try await unix.dumpToFile(Data(), path: parent + "/" + name)
         }
@@ -403,7 +403,7 @@ private func convenienceRegressionConnection() async throws -> SMBClient {
     try await SMBClient(
         SMBLocation(host: testServerHost),
         share: TestShare.public,
-        configuration: SMBConfiguration(transferBlockSize: 4)
+        configuration: SMBConfiguration(blockSize: 4)
     )
 }
 

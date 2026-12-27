@@ -30,25 +30,10 @@ struct SMBConnectionFileTests {
 
         let file = try await connection.openFile([.write, .create, .truncate], path: path)
         // Chunk size 3 forces multiple write iterations over the slice.
-        try await file.write(slice, transferChunkSize: 3)
+        try await file.write(slice, blockSize: 3)
         try await file.close()
 
         await #expect(try connection.loadFile(path: path) == Data("payload".utf8))
-    }
-
-    @Test("write rejects an empty chunk size") func writeRejectsEmptyChunkSize() async throws {
-        let connection = try await publicFileConnection()
-        defer { try? await connection.close() }
-
-        let path = uniquePath("badchunk") + ".bin"
-        defer { try? await connection.deleteFile(path: path) }
-
-        let file = try await connection.openFile([.write, .create, .truncate], path: path)
-        defer { try? await file.close() }
-
-        await #expect(throws: SMBError.self) {
-            try await file.write(Data("x".utf8), transferChunkSize: 0)
-        }
     }
 
     @Test("copyFile throws when destination exists") func copyFileThrowsWhenDestinationExists() async throws {
@@ -60,7 +45,7 @@ struct SMBConnectionFileTests {
 
         try await connection.dumpToFile(Data("WRONG CONTENT".utf8), path: destPath)
 
-        await #expect(throws: SMBError.self) {
+        await #expect(throws: SMBFileTransferErrors.remoteFileAlreadyExists(path: destPath)) {
             try await connection.copyFile(from: TestContent.helloPath, to: destPath)
         }
     }
@@ -80,7 +65,7 @@ struct SMBConnectionFileTests {
 
         try await connection.copyFile(from: sourcePath, to: destPath)
 
-        let stat = try await connection.stat(path: destPath)
+        let stat = try #require(try await connection.stat(path: destPath))
         #expect(stat.type == .file)
         #expect(stat.size == 0)
     }
@@ -129,13 +114,10 @@ struct SMBConnectionFileTests {
         let destPath = uniquePath("copy-dir") + ".txt"
         defer { try? await connection.deleteFile(path: destPath) }
 
-        await #expect(throws: SMBError.invalidArgument(
-            cause: .remotePathIsNotAFile,
-            onOperation: .smbClientCopyFile
-        )) {
+        await #expect(throws: SMBFileTransferErrors.remotePathIsADirectory(path: TestContent.testdirPath)) {
             try await connection.copyFile(from: TestContent.testdirPath, to: destPath)
         }
-        await #expect(try connection.itemExists(path: destPath) == .false)
+        await #expect(try connection.stat(path: destPath) == nil)
     }
 
     @Test("makeLink with isDirectory creates a directory link or leaves nothing behind")
@@ -157,7 +139,7 @@ struct SMBConnectionFileTests {
             try await connection.createSymLink(path: linkPath, destination: directoryPath, isDirectory: true)
         }
         catch is SMBError {
-            #expect(try await connection.itemExists(path: linkPath) == .false)
+            #expect(try await connection.stat(path: linkPath) == nil)
             return
         }
 
@@ -225,7 +207,7 @@ struct SMBConnectionFileTests {
         await #expect(throws: SMBError.self) {
             try await connection.createSymLink(path: linkPath, destination: "anything")
         }
-        #expect(try await connection.itemExists(path: linkPath) == .false)
+        #expect(try await connection.stat(path: linkPath) == nil)
     }
 
     @Test("stat reports attributes and no reparse tag for a regular file") func statRegularFileAttributes(
@@ -233,7 +215,7 @@ struct SMBConnectionFileTests {
         let connection = try await publicFileConnection()
         defer { try? await connection.close() }
 
-        let stat = try await connection.stat(path: TestContent.helloPath)
+        let stat = try #require(try await connection.stat(path: TestContent.helloPath))
         #expect(stat.type == .file)
         #expect(!stat.attributes.contains(.directory))
         #expect(!stat.attributes.contains(.reparsePoint))
@@ -244,7 +226,7 @@ struct SMBConnectionFileTests {
         let connection = try await publicFileConnection()
         defer { try? await connection.close() }
 
-        let stat = try await connection.stat(path: TestContent.subdirPath)
+        let stat = try #require(try await connection.stat(path: TestContent.subdirPath))
         #expect(stat.type == .directory)
         #expect(stat.attributes.contains(.directory))
         #expect(stat.reparseTag == nil)
@@ -300,8 +282,8 @@ struct SMBConnectionFileTests {
         try await connection.changeDate(
             path: path,
             creation: epoch,
+            modification: epoch.addingTimeInterval(120),
             change: epoch.addingTimeInterval(60),
-            write: epoch.addingTimeInterval(120),
             access: epoch.addingTimeInterval(180)
         )
 
@@ -370,7 +352,7 @@ struct SMBConnectionFileTests {
         let readBack = try await connection.loadFile(path: path)
         #expect(readBack == content)
 
-        let stat = try await connection.stat(path: path)
+        let stat = try #require(try await connection.stat(path: path))
         #expect(stat.type == .file)
         #expect(stat.size == content.count)
     }
@@ -385,11 +367,11 @@ struct SMBConnectionFileTests {
 
         try await file.seek(offset: 2, from: .start)
         // Chunk size 2 forces multiple positional reads.
-        let data = try await file.pread(upTo: 3, at: 7, transferChunkSize: 2)
+        let data = try #require(try await file.pread(upTo: 3, at: 7, blockSize: 2))
         #expect(Array(data) == Array(TestContent.helloBytes[7 ..< 10]))
         #expect(try await file.seek(offset: 0, from: .current) == 2)
 
-        let rest = try await file.read(upTo: 3)
+        let rest = try #require(try await file.read(upTo: 3))
         #expect(Array(rest) == Array(TestContent.helloBytes[2 ..< 5]))
     }
 
@@ -401,13 +383,12 @@ struct SMBConnectionFileTests {
         defer { try? await file.close() }
 
         let size = UInt64(TestContent.helloBytes.count)
-        let tail = try await file.pread(upTo: 100, at: size - 3)
+        let tail = try #require(try await file.pread(upTo: 100, at: size - 3))
         #expect(Array(tail) == Array(TestContent.helloBytes.suffix(3)))
-        #expect(try await file.pread(upTo: 100, at: size).isEmpty)
-        #expect(try await file.pread(upTo: 100, at: size + 10).isEmpty)
-        #expect(try await file.pread(upTo: 0, at: 0).isEmpty)
+        #expect(try await file.pread(upTo: 100, at: size) == nil)
+        #expect(try await file.pread(upTo: 100, at: size + 10) == nil)
         #expect(try await file.pread(upTo: .max, at: 0) == Data(TestContent.helloBytes))
-        #expect(try await file.pread(upTo: 100, at: 0, transferChunkSize: .max) == Data(TestContent.helloBytes))
+        #expect(try await file.pread(upTo: 100, at: 0, blockSize: .max) == Data(TestContent.helloBytes))
     }
 
     @Test("seek counts forward from its origin, and goes back from the start")
@@ -453,11 +434,11 @@ struct SMBConnectionFileTests {
         let results = try await withThrowingTaskGroup(of: (Range<Int>, Data).self) { group in
             for range in ranges {
                 group.addTask {
-                    let data = try await file.pread(
+                    let data = try #require(try await file.pread(
                         upTo: FileSize(range.count),
                         at: UInt64(range.lowerBound),
-                        transferChunkSize: 1000
-                    )
+                        blockSize: 1000
+                    ))
                     return (range, data)
                 }
             }
@@ -484,7 +465,7 @@ struct SMBConnectionFileTests {
         try await file.write(Data("0123456789".utf8))
         try await file.seek(offset: 2, from: .start)
         // Chunk size 2 forces multiple positional writes.
-        #expect(try await file.pwrite(Data("abcde".utf8), at: 4, transferChunkSize: 2) == 5)
+        #expect(try await file.pwrite(Data("abcde".utf8), at: 4, blockSize: 2) == 5)
         #expect(try await file.seek(offset: 0, from: .current) == 2)
         #expect(try await file.pwrite(Data(), at: 100) == 0)
         #expect(try await file.pwrite(Data([9]), at: 12) == 1)
@@ -508,7 +489,7 @@ struct SMBConnectionFileTests {
         try await withThrowingTaskGroup(of: Void.self) { group in
             for range in ranges {
                 group.addTask {
-                    try await file.pwrite(content[range], at: UInt64(range.lowerBound), transferChunkSize: 1000)
+                    try await file.pwrite(content[range], at: UInt64(range.lowerBound), blockSize: 1000)
                 }
             }
             try await group.waitForAll()

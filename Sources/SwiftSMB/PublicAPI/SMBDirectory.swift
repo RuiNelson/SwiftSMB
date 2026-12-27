@@ -1,5 +1,30 @@
+import Foundation
+
 /// An open directory handle on an SMB share.
-public final class SMBDirectory: Sendable {
+///
+/// Iterate a directory directly with `for try await`, or step through it with ``readNext()``, ``tell()``,
+/// ``seek(to:)``, and ``rewind()``. Using a directory handle after its ``close()``, or after its client's, is an
+/// ``SMBMisuseError``.
+public final class SMBDirectory: Identifiable, AsyncSequence, Sendable {
+    public typealias Element = SMBDirectoryEntry
+
+    /// An iterator that reads entries from an ``SMBDirectory`` using ``SMBDirectory/readNext()``.
+    public struct AsyncIterator: AsyncIteratorProtocol {
+        private let directory: SMBDirectory
+
+        init(directory: SMBDirectory) {
+            self.directory = directory
+        }
+
+        public mutating func next() async throws -> SMBDirectoryEntry? {
+            try Task.checkCancellation()
+            return try await directory.readNext()
+        }
+    }
+
+    /// Tells this directory handle apart from any other.
+    public let id = Foundation.UUID()
+
     /// The path used to open the directory.
     public let path: String
 
@@ -26,9 +51,14 @@ public final class SMBDirectory: Sendable {
     }
 
     deinit {
-        if let handle = takeHandle(), let context = try? connection.requireContext() {
+        if let handle = takeHandle(), let context = connection.currentLiveContext() {
             Bridge.closeDirInBackground(context: context, directory: handle)
         }
+    }
+
+    /// Returns an asynchronous iterator over the remaining entries in this directory stream.
+    public func makeAsyncIterator() -> AsyncIterator {
+        AsyncIterator(directory: self)
     }
 
     /// A Boolean value indicating whether the directory handle is closed, or its client is.
@@ -38,34 +68,39 @@ public final class SMBDirectory: Sendable {
 
     /// Closes the directory handle.
     ///
-    /// Calling this method more than once is allowed.
+    /// Calling this method more than once is allowed. Releasing a directory handle is local to `libsmb2` and sends no
+    /// network request, so this method does not throw.
     public func close() async {
         guard let handle = takeHandle(),
-              let context = try? connection.requireContext() else {
+              let context = connection.currentLiveContext() else {
             return
         }
-        try? await Bridge.closeDir(context: context, directory: handle)
+        await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+            try? await Bridge.closeDir(context: context, directory: handle)
+        }
     }
 
     /// Reads the next directory entry.
     ///
     /// - Returns: The next entry, or `nil` when the directory stream is exhausted.
-    /// - Throws: ``SMBError`` if the directory is closed.
+    /// - Throws: ``SMBMisuseError`` if the directory or client is closed, or ``SMBError``.
     public func readNext() async throws -> SMBDirectoryEntry? {
         try await connection.withOperation {
             let context = try connection.requireContext()
-            let handle = try requireHandle(operation: .smb2Readdir)
-            return try await Bridge.readDir(context: context, directory: handle).map(SMBDirectoryEntry.init)
+            let handle = try requireHandle()
+            return try await Bridge.readDir(context: context, directory: handle).map {
+                SMBDirectoryEntry($0, inDirectory: path)
+            }
         }
     }
 
     /// Rewinds the directory stream to the beginning.
     ///
-    /// - Throws: ``SMBError`` if the directory is closed.
+    /// - Throws: ``SMBMisuseError`` if the directory or client is closed, or ``SMBError``.
     public func rewind() async throws {
         try await connection.withOperation {
             let context = try connection.requireContext()
-            let handle = try requireHandle(operation: .smb2Rewinddir)
+            let handle = try requireHandle()
             try await Bridge.rewindDir(context: context, directory: handle)
         }
     }
@@ -73,11 +108,11 @@ public final class SMBDirectory: Sendable {
     /// Returns the current directory stream location.
     ///
     /// - Returns: A stream position that can be passed to ``seek(to:)``.
-    /// - Throws: ``SMBError`` if the directory is closed.
+    /// - Throws: ``SMBMisuseError`` if the directory or client is closed, or ``SMBError``.
     public func tell() async throws -> Int {
         try await connection.withOperation {
             let context = try connection.requireContext()
-            let handle = try requireHandle(operation: .smb2Telldir)
+            let handle = try requireHandle()
             return try await Bridge.tellDir(context: context, directory: handle)
         }
     }
@@ -85,20 +120,18 @@ public final class SMBDirectory: Sendable {
     /// Moves the directory stream to a previous location.
     ///
     /// - Parameter location: A position returned by ``tell()``.
-    /// - Throws: ``SMBError`` if the directory is closed.
+    /// - Throws: ``SMBMisuseError`` if the directory or client is closed, or ``SMBError``.
     public func seek(to location: Int) async throws {
         try await connection.withOperation {
             let context = try connection.requireContext()
-            let handle = try requireHandle(operation: .smb2Seekdir)
+            let handle = try requireHandle()
             try await Bridge.seekDir(context: context, directory: handle, location: location)
         }
     }
 
-    /// Returns the live bridge handle or throws if the directory is closed.
-    private func requireHandle(operation: SMBError.InvalidArgumentOperation) throws -> Bridge.DirectoryHandle {
-        try protectedHandle.require {
-            .invalidArgument(cause: .directoryAlreadyClosed, onOperation: operation)
-        }
+    /// Returns the live bridge handle or reports misuse if the directory is closed.
+    private func requireHandle() throws -> Bridge.DirectoryHandle {
+        try protectedHandle.require(orMisuse: .directoryUsedAfterClosing)
     }
 
     /// Takes ownership of the handle and marks the directory closed.

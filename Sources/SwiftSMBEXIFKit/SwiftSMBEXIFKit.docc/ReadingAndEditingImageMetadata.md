@@ -65,7 +65,7 @@ The image format is detected from the file's contents. Pass `format:` to skip de
 
 ## Editing metadata
 
-Change the structure and write it back. `writeImageMetadata(_:at:)` replaces the image in place:
+Change the structure and write it back. `writeImageMetadata(_:path:)` replaces the image in place:
 
 ```swift
 var metadata = try await connection.imageMetadata(path: "2026/IMG_0001.JPG")
@@ -125,7 +125,7 @@ try await source.writeImageMetadata(metadata, to: destination)
 - The structure returned by `imageMetadata()` keeps the handle to read its thumbnail later, and an edit may read the
   thumbnail from it. Keep the handle open while you use the structure, or call `loadingThumbnail()` to copy the
   thumbnail into the structure first.
-- The destination must be opened `.readWrite`. EXIFKit truncates it, writes the new image from the start, and flushes it.
+- The destination must be opened with `[.read, .write]`. EXIFKit truncates it, writes the new image from the start, and flushes it.
   A failure can leave a partial image in it; edit by path to replace files safely.
 - An edit throws `SMBFileHandleForEXIFKitError.sameSourceAndDestination` when the source and destination are the same
   handle. Never pass two handles on the same file.
@@ -148,8 +148,7 @@ Every read and write is split into blocks the size of the server's maximum read 
 
 ## Errors
 
-- SMB failures surface as `SMBError`, for example a missing file or `operationRequestedAfterConnectionClosed` once the
-  connection is closed.
+- SMB failures surface as `SMBError` (for example a missing file) or `SMBMisuseError` once the connection is closed.
 - Files that are not images, or are damaged, throw EXIFKit's parsing errors.
 - A file that ends before the size the server reported throws EXIFKit's `FileAccessError.shortRead(expected:actual:)`.
 - Cancelling the task stops reading and writing with `CancellationError`.

@@ -53,35 +53,36 @@ struct SMBStatusTests {
     }
 
     @Test("reparse point statuses have names") func reparsePointStatusesHaveNames() {
-        #expect(SMBStatus(rawValue: 0xC000_0276)?.name == "SMB2_STATUS_IO_REPARSE_TAG_INVALID")
-        #expect(SMBStatus(rawValue: 0xC000_0277)?.name == "SMB2_STATUS_IO_REPARSE_TAG_MISMATCH")
-        #expect(SMBStatus(rawValue: 0xC000_0278)?.name == "SMB2_STATUS_IO_REPARSE_DATA_INVALID")
-        #expect(SMBStatus(rawValue: 0xC000_0279)?.name == "SMB2_STATUS_IO_REPARSE_TAG_NOT_HANDLED")
-        #expect(SMBStatus(rawValue: 0xC000_0280)?.name == "SMB2_STATUS_REPARSE_POINT_NOT_RESOLVED")
-        #expect(SMBStatus(rawValue: 0xC000_0281)?.name == "SMB2_STATUS_DIRECTORY_IS_A_REPARSE_POINT")
+        #expect(SMBStatus(rawValue: 0xC000_0276).name == "SMB2_STATUS_IO_REPARSE_TAG_INVALID")
+        #expect(SMBStatus(rawValue: 0xC000_0277).name == "SMB2_STATUS_IO_REPARSE_TAG_MISMATCH")
+        #expect(SMBStatus(rawValue: 0xC000_0278).name == "SMB2_STATUS_IO_REPARSE_DATA_INVALID")
+        #expect(SMBStatus(rawValue: 0xC000_0279).name == "SMB2_STATUS_IO_REPARSE_TAG_NOT_HANDLED")
+        #expect(SMBStatus(rawValue: 0xC000_0280).name == "SMB2_STATUS_REPARSE_POINT_NOT_RESOLVED")
+        #expect(SMBStatus(rawValue: 0xC000_0281).name == "SMB2_STATUS_DIRECTORY_IS_A_REPARSE_POINT")
     }
 
     @Test("raw values are unique") func rawValuesAreUnique() {
-        let values = SMBStatus.allCases.map(\.rawValue)
+        let values = SMBStatus.allKnown.map(\.rawValue)
         let unique = Set(values)
         #expect(values.count == unique.count)
     }
 
     @Test("raw value round trips") func rawValueRoundTrips() {
-        for status in SMBStatus.allCases {
+        for status in SMBStatus.allKnown {
             #expect(SMBStatus(rawValue: status.rawValue) == status)
+            #expect(status.isKnown)
         }
     }
 }
 
-// MARK: - SMBStatusSeverity
+// MARK: - SMBStatus.Severity
 
 struct SMBStatusSeverityTests {
     @Test("raw values") func rawValues() {
-        #expect(SMBStatusSeverity.success.rawValue == 0x0000_0000)
-        #expect(SMBStatusSeverity.info.rawValue == 0x4000_0000)
-        #expect(SMBStatusSeverity.warning.rawValue == 0x8000_0000)
-        #expect(SMBStatusSeverity.error.rawValue == 0xC000_0000)
+        #expect(SMBStatus.Severity.success.rawValue == 0x0000_0000)
+        #expect(SMBStatus.Severity.info.rawValue == 0x4000_0000)
+        #expect(SMBStatus.Severity.warning.rawValue == 0x8000_0000)
+        #expect(SMBStatus.Severity.error.rawValue == 0xC000_0000)
     }
 }
 
@@ -115,13 +116,6 @@ struct SMB2NodeTypeTests {
         #expect(SMBNodeType(Bridge.NodeType.characterDevice) == .characterDevice)
         #expect(SMBNodeType(Bridge.NodeType.blockDevice) == .blockDevice)
         #expect(SMBNodeType(Bridge.NodeType.socket) == .socket)
-    }
-
-    @Test("special file types are reported as other items") func specialFileTypesAreOtherItems() {
-        #expect(SMBItemExistence(.fifo) == .other)
-        #expect(SMBItemExistence(.characterDevice) == .other)
-        #expect(SMBItemExistence(.blockDevice) == .other)
-        #expect(SMBItemExistence(.socket) == .other)
     }
 
     @Test("unknown from unrecognized raw value") func unknownFromUnrecognizedRawValue() {
@@ -263,23 +257,23 @@ struct SMB2SecurityModeTests {
 
 struct IntExtensionTests {
     @Test func `zero converts`() throws {
-        let result = try 0.asUInt32(operation: .smb2Open)
+        let result = try 0.asUInt32(operation: "smb2_open")
         #expect(result == 0)
     }
 
     @Test func `uint 32 max converts`() throws {
-        let result = try Int(UInt32.max).asUInt32(operation: .smb2Open)
+        let result = try Int(UInt32.max).asUInt32(operation: "smb2_open")
         #expect(result == UInt32.max)
     }
 
     @Test func `positive value converts`() throws {
-        let result = try 1024.asUInt32(operation: .smb2Open)
+        let result = try 1024.asUInt32(operation: "smb2_open")
         #expect(result == 1024)
     }
 
     @Test("negative throws") func negativeThrows() {
         #expect(throws: SMBError.self) {
-            try (-1).asUInt32(operation: .smb2Open)
+            try (-1).asUInt32(operation: "smb2_open")
         }
     }
 
@@ -287,14 +281,14 @@ struct IntExtensionTests {
         // Int.max (9223372036854775807) exceeds UInt32.max on 64-bit platforms
         if Int.max > Int(UInt32.max) {
             #expect(throws: SMBError.self) {
-                try Int.max.asUInt32(operation: .smb2Open)
+                try Int.max.asUInt32(operation: "smb2_open")
             }
         }
     }
 
     @Test func `error message contains operation`() throws {
         do {
-            _ = try (-5).asUInt32(operation: .smb2Open)
+            _ = try (-5).asUInt32(operation: "smb2_open")
             Issue.record("Expected error to be thrown")
         }
         catch let error as SMBError {
@@ -491,14 +485,15 @@ struct SMBErrorTests {
 
     @Test("invalidArgument has operation and message") func invalidargumentHasOperationAndMessage() {
         let error = SMBError.invalidArgument(
-            cause: .invalidShareName("bad input"),
-            onOperation: .smb2ConnectShare
+            .invalidShareName("bad input"),
+            operation: "SMBClient.init"
         )
-        #expect(error.operation == "smb2_connect_share")
+        #expect(error.operation == "SMBClient.init")
         #expect(error.message == "Invalid share name 'bad input'")
         #expect(error.description.contains("Invalid argument"))
-        #expect(error.description.contains("smb2_connect_share"))
+        #expect(error.description.contains("SMBClient.init"))
         #expect(error.description.contains("Invalid share name 'bad input'"))
+        #expect(error.errorDescription == error.description)
     }
 
     @Test("posix error has operation") func posixErrorHasOperation() {
@@ -508,6 +503,7 @@ struct SMBErrorTests {
         #expect(error.description.contains("POSIX error"))
         #expect(error.description.contains(POSIXError(.EPERM).localizedDescription))
         #expect(error.description.contains("smb2_open"))
+        #expect(error.isAccessDenied)
     }
 
     @Test("unknown error has operation") func unknownErrorHasOperation() {
@@ -516,19 +512,25 @@ struct SMBErrorTests {
         #expect(error.description.contains("Unknown SMB error"))
     }
 
-    @Test("ntStatus error has operation") func ntstatusErrorHasOperation() {
+    @Test("ntStatus error has operation and convenience predicates") func ntstatusErrorHasOperation() {
         let error = SMBError.ntStatus(.noSuchFile, posixCode: nil, operation: "smb2_stat", message: "")
         #expect(error.operation == "smb2_stat")
+        #expect(error.ntStatus == .noSuchFile)
+        #expect(error.isNotFound)
+        #expect(!error.isAccessDenied)
+        #expect(!error.isAlreadyExists)
         #expect(error.description.contains("SMB2_STATUS_NO_SUCH_FILE"))
+        #expect(SMBError.ntStatus(.objectNameCollision, posixCode: nil, operation: "smb2_open", message: "")
+            .isAlreadyExists)
     }
 
     @Test("posixCode maps every case to a POSIX code") func posixCodeMapsEveryCase() {
         #expect(SMBError.contextCreationFailed.posixCode == ENOMEM)
-        #expect(SMBError.operationRequestedAfterConnectionClosed.posixCode == ENOTCONN)
-        #expect(SMBError.invalidArgument(cause: .invalidShareName("x"), onOperation: .smb2ConnectShare)
+        #expect(SMBError.connectionClosed.posixCode == ENOTCONN)
+        #expect(SMBError.invalidArgument(.invalidShareName("x"), operation: "SMBClient.init")
             .posixCode == EINVAL)
         #expect(SMBError.posix(code: EEXIST, operation: "smb2_open", message: "").posixCode == EEXIST)
-        #expect(SMBError.unknownPOSIX(code: 4242, operation: "smb2_open", message: "").posixCode == 4242)
+        #expect(SMBError.posix(code: 4242, operation: "smb2_open", message: "").posixCode == 4242)
         #expect(SMBError.unknown(operation: "smb2_connect", message: "").posixCode == nil)
     }
 
@@ -541,7 +543,7 @@ struct SMBErrorTests {
         #expect(SMBError.ntStatus(.accessDenied, posixCode: EPERM, operation: "smb2_open", message: "")
             .posixCode == EPERM)
         // libsmb2 maps statuses it doesn't know to EIO.
-        #expect(SMBError.unknownNTStatus(rawValue: 0xC0FF_FFFF, posixCode: nil, operation: "smb2_open", message: "")
+        #expect(SMBError.ntStatus(SMBStatus(rawValue: 0xC0FF_FFFF), posixCode: nil, operation: "smb2_open", message: "")
             .posixCode == EIO)
     }
 }
@@ -552,7 +554,12 @@ struct SMBPathValidationTests {
     @Test("validates share relative paths using PathWorks") func validatesShareRelativePathsUsingPathworks() throws {
         func validate(_ path: String, allowRoot: Bool = false, _ validation: SMBConfiguration.PathValidation = .smb)
         throws -> String {
-            try SMBPathValidation.validatePath(path, operation: .smb2Open, allowRoot: allowRoot, validation: validation)
+            try SMBPathValidation.validatePath(
+                path,
+                operation: "SMBClient.openFile",
+                allowRoot: allowRoot,
+                validation: validation
+            )
         }
 
         #expect(try validate("dir/file.txt") == "dir/file.txt")
@@ -574,18 +581,18 @@ struct SMBPathValidationTests {
     }
 
     @Test("validates share names using PathWorks") func validatesShareNamesUsingPathworks() throws {
-        try SMBPathValidation.validateShareName("public", operation: .smb2Open)
-        try SMBPathValidation.validateShareName("IPC$", operation: .smb2Open)
-        try SMBPathValidation.validateShareName("Olena's Music", operation: .smb2Open)
+        try SMBPathValidation.validateShareName("public", operation: "SMBClient.init")
+        try SMBPathValidation.validateShareName("IPC$", operation: "SMBClient.init")
+        try SMBPathValidation.validateShareName("Olena's Music", operation: "SMBClient.init")
 
         #expect(throws: SMBError.self) {
-            try SMBPathValidation.validateShareName("", operation: .smb2Open)
+            try SMBPathValidation.validateShareName("", operation: "SMBClient.init")
         }
         #expect(throws: SMBError.self) {
-            try SMBPathValidation.validateShareName("public/private", operation: .smb2Open)
+            try SMBPathValidation.validateShareName("public/private", operation: "SMBClient.init")
         }
         #expect(throws: SMBError.self) {
-            try SMBPathValidation.validateShareName("bad:name", operation: .smb2Open)
+            try SMBPathValidation.validateShareName("bad:name", operation: "SMBClient.init")
         }
     }
 }
@@ -678,23 +685,23 @@ struct SMBFileOpLockTests {
     }
 }
 
-// MARK: - SMBLeaseState
+// MARK: - SMBOpLock.LeaseState
 
 struct SMBFileLeaseStateTests {
     @Test("public lease state readCaching raw value") func publicLeaseStateReadCaching() {
-        #expect(SMBLeaseState.readCaching.rawValue == 0x01)
+        #expect(SMBOpLock.LeaseState.readCaching.rawValue == 0x01)
     }
 
     @Test("public lease state handleCaching raw value") func publicLeaseStateHandleCaching() {
-        #expect(SMBLeaseState.handleCaching.rawValue == 0x02)
+        #expect(SMBOpLock.LeaseState.handleCaching.rawValue == 0x02)
     }
 
     @Test("public lease state writeCaching raw value") func publicLeaseStateWriteCaching() {
-        #expect(SMBLeaseState.writeCaching.rawValue == 0x04)
+        #expect(SMBOpLock.LeaseState.writeCaching.rawValue == 0x04)
     }
 
     @Test("public lease state combines") func publicLeaseStateCombines() {
-        let state: SMBLeaseState = [.readCaching, .writeCaching]
+        let state: SMBOpLock.LeaseState = [.readCaching, .writeCaching]
         #expect(state.rawValue == 0x05)
         #expect(state.contains(.readCaching))
         #expect(state.contains(.writeCaching))
@@ -702,7 +709,7 @@ struct SMBFileLeaseStateTests {
     }
 
     @Test("bridge value maps correctly") func bridgeValueMapsCorrectly() {
-        let state: SMBLeaseState = [.readCaching, .handleCaching]
+        let state: SMBOpLock.LeaseState = [.readCaching, .handleCaching]
         let bridge = state.bridgeValue
         #expect(bridge.rawValue == 0x03)
         #expect(bridge.contains(.readCaching))
@@ -738,18 +745,30 @@ struct SMBLocationAddressTests {
 }
 
 struct SMBLocationStringTests {
+    private func parse(_ text: String) -> SMBLocation? {
+        SMBLocation(text)
+    }
+
+    @Test("string literal creates a location and falls back to host for malformed text") func stringLiteral() {
+        let valid: SMBLocation = "CORP;192.168.1.1:4445"
+        #expect(valid == SMBLocation(host: "192.168.1.1", port: 4445, domain: "CORP"))
+
+        let malformed: SMBLocation = "fe80::1%en0:445"
+        #expect(malformed == SMBLocation(host: "fe80::1%en0:445"))
+    }
+
     @Test("parses host, host:port and IPv6 forms") func parsesForms() {
-        #expect(SMBLocation("example.test") == SMBLocation(host: "example.test"))
-        #expect(SMBLocation("192.168.1.1:4445") == SMBLocation(host: "192.168.1.1", port: 4445))
-        #expect(SMBLocation("[fe80::1]") == SMBLocation(host: "fe80::1"))
-        #expect(SMBLocation("[fe80::1]:445") == SMBLocation(host: "fe80::1", port: 445))
-        #expect(SMBLocation("fe80::1") == SMBLocation(host: "fe80::1"))
+        #expect(parse("example.test") == SMBLocation(host: "example.test"))
+        #expect(parse("192.168.1.1:4445") == SMBLocation(host: "192.168.1.1", port: 4445))
+        #expect(parse("[fe80::1]") == SMBLocation(host: "fe80::1"))
+        #expect(parse("[fe80::1]:445") == SMBLocation(host: "fe80::1", port: 445))
+        #expect(parse("fe80::1") == SMBLocation(host: "fe80::1"))
     }
 
     @Test("parses IPv6 zones, with a port only in brackets") func parsesZones() {
-        #expect(SMBLocation("fe80::1%en0") == SMBLocation(host: "fe80::1%en0"))
-        #expect(SMBLocation("[fe80::1%en0]:445") == SMBLocation(host: "fe80::1%en0", port: 445))
-        #expect(SMBLocation("fe80::1%en0:445") == nil)
+        #expect(parse("fe80::1%en0") == SMBLocation(host: "fe80::1%en0"))
+        #expect(parse("[fe80::1%en0]:445") == SMBLocation(host: "fe80::1%en0", port: 445))
+        #expect(parse("fe80::1%en0:445") == nil)
     }
 
     @Test("accepts every text form of a bare IPv6 address") func acceptsIPv6Addresses() {
@@ -809,21 +828,21 @@ struct SMBLocationStringTests {
         ] {
             #expect(SMBLocation(string) == nil, "\(string.debugDescription)")
         }
-        #expect(SMBLocation("my_host-1.example.test") == SMBLocation(host: "my_host-1.example.test"))
-        #expect(SMBLocation("servidor-é.example.test:445") == SMBLocation(host: "servidor-é.example.test", port: 445))
+        #expect(parse("my_host-1.example.test") == SMBLocation(host: "my_host-1.example.test"))
+        #expect(parse("servidor-é.example.test:445") == SMBLocation(host: "servidor-é.example.test", port: 445))
     }
 
     @Test("parses the domain") func parsesDomain() {
-        #expect(SMBLocation("CORP;example.test") == SMBLocation(host: "example.test", domain: "CORP"))
-        #expect(SMBLocation("CORP;[fe80::1]:445") == SMBLocation(host: "fe80::1", port: 445, domain: "CORP"))
-        #expect(SMBLocation("a%3Bb%3Ac%2Fd%25e;h")?.domain == "a;b:c/d%e")
-        #expect(SMBLocation("caf%C3%A9;h")?.domain == "café")
-        #expect(SMBLocation("100%;h")?.domain == "100%")
-        #expect(SMBLocation("\u{FFFD};h")?.domain == "\u{FFFD}")
-        #expect(SMBLocation("%FF;h") == nil)
-        #expect(SMBLocation("caf%C3;h") == nil)
-        #expect(SMBLocation(";h")?.domain == "")
-        #expect(SMBLocation("h")?.domain == nil)
+        #expect(parse("CORP;example.test") == SMBLocation(host: "example.test", domain: "CORP"))
+        #expect(parse("CORP;[fe80::1]:445") == SMBLocation(host: "fe80::1", port: 445, domain: "CORP"))
+        #expect(parse("a%3Bb%3Ac%2Fd%25e;h")?.domain == "a;b:c/d%e")
+        #expect(parse("caf%C3%A9;h")?.domain == "café")
+        #expect(parse("100%;h")?.domain == "100%")
+        #expect(parse("\u{FFFD};h")?.domain == "\u{FFFD}")
+        #expect(parse("%FF;h") == nil)
+        #expect(parse("caf%C3;h") == nil)
+        #expect(parse(";h")?.domain == "")
+        #expect(parse("h")?.domain == nil)
     }
 
     @Test("rejects malformed strings") func rejectsMalformed() {
@@ -853,14 +872,14 @@ struct SMBLocationStringTests {
 
     // U+0600 joins the character after it, and U+0301 the one before it, into a single `Character`.
     @Test("finds delimiters next to characters that join them") func findsJoinedDelimiters() {
-        #expect(SMBLocation("CORP\u{600};h") == SMBLocation(host: "h", domain: "CORP\u{600}"))
-        #expect(SMBLocation("CORP;\u{301}h") == SMBLocation(host: "\u{301}h", domain: "CORP"))
-        #expect(SMBLocation("h\u{600}:445") == SMBLocation(host: "h\u{600}", port: 445))
-        #expect(SMBLocation("[fe80::1%en0\u{600}]:445") == SMBLocation(host: "fe80::1%en0\u{600}", port: 445))
-        #expect(SMBLocation("CORP;h\u{600};x") == nil)
-        #expect(SMBLocation("h\u{600} x") == nil)
-        #expect(SMBLocation("h:\u{301}x:\u{301}y") == nil)
-        #expect(SMBLocation("fe80::1%en0\u{600}:445") == nil)
+        #expect(parse("CORP\u{600};h") == SMBLocation(host: "h", domain: "CORP\u{600}"))
+        #expect(parse("CORP;\u{301}h") == SMBLocation(host: "\u{301}h", domain: "CORP"))
+        #expect(parse("h\u{600}:445") == SMBLocation(host: "h\u{600}", port: 445))
+        #expect(parse("[fe80::1%en0\u{600}]:445") == SMBLocation(host: "fe80::1%en0\u{600}", port: 445))
+        #expect(parse("CORP;h\u{600};x") == nil)
+        #expect(parse("h\u{600} x") == nil)
+        #expect(parse("h:\u{301}x:\u{301}y") == nil)
+        #expect(parse("fe80::1%en0\u{600}:445") == nil)
     }
 
     @Test("description round-trips") func descriptionRoundTrips() {
@@ -914,25 +933,33 @@ struct SMBLocationStringTests {
 // MARK: - SMBFilesystemStat
 
 struct SMBFilesystemStatTests {
-    private func filesystemStat(blockSize: UInt32, freeBlocks: UInt64, availableBlocks: UInt64) -> SMBFilesystemStat {
+    private func filesystemStat(
+        blockSize: UInt32,
+        blocks: UInt64 = 100,
+        freeBlocks: UInt64,
+        availableBlocks: UInt64
+    ) -> SMBFilesystemStat {
         var raw = smb2_statvfs()
         raw.f_bsize = blockSize
         raw.f_frsize = blockSize
+        raw.f_blocks = blocks
         raw.f_bfree = freeBlocks
         raw.f_bavail = availableBlocks
         return .init(Bridge.VFSStat(raw))
     }
 
     @Test("byte counts multiply blocks by block size") func byteCountsMultiplyBlocksByBlockSize() {
-        let stat = filesystemStat(blockSize: 4096, freeBlocks: 10, availableBlocks: 5)
+        let stat = filesystemStat(blockSize: 4096, blocks: 100, freeBlocks: 10, availableBlocks: 5)
 
+        #expect(stat.totalBytes == 409_600)
         #expect(stat.freeBytes == 40960)
         #expect(stat.availableBytes == 20480)
     }
 
     @Test("byte counts saturate instead of trapping on overflow") func byteCountsSaturateOnOverflow() {
-        let stat = filesystemStat(blockSize: 4096, freeBlocks: .max, availableBlocks: .max / 2)
+        let stat = filesystemStat(blockSize: 4096, blocks: .max, freeBlocks: .max, availableBlocks: .max / 2)
 
+        #expect(stat.totalBytes == .max)
         #expect(stat.freeBytes == .max)
         #expect(stat.availableBytes == .max)
     }
@@ -1029,10 +1056,10 @@ struct StatPre1970Tests {
 
         let stat = SMBStat(Bridge.Stat(raw))
 
-        #expect(stat.modificationTimeSeconds == seconds)
-        #expect(stat.birthTimeSeconds == seconds)
+        #expect(stat.modificationTime.seconds == seconds)
+        #expect(stat.creationTime.seconds == seconds)
         let expectedModification = Date(timeIntervalSince1970: -315_619_199.5)
-        #expect(stat.modificationTime == expectedModification)
-        #expect(stat.birthTime == Date(timeIntervalSince1970: -315_619_200))
+        #expect(stat.modificationTime.date == expectedModification)
+        #expect(stat.creationTime.date == Date(timeIntervalSince1970: -315_619_200))
     }
 }

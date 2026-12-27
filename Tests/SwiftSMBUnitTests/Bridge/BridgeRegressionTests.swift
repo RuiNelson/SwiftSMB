@@ -13,34 +13,34 @@ struct BridgeRegressionTests {
         let file = Bridge.FileHandle(raw: OpaquePointer(bitPattern: 1)!)
         _ = try await Bridge.perform(context: context) { file.takeRaw() != nil }
 
-        await #expect(throws: closedFileError(.smb2Read)) {
+        await #expect(throws: SMBMisuseError.fileUsedAfterClosing) {
             try await Bridge.read(context: context, file: file, count: 1)
         }
-        await #expect(throws: closedFileError(.smb2Pread)) {
+        await #expect(throws: SMBMisuseError.fileUsedAfterClosing) {
             try await Bridge.read(context: context, file: file, count: 1, offset: 0)
         }
-        await #expect(throws: closedFileError(.smb2Write)) {
+        await #expect(throws: SMBMisuseError.fileUsedAfterClosing) {
             try await Bridge.write(context: context, file: file, data: Data([1]))
         }
-        await #expect(throws: closedFileError(.smb2Pwrite)) {
+        await #expect(throws: SMBMisuseError.fileUsedAfterClosing) {
             try await Bridge.write(context: context, file: file, data: Data([1]), offset: 0)
         }
-        await #expect(throws: closedFileError(.smb2Lseek)) {
+        await #expect(throws: SMBMisuseError.fileUsedAfterClosing) {
             try await Bridge.seek(context: context, file: file, offset: 0, whence: SEEK_SET)
         }
-        await #expect(throws: closedFileError(.smb2Fsync)) {
+        await #expect(throws: SMBMisuseError.fileUsedAfterClosing) {
             try await Bridge.sync(context: context, file: file)
         }
-        await #expect(throws: closedFileError(.smb2Fstat)) {
+        await #expect(throws: SMBMisuseError.fileUsedAfterClosing) {
             try await Bridge.fileStatistics(context: context, file: file)
         }
-        await #expect(throws: closedFileError(.smb2Ftruncate)) {
+        await #expect(throws: SMBMisuseError.fileUsedAfterClosing) {
             try await Bridge.truncate(context: context, file: file, length: 0)
         }
-        await #expect(throws: closedFileError(.smb2Flock)) {
+        await #expect(throws: SMBMisuseError.fileUsedAfterClosing) {
             try await Bridge.lock(context: context, file: file, flags: .exclusive)
         }
-        await #expect(throws: closedFileError(.smb2GetFileID)) {
+        await #expect(throws: SMBMisuseError.fileUsedAfterClosing) {
             try await Bridge.notifyChange(context: context, directory: file) { _ in }
         }
         try await Bridge.close(context: context, file: file)
@@ -55,16 +55,16 @@ struct BridgeRegressionTests {
         let directory = Bridge.DirectoryHandle(raw: pointer)
         _ = try await Bridge.perform(context: context) { directory.takeRaw() != nil }
 
-        await #expect(throws: closedDirectoryError(.smb2Readdir)) {
+        await #expect(throws: SMBMisuseError.directoryUsedAfterClosing) {
             try await Bridge.readDir(context: context, directory: directory)
         }
-        await #expect(throws: closedDirectoryError(.smb2Rewinddir)) {
+        await #expect(throws: SMBMisuseError.directoryUsedAfterClosing) {
             try await Bridge.rewindDir(context: context, directory: directory)
         }
-        await #expect(throws: closedDirectoryError(.smb2Telldir)) {
+        await #expect(throws: SMBMisuseError.directoryUsedAfterClosing) {
             try await Bridge.tellDir(context: context, directory: directory)
         }
-        await #expect(throws: closedDirectoryError(.smb2Seekdir)) {
+        await #expect(throws: SMBMisuseError.directoryUsedAfterClosing) {
             try await Bridge.seekDir(context: context, directory: directory, location: 0)
         }
         try await Bridge.closeDir(context: context, directory: directory)
@@ -144,12 +144,4 @@ struct BridgeRegressionTests {
             }
         }
     }
-}
-
-private func closedFileError(_ operation: SMBError.InvalidArgumentOperation) -> SMBError {
-    .invalidArgument(cause: .fileAlreadyClosed, onOperation: operation)
-}
-
-private func closedDirectoryError(_ operation: SMBError.InvalidArgumentOperation) -> SMBError {
-    .invalidArgument(cause: .directoryAlreadyClosed, onOperation: operation)
 }

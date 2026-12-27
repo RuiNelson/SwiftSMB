@@ -296,17 +296,24 @@ extension SMBFile {
         let snapshot = changeSnapshot
 
         var finalStat: SMBStat?
-        let failure: any Error?
-        do {
-            let context = try connection.requireContext()
-            if request != nil {
-                finalStat = try? await finalMetadata(context: context, handle: handle)
+        var failure: any Error?
+        await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+            do {
+                guard let context = connection.currentLiveContext() else {
+                    return
+                }
+                if request != nil {
+                    finalStat = try? await finalMetadata(context: context, handle: handle)
+                }
+                try await Bridge.close(context: context, file: handle)
+                failure = nil
             }
-            try await Bridge.close(context: context, file: handle)
-            failure = nil
-        }
-        catch {
-            failure = error
+            catch SMBMisuseError.clientUsedAfterClosing {
+                failure = nil
+            }
+            catch {
+                failure = error
+            }
         }
 
         if wroteToFile {

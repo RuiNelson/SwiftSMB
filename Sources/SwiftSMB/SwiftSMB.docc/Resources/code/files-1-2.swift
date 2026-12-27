@@ -9,11 +9,14 @@ defer { try? await connection.close() }
 // Creates "Tutorial" and, inside it, "Notes". Without `makePath: true` a missing parent folder is an error.
 try await connection.createDirectory(path: "Tutorial/Notes", makePath: true)
 
-switch try await connection.itemExists(path: "Tutorial/Notes") {
-case .directory:
-    print("Notes is a folder")
-case .false:
+if let stat = try await connection.stat(path: "Tutorial/Notes") {
+    switch stat.type {
+    case .directory:
+        print("Notes is a folder")
+    default:
+        print("Notes is something else")
+    }
+}
+else {
     print("There is nothing at that path")
-default:
-    print("Notes is something else")
 }

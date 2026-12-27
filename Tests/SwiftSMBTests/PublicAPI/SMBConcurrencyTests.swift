@@ -1,5 +1,5 @@
+@testable import SwiftSMB
 import Foundation
-import SwiftSMB
 import Testing
 
 @Suite(.tags(.integration), .serverConcurrencyLimit)
@@ -38,9 +38,12 @@ struct SMBConcurrencyTests {
             try await withThrowingTaskGroup(of: Void.self) { group in
                 for _ in 0 ..< 16 {
                     group.addTask {
-                        for _ in 0 ..< 20 {
-                            // Each call either succeeds or throws once the connection is closed; it must never hang.
-                            _ = try? await connection.attributes(path: path)
+                        await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+                            for _ in 0 ..< 20 {
+                                // Each call either succeeds or throws once the connection is closed; it must never
+                                // hang.
+                                _ = try? await connection.attributes(path: path)
+                            }
                         }
                     }
                 }

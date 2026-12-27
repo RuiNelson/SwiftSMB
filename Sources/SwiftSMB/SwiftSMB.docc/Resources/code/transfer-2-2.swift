@@ -18,7 +18,7 @@ try await connection.upload(
     from: sourceURL,
     to: "Tutorial/archive.bin",
     overwrite: true,
-    maxBlockSize: 1_048_576
+    bufferSize: 1_048_576
 ) { completed, total, blockSize, elapsed in
     let speed = Double(blockSize) / elapsed // Bytes per second.
     print("Uploaded \(completed * 100 / max(total, 1))% at \(Int(speed / 1_000_000)) MB/s")

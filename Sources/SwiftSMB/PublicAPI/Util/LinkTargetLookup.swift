@@ -44,7 +44,9 @@ extension SMBClient {
         }
 
         do {
-            let stat = try await stat(path: lookupPath)
+            guard let stat = try await stat(path: lookupPath) else {
+                return false
+            }
             // A directory link reports as a link, with the directory attribute set.
             return stat.type == .directory || stat.attributes.contains(.directory)
         }

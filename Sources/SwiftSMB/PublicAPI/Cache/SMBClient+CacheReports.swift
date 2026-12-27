@@ -173,17 +173,3 @@ extension SMBCacheAttachment {
         }
     }
 }
-
-// MARK: Answers
-
-extension SMBError {
-    /// The error a stat throws when the cache answers that nothing exists at `path`, as the server reports it.
-    static func cachedPathNotFound(_ path: String) -> SMBError {
-        .ntStatus(
-            .objectNameNotFound,
-            posixCode: ENOENT,
-            operation: "smb2_stat",
-            message: "Nothing exists at \(path)"
-        )
-    }
-}

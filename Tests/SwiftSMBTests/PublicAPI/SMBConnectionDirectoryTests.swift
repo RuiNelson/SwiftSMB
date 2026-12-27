@@ -15,10 +15,10 @@ struct SMBConnectionDirectoryTests {
 
         try await connection.createDirectory(path: path, makePath: true)
 
-        await #expect(try connection.stat(path: root).type == .directory)
-        await #expect(try connection.stat(path: root + "/one").type == .directory)
-        await #expect(try connection.stat(path: root + "/one/two").type == .directory)
-        await #expect(try connection.stat(path: path).type == .directory)
+        await #expect(try connection.stat(path: root)?.type == .directory)
+        await #expect(try connection.stat(path: root + "/one")?.type == .directory)
+        await #expect(try connection.stat(path: root + "/one/two")?.type == .directory)
+        await #expect(try connection.stat(path: path)?.type == .directory)
     }
 
     @Test("makeDirectory without makePath still requires parent")
@@ -33,19 +33,23 @@ struct SMBConnectionDirectoryTests {
         }
     }
 
-    @Test("makeDirectory makePath still fails when target exists")
-    func makeDirectoryMakePathStillFailsWhenTargetExists() async throws {
+    @Test("createDirectory succeeds when target directory already exists and throws for existing file")
+    func createDirectoryIsIdempotentForDirectories() async throws {
         let connection = try await publicDirectoryConnection()
         defer { try? await connection.close() }
 
         let root = uniquePath("make-path-existing")
         let path = root + "/one"
+        let file = root + "/file.txt"
         defer { try? await connection.delete(path: root) }
 
         try await connection.createDirectory(path: path, makePath: true)
+        try await connection.createDirectory(path: path, makePath: false)
+        try await connection.createDirectory(path: path, makePath: true)
 
-        await #expect(throws: SMBError.self) {
-            try await connection.createDirectory(path: path, makePath: true)
+        try await connection.dumpToFile(Data("x".utf8), path: file)
+        await #expect(throws: SMBFileTransferErrors.remotePathIsAFile(path: file)) {
+            try await connection.createDirectory(path: file)
         }
     }
 
@@ -60,11 +64,11 @@ struct SMBConnectionDirectoryTests {
 
         try await connection.createDirectory(path: "/" + path, makePath: true)
 
-        await #expect(try connection.stat(path: path).type == .directory)
+        await #expect(try connection.stat(path: path)?.type == .directory)
     }
 
-    @Test("itemExists reports item state")
-    func itemExistsReportsItemState() async throws {
+    @Test("stat, statFile, and statDirectory report item state")
+    func statReportsItemState() async throws {
         let connection = try await publicDirectoryConnection()
         defer { try? await connection.close() }
 
@@ -76,10 +80,69 @@ struct SMBConnectionDirectoryTests {
         try await connection.createDirectory(path: directory)
         try await connection.dumpToFile(Data("not a directory".utf8), path: file)
 
-        await #expect(try connection.itemExists(path: directory) == .directory)
-        await #expect(try connection.itemExists(path: "/" + directory) == .directory)
-        await #expect(try connection.itemExists(path: file) == .file)
-        await #expect(try connection.itemExists(path: uniquePath("directory-missing")) == .false)
+        await #expect(try connection.stat(path: directory)?.type == .directory)
+        await #expect(try connection.stat(path: "/" + directory)?.type == .directory)
+        await #expect(try connection.statDirectory(path: directory) != nil)
+        await #expect(try connection.statFile(path: directory) == nil)
+        await #expect(try connection.stat(path: file)?.type == .file)
+        await #expect(try connection.statFile(path: file) != nil)
+        await #expect(try connection.statDirectory(path: file) == nil)
+        await #expect(try connection.stat(path: uniquePath("directory-missing")) == nil)
+    }
+
+    @Test("listDirectory excludes dot entries, supports recursive listing, and populates entry paths")
+    func listDirectoryRecursiveAndPaths() async throws {
+        let connection = try await publicDirectoryConnection()
+        defer { try? await connection.close() }
+
+        let root = uniquePath("list-recursive")
+        defer { try? await connection.delete(path: root) }
+        try await connection.createDirectory(path: root + "/sub/deep", makePath: true)
+        try await connection.dumpToFile(Data("a".utf8), path: root + "/top.txt")
+        try await connection.dumpToFile(Data("b".utf8), path: root + "/sub/mid.txt")
+        try await connection.dumpToFile(Data("c".utf8), path: root + "/sub/deep/leaf.txt")
+
+        let shallow = try await connection.listDirectory(path: root)
+        #expect(!shallow.contains { $0.name == "." || $0.name == ".." })
+        #expect(Set(shallow.map(\.name)) == ["sub", "top.txt"])
+        #expect(Set(shallow.map(\.path)) == [root + "/sub", root + "/top.txt"])
+
+        let deep = try await connection.listDirectory(path: root, recursive: true)
+        #expect(!deep.contains { $0.name == "." || $0.name == ".." })
+        #expect(Set(deep.map(\.path)) == [
+            root + "/sub",
+            root + "/sub/deep",
+            root + "/sub/deep/leaf.txt",
+            root + "/sub/mid.txt",
+            root + "/top.txt",
+        ])
+    }
+
+    @Test("delete on a missing path succeeds without error")
+    func deleteMissingPathIsNoOp() async throws {
+        let connection = try await publicDirectoryConnection()
+        defer { try? await connection.close() }
+
+        try await connection.delete(path: uniquePath("missing-delete"))
+    }
+
+    @Test("SMBDirectory iterates entries as an AsyncSequence")
+    func directoryAsyncSequence() async throws {
+        let connection = try await publicDirectoryConnection()
+        defer { try? await connection.close() }
+
+        let root = try await makeDirectoryWithFiles(["x.txt", "y.txt"], on: connection)
+        defer { try? await connection.delete(path: root) }
+
+        let directory = try await connection.openDirectory(path: root)
+        defer { await directory.close() }
+
+        var names: [String] = []
+        for try await entry in directory {
+            names.append(entry.name)
+        }
+        #expect(names.contains("x.txt"))
+        #expect(names.contains("y.txt"))
     }
 
     @Test("makeDirectory makePath fails when ancestor is not directory")
@@ -92,7 +155,7 @@ struct SMBConnectionDirectoryTests {
 
         try await connection.dumpToFile(Data("not a directory".utf8), path: file)
 
-        await #expect(throws: SMBError.self) {
+        await #expect(throws: SMBFileTransferErrors.remotePathIsAFile(path: file)) {
             try await connection.createDirectory(path: file + "/child", makePath: true)
         }
     }
@@ -164,7 +227,7 @@ struct SMBConnectionDirectoryTests {
 
         let found = try await directory.contains { entry in
             guard entry.stat.type == .file else { return false }
-            return try await connection.stat(path: root + "/" + entry.name).size == 32
+            return try await connection.stat(path: root + "/" + entry.name)?.size == 32
         }
         #expect(found)
     }

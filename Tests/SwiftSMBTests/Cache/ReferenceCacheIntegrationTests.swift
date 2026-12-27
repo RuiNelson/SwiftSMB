@@ -160,7 +160,7 @@ struct ReferenceCacheIntegrationTests {
             }
 
             #expect(!control.closed)
-            #expect(try await control.stat(path: path).size == UInt64(Self.payload.count))
+            #expect(try await control.stat(path: path)?.size == UInt64(Self.payload.count))
             try await control.close()
         }
     }

@@ -9,13 +9,16 @@ defer { try? await connection.close() }
 // Creates "Tutorial" and, inside it, "Notes". Without `makePath: true` a missing parent folder is an error.
 try await connection.createDirectory(path: "Tutorial/Notes", makePath: true)
 
-switch try await connection.itemExists(path: "Tutorial/Notes") {
-case .directory:
-    print("Notes is a folder")
-case .false:
+if let stat = try await connection.stat(path: "Tutorial/Notes") {
+    switch stat.type {
+    case .directory:
+        print("Notes is a folder")
+    default:
+        print("Notes is something else")
+    }
+}
+else {
     print("There is nothing at that path")
-default:
-    print("Notes is something else")
 }
 
 // Writes a whole value from memory to a path, creating the file or replacing its content.
@@ -35,13 +38,14 @@ print("The copy is identical: \(identical)")
 // Renames a file, or moves it to another folder, in one request.
 try await connection.rename(from: "Tutorial/Notes/todo-copy.txt", to: "Tutorial/todo.bak")
 
-// SMB servers list "." and ".." in every folder below the root of the share. Skip them.
-for entry in try await connection.listDirectory(path: "Tutorial") where entry.name != "." && entry.name != ".." {
+// `listDirectory` excludes "." and ".." automatically.
+for entry in try await connection.listDirectory(path: "Tutorial") {
     print(entry.name)
 }
 
-let info = try await connection.stat(path: "Tutorial/Notes/todo.txt")
-print("\(info.size) bytes, last written \(info.modificationTime)")
+if let info = try await connection.stat(path: "Tutorial/Notes/todo.txt") {
+    print("\(info.size) bytes, last written \(info.modificationTime.date)")
+}
 
 // Changes the attributes you name and keeps the others.
 try await connection.changeAttributes(path: "Tutorial/Notes/todo.txt") { attributes in
@@ -58,7 +62,7 @@ try await file.write(Data("Hello, SMB!\n".utf8))
 
 // The handle keeps a current offset, which writing has moved to the end. Go back to the start to read.
 try await file.seek(offset: 0, from: .start)
-let contents = try await file.readAll()
+let contents = try await file.readAll() ?? Data()
 print(String(decoding: contents, as: UTF8.self), terminator: "")
 
 // Positional reads and writes neither use nor move the current offset, so tasks can share one handle.
@@ -67,7 +71,7 @@ try await file.pwrite(Data("(edited)".utf8), at: 12)
 async let head = file.pread(upTo: 5, at: 0)
 async let tail = file.pread(upTo: 8, at: 12)
 let (first, second) = try await (head, tail)
-print(String(decoding: first, as: UTF8.self), String(decoding: second, as: UTF8.self))
+print(String(decoding: first ?? Data(), as: UTF8.self), String(decoding: second ?? Data(), as: UTF8.self))
 
 // Cut the file back to the first 12 bytes, then flush what was written to the server's storage.
 try await file.truncate(toSize: 12)

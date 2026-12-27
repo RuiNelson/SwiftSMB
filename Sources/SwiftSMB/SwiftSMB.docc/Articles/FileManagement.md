@@ -19,7 +19,7 @@ defer { try? await connection.close() }
 
 ## Creating directories
 
-``SMBClient/createDirectory(path:makePath:)`` creates a single directory. Pass `makePath: true` to create any missing parent directories automatically:
+``SMBClient/createDirectory(path:makePath:)`` creates a single directory. Pass `makePath: true` to create any missing parent directories automatically. Creating a directory that already exists succeeds without error; if a file or link already exists at the target or along the path, it throws ``SMBFileTransferErrors/remotePathIsAFile(path:)``:
 
 ```swift
 // Creates "Anna" if needed, then "Inbox"
@@ -29,9 +29,18 @@ try await connection.createDirectory(path: "Anna/Inbox", makePath: true)
 try await connection.createDirectory(path: "Backups")
 ```
 
+## Listing directories
+
+``SMBClient/listDirectory(path:recursive:)`` returns the entries inside a directory, excluding `.` and `..`. Pass `recursive: true` to walk subdirectories depth-first. Each ``SMBDirectoryEntry`` carries both its `name` and its share-relative `path`:
+
+```swift
+let entries = try await connection.listDirectory(path: "Anna/Inbox")
+let allEntries = try await connection.listDirectory(path: "Anna", recursive: true)
+```
+
 ## Deleting items
 
-``SMBClient/delete(path:)`` deletes a file, link, or directory. Directories are deleted **recursively**:
+``SMBClient/delete(path:)`` deletes a file, link, or directory. Directories are deleted **recursively**, and a path that does not exist succeeds without error:
 
 ```swift
 // Delete a single file
@@ -78,8 +87,9 @@ try await connection.copyFile(from: "Photos/vacation.jpg", to: "Photos/vacation_
 try await connection.copyFile(from: "draft.txt", to: "Archive/draft.txt")
 ```
 
-The source file must exist and must not be a directory. If the destination file already exists, the call throws an
-``SMBError`` whose cause is `remoteDestinationAlreadyExists` (its `posixCode` is `EEXIST`). If the copy fails partway,
+The source file must exist and must not be a directory. If the destination file already exists, the call throws
+``SMBFileTransferErrors/remoteFileAlreadyExists(path:)`` (and ``SMBFileTransferErrors/remotePathIsADirectory(path:)``
+when the source or destination is a directory). If the copy fails partway,
 the partially written destination is removed, so the call can simply be retried.
 
 Pass `overwrite: true` to replace an existing destination. The server truncates it when the copy starts, so a copy that
@@ -147,8 +157,8 @@ descriptor. This example grants Everyone full control:
 
 ```swift
 let descriptor = SMBSecurityDescriptor(
-    discretionaryAccessControlList: SMBAccessControlList(entries: [
-        SMBAccessControlEntry(
+    discretionaryAccessControlList: SMBSecurityDescriptor.AccessControlList(entries: [
+        SMBSecurityDescriptor.AccessControlEntry(
             kind: .allowed,
             accessMask: .genericAll,
             trustee: .everyone
@@ -162,42 +172,34 @@ try await connection.setSecurityDescriptor(descriptor, path: "Shared/report.pdf"
 An empty access-control list installs an empty DACL and therefore denies access; it does not leave the existing DACL
 unchanged. The authenticated user must have permission to change the requested owner, group, or DACL fields.
 
-## Checking whether a path exists
+## Checking whether a path exists and reading metadata
 
-``SMBClient/itemExists(path:)`` tells you whether something is at a path and what kind of item it is:
+``SMBClient/stat(path:)`` returns ``SMBStat`` for an existing item, or `nil` when nothing exists at the path:
 
 ```swift
-let existence = try await connection.itemExists(path: "Anna/Inbox/report.pdf")
+if let info = try await connection.stat(path: "Anna/Inbox/report.pdf") {
+    print("Size: \(info.size) bytes")
+    print("Modified: \(info.modificationTime)")
+    print("Created: \(info.creationTime)")
 
-switch existence {
-case .false:
+    switch info.type {
+    case .file:
+        print("It's a file")
+    case .directory:
+        print("It's a directory")
+    case .link:
+        print("It's a symbolic link")
+    default:
+        print("It's something else")
+    }
+}
+else {
     print("Nothing there")
-case .file:
-    print("It's a file")
-case .directory:
-    print("It's a directory")
-case .link:
-    print("It's a symbolic link")
-case .other:
-    print("It's something else")
 }
 ```
 
-## Reading metadata
-
-``SMBClient/stat(path:)`` returns metadata for any path:
-
-```swift
-let info = try await connection.stat(path: "Anna/Inbox/report.pdf")
-
-print("Size: \(info.size) bytes")
-print("Modified: \(info.modificationTime)")
-print("Created: \(info.birthTime)")
-
-if info.type == .directory {
-    print("It's a directory")
-}
-```
+Use ``SMBClient/statFile(path:)`` or ``SMBClient/statDirectory(path:)`` when you only care about a regular file or a
+directory (each returns `nil` when the path is missing or has another type).
 
 Timestamps, Windows attributes, and node types are covered in <doc:FileProperties>.
 
@@ -259,9 +261,7 @@ print("Points to: \(target)")
 ```swift
 let fs = try await connection.filesystemStat()
 
-let totalBytes = fs.blockSize * fs.blocks
-
-print("Total:      \(totalBytes) bytes")
+print("Total:      \(fs.totalBytes) bytes")
 print("Free:       \(fs.freeBytes) bytes")
 print("Available:  \(fs.availableBytes) bytes")
 print("Max filename length: \(fs.maximumNameLength)")

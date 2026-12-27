@@ -8,8 +8,8 @@ struct SMBConnectionCopyFileTests {
     /// A copy takes several requests only when the file is larger than what one request may carry (Samba: 16 MiB, after
     /// the first request, as large as the maximum write size, is rejected). This one is two and a half times the
     /// maximum write size, ending on an uneven chunk.
-    private static func largeContent(for connection: SMBClient) async throws -> Data {
-        let size = try await Int(connection.maxWriteSize) * 5 / 2 + 12345
+    private static func largeContent(for connection: SMBClient) -> Data {
+        let size = Int(connection.maxWriteSize) * 5 / 2 + 12345
         var content = Data(count: size)
         for index in stride(from: 0, to: content.count, by: 4096) {
             content[index] = UInt8(truncatingIfNeeded: index >> 12)
@@ -17,7 +17,7 @@ struct SMBConnectionCopyFileTests {
         return content
     }
 
-    @Test("copyFile to an existing destination throws a typed error that reports EEXIST")
+    @Test("copyFile to an existing destination throws remoteFileAlreadyExists")
     func existingDestinationThrowsTypedError() async throws {
         let connection = try await copyConnection()
         defer { try? await connection.close() }
@@ -26,11 +26,9 @@ struct SMBConnectionCopyFileTests {
         defer { try? await connection.deleteFile(path: destPath) }
         try await connection.dumpToFile(Data("KEEP".utf8), path: destPath)
 
-        let error = await #expect(throws: SMBError.self) {
+        await #expect(throws: SMBFileTransferErrors.remoteFileAlreadyExists(path: destPath)) {
             try await connection.copyFile(from: TestContent.helloPath, to: destPath)
         }
-        #expect(error == .invalidArgument(cause: .remoteDestinationAlreadyExists, onOperation: .smbClientCopyFile))
-        #expect(error?.posixCode == EEXIST)
         #expect(try await connection.loadFile(path: destPath) == Data("KEEP".utf8))
     }
 
@@ -71,8 +69,8 @@ struct SMBConnectionCopyFileTests {
         try await connection.dumpToFile(Data("PRECIOUS".utf8), path: path)
 
         await #expect(throws: SMBError.invalidArgument(
-            cause: .sourceAndDestinationAreTheSameFile,
-            onOperation: .smbClientCopyFile
+            .sourceAndDestinationAreTheSameFile,
+            operation: "SMBClient.copyFile"
         )) {
             try await connection.copyFile(from: path, to: path, overwrite: true)
         }
@@ -96,7 +94,7 @@ struct SMBConnectionCopyFileTests {
             try await connection.copyFile(from: sourcePath, to: destPath, overwrite: true) { _, _, _, _ in false }
         }
 
-        #expect(try await connection.itemExists(path: destPath) == .false)
+        #expect(try await connection.stat(path: destPath) == nil)
     }
 
     @Test("cancelling during the report of the last request keeps the complete copy")
@@ -129,11 +127,11 @@ struct SMBConnectionCopyFileTests {
 
         // The test share is case-insensitive, so the upper-case spelling is the same file.
         let alias = path.uppercased()
-        guard try await connection.itemExists(path: alias) != .false else { return }
+        guard try await connection.stat(path: alias) != nil else { return }
 
         await #expect(throws: SMBError.invalidArgument(
-            cause: .sourceAndDestinationAreTheSameFile,
-            onOperation: .smbClientCopyFile
+            .sourceAndDestinationAreTheSameFile,
+            operation: "SMBClient.copyFile"
         )) {
             try await connection.copyFile(from: path, to: alias, overwrite: true)
         }
@@ -156,8 +154,8 @@ struct SMBConnectionCopyFileTests {
         try await connection.dumpToFile(Data("OLD".utf8), path: decomposed)
 
         // The server may treat the two spellings as one name; only then is a refusal right.
-        let first = try await connection.stat(path: composed)
-        let second = try await connection.stat(path: decomposed)
+        let first = try #require(try await connection.stat(path: composed))
+        let second = try #require(try await connection.stat(path: decomposed))
         guard first.inode != second.inode else { return }
 
         try await connection.copyFile(from: composed, to: decomposed, overwrite: true)
@@ -180,7 +178,7 @@ struct SMBConnectionCopyFileTests {
         await #expect(throws: CancellationError.self) {
             try await task.value
         }
-        #expect(try await connection.itemExists(path: destPath) == .false)
+        #expect(try await connection.stat(path: destPath) == nil)
     }
 
     @Test("overwrite creates a destination that a stale cache still reports as present")
@@ -219,7 +217,7 @@ struct SMBConnectionCopyFileTests {
 
         let destPath = uniquePath("copy-stale-missing") + ".txt"
         defer { try? await other.deleteFile(path: destPath) }
-        #expect(try await cached.itemExists(path: destPath) == .false) // now cached as missing
+        #expect(try await cached.stat(path: destPath) == nil) // now cached as missing
         try await other.dumpToFile(Data("OLD".utf8), path: destPath)
 
         try await cached.copyFile(from: TestContent.helloPath, to: destPath, overwrite: true)
@@ -239,13 +237,10 @@ struct SMBConnectionCopyFileTests {
 
         let destPath = uniquePath("copy-stale-typed") + ".txt"
         defer { try? await other.deleteFile(path: destPath) }
-        #expect(try await cached.itemExists(path: destPath) == .false)
+        #expect(try await cached.stat(path: destPath) == nil)
         try await other.dumpToFile(Data("KEEP".utf8), path: destPath)
 
-        await #expect(throws: SMBError.invalidArgument(
-            cause: .remoteDestinationAlreadyExists,
-            onOperation: .smbClientCopyFile
-        )) {
+        await #expect(throws: SMBFileTransferErrors.remoteFileAlreadyExists(path: destPath)) {
             try await cached.copyFile(from: TestContent.helloPath, to: destPath)
         }
         #expect(try await other.loadFile(path: destPath) == Data("KEEP".utf8))
@@ -256,10 +251,7 @@ struct SMBConnectionCopyFileTests {
         let connection = try await copyConnection()
         defer { try? await connection.close() }
 
-        await #expect(throws: SMBError.invalidArgument(
-            cause: .remoteDestinationIsNotAFile,
-            onOperation: .smbClientCopyFile
-        )) {
+        await #expect(throws: SMBFileTransferErrors.remotePathIsADirectory(path: TestContent.testdirPath)) {
             try await connection.copyFile(from: TestContent.helloPath, to: TestContent.testdirPath, overwrite: true)
         }
     }
@@ -275,7 +267,7 @@ struct SMBConnectionCopyFileTests {
             try? await connection.deleteFile(path: sourcePath)
             try? await connection.deleteFile(path: destPath)
         }
-        let content = try await Self.largeContent(for: connection)
+        let content = Self.largeContent(for: connection)
         try await connection.dumpToFile(content, path: sourcePath)
 
         let reports = SendableBox<[(transferred: FileSize, total: FileSize, blockSize: FileSize)]>([])
@@ -335,7 +327,7 @@ struct SMBConnectionCopyFileTests {
         }
 
         #expect(reports.value.isEmpty)
-        #expect(try await connection.stat(path: destPath).size == 0)
+        #expect(try await connection.stat(path: destPath)?.size == 0)
     }
 
     @Test("stopping from the progress closure throws and removes a destination the copy created")
@@ -360,7 +352,7 @@ struct SMBConnectionCopyFileTests {
         }
 
         #expect(calls.value == 1)
-        #expect(try await connection.itemExists(path: destPath) == .false)
+        #expect(try await connection.stat(path: destPath) == nil)
     }
 
     @Test("stopping an overwriting copy leaves the truncated, partially written destination")
@@ -374,7 +366,7 @@ struct SMBConnectionCopyFileTests {
             try? await connection.deleteFile(path: sourcePath)
             try? await connection.deleteFile(path: destPath)
         }
-        let content = try await Self.largeContent(for: connection)
+        let content = Self.largeContent(for: connection)
         try await connection.dumpToFile(content, path: sourcePath)
         try await connection.dumpToFile(Data("OLD".utf8), path: destPath)
 
@@ -382,7 +374,7 @@ struct SMBConnectionCopyFileTests {
             try await connection.copyFile(from: sourcePath, to: destPath, overwrite: true) { _, _, _, _ in false }
         }
 
-        let size = try await connection.stat(path: destPath).size
+        let size = try #require(try await connection.stat(path: destPath)?.size)
         #expect(size > 0)
         #expect(size < UInt64(content.count))
     }
@@ -409,7 +401,7 @@ struct SMBConnectionCopyFileTests {
         await #expect(throws: CancellationError.self) {
             try await task.value
         }
-        #expect(try await connection.itemExists(path: destPath) == .false)
+        #expect(try await connection.stat(path: destPath) == nil)
     }
 }
 

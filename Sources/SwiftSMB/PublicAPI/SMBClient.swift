@@ -12,6 +12,9 @@ import PathWorks
 ///
 /// Operations on one connection run one at a time, in the order they were requested, on a queue owned by the
 /// connection. Use separate connections to run operations in parallel.
+///
+/// Using the client after ``close()`` is an ``SMBMisuseError``: a debug build stops there with an assertion failure,
+/// and a release build throws it.
 public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// Tells this client apart from any other.
     public let id = Foundation.UUID()
@@ -25,14 +28,25 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// The configuration used to create the connection.
     public let configuration: SMBConfiguration
 
+    /// The negotiated SMB dialect.
+    public let negotiatedDialect: SMBNegotiatedDialect
+
+    /// The GUID that uniquely identifies the connected SMB server.
+    ///
+    /// SMB wire byte order is normalized before the UUID is constructed.
+    public let serverGUID: UUID
+
+    /// The SMB session identifier.
+    public let sessionID: UInt64
+
+    /// The maximum read size advertised by the connected server.
+    public let maxReadSize: FileSize
+
+    /// The maximum write size advertised by the connected server.
+    public let maxWriteSize: FileSize
+
     /// The credentials used to connect, kept so ``fork()`` can authenticate another connection.
     private let credentials: SMBCredentials?
-
-    /// The maximum read size negotiated when connecting. It does not change afterwards.
-    private let negotiatedMaxReadSize: FileSize
-
-    /// The maximum write size negotiated when connecting. It does not change afterwards.
-    private let negotiatedMaxWriteSize: FileSize
 
     private let protectedContext = ProtectedHandle<Bridge.Context>(
         label: "com.ruinelson.SwiftSMB.SMBClient.context"
@@ -78,82 +92,34 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
         context?.isAlive != true
     }
 
-    /// The negotiated SMB dialect, as a known dialect case.
+    /// The default read block size accepted by the server.
     ///
-    /// - Throws: ``SMBError`` if the connection is already closed.
-    public var negotiatedDialect: SMBNegotiatedDialect {
-        get async throws {
-            try await self.withOperation {
-                let context = try requireContext()
-                return try await SMBNegotiatedDialect(rawValue: Bridge.dialect(context: context).rawValue)
-            }
-        }
+    /// This value is the configured ``SMBConfiguration/blockSize``, or the library default (64 KiB), clamped to
+    /// ``maxReadSize``.
+    public var acceptedReadBlockSize: FileSize {
+        clampedReadBlockSize(nil)
     }
 
-    /// The GUID that uniquely identifies the connected SMB server.
+    /// The default write block size accepted by the server.
     ///
-    /// The value is returned as Foundation's native `UUID` type. SMB wire byte order is normalized before the UUID
-    /// is constructed.
-    ///
-    /// - Throws: ``SMBError`` if the connection is already closed.
-    public var serverGUID: UUID {
-        get async throws {
-            try await self.withOperation {
-                let context = try requireContext()
-                return try await Bridge.serverGUID(context: context)
-            }
-        }
-    }
-
-    /// The SMB session identifier.
-    ///
-    /// - Throws: ``SMBError`` if the connection is closed or the session ID cannot be retrieved.
-    public var sessionID: UInt64 {
-        get async throws {
-            try await self.withOperation {
-                let context = try requireContext()
-                return try await Bridge.sessionID(context: context)
-            }
-        }
-    }
-
-    /// The maximum read size advertised by the connected server.
-    ///
-    /// The value is negotiated when connecting and does not change afterwards.
-    ///
-    /// - Throws: ``SMBError`` if the connection is already closed.
-    public var maxReadSize: FileSize {
-        get async throws {
-            try await self.withOperation {
-                _ = try requireContext()
-                return negotiatedMaxReadSize
-            }
-        }
-    }
-
-    /// The maximum write size advertised by the connected server.
-    ///
-    /// The value is negotiated when connecting and does not change afterwards.
-    ///
-    /// - Throws: ``SMBError`` if the connection is already closed.
-    public var maxWriteSize: FileSize {
-        get async throws {
-            try await self.withOperation {
-                _ = try requireContext()
-                return negotiatedMaxWriteSize
-            }
-        }
+    /// This value is the configured ``SMBConfiguration/blockSize``, or the library default (64 KiB), clamped to
+    /// ``maxWriteSize``.
+    public var acceptedWriteBlockSize: FileSize {
+        clampedWriteBlockSize(nil)
     }
 
     // MARK: Lifecycle
 
-    /// Creates a connection around an already connected bridge context and its negotiated transfer limits.
+    /// Creates a connection around an already connected bridge context and its negotiated session values.
     init(
         server: SMBLocation,
         share: String,
         configuration: SMBConfiguration,
         credentials: SMBCredentials?,
         context: Bridge.Context,
+        negotiatedDialect: SMBNegotiatedDialect,
+        serverGUID: UUID,
+        sessionID: UInt64,
         maxReadSize: FileSize,
         maxWriteSize: FileSize
     ) {
@@ -161,11 +127,13 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
         self.share = share
         self.configuration = configuration
         self.credentials = credentials
-        negotiatedMaxReadSize = maxReadSize
-        negotiatedMaxWriteSize = maxWriteSize
-        // `SMBClient.configure(_:with:)` applied this value to the context, or left libsmb2's default of 0.
+        self.negotiatedDialect = negotiatedDialect
+        self.serverGUID = serverGUID
+        self.sessionID = sessionID
+        self.maxReadSize = maxReadSize
+        self.maxWriteSize = maxWriteSize
         protectedCommandTimeout = Protected(
-            SMBCommandTimeout(seconds: configuration.timeout ?? 0),
+            SMBCommandTimeout(seconds: SMBConfiguration.libsmb2TimeoutSeconds(for: configuration.timeout)),
             label: "com.ruinelson.SwiftSMB.SMBClient.commandTimeout"
         )
         self.context = context
@@ -186,9 +154,8 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// Disconnects from the share and destroys the underlying context.
     ///
     /// Active directory watchers are cancelled first. An attached cache is detached, but a connection the cache
-    /// holds of its own stays connected. Calling this method more than once is allowed. After disconnection,
-    /// operations on this connection or handles created from it throw
-    /// ``SMBError/operationRequestedAfterConnectionClosed``.
+    /// holds of its own stays connected. Calling this method more than once is allowed. After disconnection, using
+    /// this connection or handles created from it is an ``SMBMisuseError/clientUsedAfterClosing``.
     ///
     /// - Throws: ``SMBError`` if the server reports a disconnection error.
     public func close() async throws {
@@ -208,11 +175,10 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// Operations already requested on this connection (file reads, writes, directory listings, metadata queries,
     /// etc.) finish before the share is disconnected.
     ///
-    /// Once graceful disconnection begins, new operations throw
-    /// ``SMBError/operationRequestedAfterConnectionClosed``. Nested work and cleanup belonging to an admitted
-    /// operation can continue until that operation finishes. An explicit ``close()`` takes precedence and can
-    /// interrupt the operations being drained. An attached cache stays attached while they drain, and is detached
-    /// when the share is disconnected.
+    /// Once graceful disconnection begins, new operations fail with ``SMBMisuseError/clientUsedAfterClosing``. Nested
+    /// work and cleanup belonging to an admitted operation can continue until that operation finishes. An explicit
+    /// ``close()`` takes precedence and can interrupt the operations being drained. An attached cache stays attached
+    /// while they drain, and is detached when the share is disconnected.
     ///
     /// Calling this method more than once is allowed.
     ///
@@ -232,12 +198,12 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// connection was opened with and uses its ``configuration``, except for two values that follow what is in
     /// effect on this connection rather than what was configured:
     ///
-    /// - ``SMBConfiguration/transferBlockSize`` is the larger of ``acceptedReadBlockSize`` and
-    /// ``acceptedWriteBlockSize``. Each direction is still clamped to the server maximum, so the new connection
-    /// reads and writes in the same blocks as this one.
+    /// - ``SMBConfiguration/blockSize`` is the larger of ``acceptedReadBlockSize`` and ``acceptedWriteBlockSize``.
+    /// Each direction is still clamped to the server maximum, so the new connection reads and writes in the same blocks
+    /// as this one.
     /// - ``SMBConfiguration/timeout`` is the command timeout you chose: the configured one, or the one set with
-    /// ``setTimeout(_:)``. A timeout the keep-alive imposed is not inherited (see ``startKeepAlive(_:)``), since it
-    /// is also the new connection's connection timeout; the new connection has no keep-alive.
+    /// ``timeout``. A timeout the keep-alive imposed is not inherited (see ``startKeepAlive(_:)``), since it is also
+    /// the new connection's connection timeout; the new connection has no keep-alive.
     ///
     /// The dialect and the other negotiation options are negotiated again from the configured preferences.
     ///
@@ -246,27 +212,26 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// open with that cache. To run operations without the cache, detach it from the new connection.
     ///
     /// - Returns: A new connection to ``share``.
-    /// - Throws: ``SMBError`` if this connection is closed or the new connection cannot be established.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if this connection is closed, or ``SMBError`` if the new
+    /// connection cannot be established.
     public func fork() async throws -> SMBClient {
         try await self.withOperation {
             _ = try requireContext()
             let cacheAttachment = cacheAttachment
             var configuration = configuration
 
-            // `nil` and `0` both disable command timeouts, so an unchanged timeout keeps its configured form. A
-            // timeout the keep-alive imposed is left out: it would also bound the new connection's connect (1-2 s),
+            // `nil` and `.infinity` both disable command timeouts, so an unchanged timeout keeps its configured form.
+            // A timeout the keep-alive imposed is left out: it would also bound the new connection's connect (1-2 s),
             // and the fork has no keep-alive.
-            let timeout = protectedCommandTimeout.current.chosenByUser
-            if timeout != configuration.timeout ?? 0 {
-                configuration.timeout = timeout
+            let configuredSeconds = SMBConfiguration.libsmb2TimeoutSeconds(for: configuration.timeout)
+            let userSeconds = protectedCommandTimeout.current.chosenByUser
+            if userSeconds != configuredSeconds {
+                configuration.timeout = userSeconds == 0 ? nil : TimeInterval(userSeconds)
             }
 
-            // An invalid block size or server maximum leaves the configured value, which then fails transfers on
-            // the new connection just as it does on this one.
-            let readBlockSize = try? await acceptedReadBlockSize()
-            let writeBlockSize = try? await acceptedWriteBlockSize()
-            if let blockSize = [readBlockSize, writeBlockSize].compactMap(\.self).max() {
-                configuration.transferBlockSize = blockSize
+            let blockSize = max(acceptedReadBlockSize, acceptedWriteBlockSize)
+            if blockSize > 0 {
+                configuration.blockSize = blockSize
             }
 
             let forked = try await SMBClient(
@@ -285,7 +250,8 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     ///
     /// Each access sends a request, so it also tells whether the server still answers.
     ///
-    /// - Throws: ``SMBError`` if the connection is closed or the echo request fails.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError`` if the echo
+    /// request fails.
     public var latency: TimeInterval {
         get async throws {
             try await self.withOperation {
@@ -298,28 +264,41 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
         }
     }
 
-    /// Sets the command timeout for subsequent operations on this connection.
+    /// The command timeout for operations on this connection, in seconds; `.infinity` when there is none.
     ///
-    /// Commands that exceed the timeout are aborted by `libsmb2` with an I/O timeout status. Pass `0` to disable
-    /// command timeouts. Negative values are treated as `0`; values larger than `Int32.max` are clamped.
+    /// Positive finite values are rounded up to whole seconds for `libsmb2` (and clamped to `Int32.max`). Pass
+    /// `.infinity` to disable command timeouts. Zero, negative, and NaN values stop the process. Reading or setting
+    /// this property after ``close()`` is a misuse: a debug build stops with an assertion failure, and a release build
+    /// reads `0` or ignores the new value.
     ///
-    /// The value replaces a command timeout that ``startKeepAlive(_:)`` imposed, and the keep-alive no longer
-    /// removes it when it stops. Passing `0` while a keep-alive runs removes the protection that timeout gave: an
-    /// echo to a server that no longer answers can then hold the connection, and a ``close()`` behind it,
-    /// until the operating system gives up on the TCP connection. A later ``startKeepAlive(_:)`` imposes a timeout
-    /// again over that `0`.
+    /// Setting a value replaces any command timeout that ``startKeepAlive(_:)`` imposed, and the keep-alive no longer
+    /// removes it when it stops. Setting `.infinity` while a keep-alive runs removes the protection that timeout gave:
+    /// an echo to a server that no longer answers can then hold the connection, and a ``close()`` behind it, until the
+    /// operating system gives up on the TCP connection. A later ``startKeepAlive(_:)`` imposes a timeout again.
     ///
-    /// The command timeout is also how long a blocking ``SMBFile/lock(_:nonBlocking:range:)``
-    /// waits; `0` lets it wait indefinitely.
-    ///
-    /// - Parameter timeout: The timeout interval, in seconds.
-    /// - Throws: ``SMBError`` if the connection is already closed.
-    public func setTimeout(_ timeout: Int) async throws {
-        try await self.withOperation {
-            let context = try requireContext()
-            protectedCommandTimeout.withLock { $0.setByUser(Int(Int32(clamping: max(timeout, 0)))) }
-            let commandTimeout = protectedCommandTimeout
-            try await Bridge.setTimeout(context: context) { commandTimeout.current.seconds }
+    /// The command timeout is also how long a blocking ``SMBFile/lock(_:nonBlocking:range:)`` waits; `.infinity` lets
+    /// it wait indefinitely.
+    public var timeout: TimeInterval {
+        get {
+            guard !closed else {
+                smbMisuseAssertion(.clientUsedAfterClosing)
+                return 0
+            }
+            let seconds = protectedCommandTimeout.current.seconds
+            return seconds == 0 ? .infinity : TimeInterval(seconds)
+        }
+        set {
+            precondition(
+                newValue == .infinity || (newValue.isFinite && newValue > 0),
+                "timeout must be positive or .infinity"
+            )
+            guard !closed else {
+                smbMisuseAssertion(.clientUsedAfterClosing)
+                return
+            }
+            let seconds = SMBConfiguration.libsmb2TimeoutSeconds(for: newValue)
+            protectedCommandTimeout.withLock { $0.setByUser(seconds) }
+            applyCommandTimeoutInBackground()
         }
     }
 
@@ -336,11 +315,11 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// - Parameters:
     ///   - descriptor: The security descriptor components to update.
     ///   - path: The path to the item, relative to the share root.
-    /// - Throws: ``SMBError`` if the connection is closed, the descriptor is invalid, or the server rejects the
-    /// security update.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError`` if the
+    /// descriptor is invalid or the server rejects the security update.
     public func setSecurityDescriptor(_ descriptor: SMBSecurityDescriptor, path: String) async throws {
         try await self.withOperation {
-            let path = try self.validatePath(path, operation: .smbClientSetSecurityDescriptor)
+            let path = try self.validatePath(path, operation: "SMBClient.setSecurityDescriptor")
             let context = try requireContext()
             try await reportingChange(at: [path], to: cacheAttachment, removing: false) {
                 try await Bridge.setSecurityDescriptor(
@@ -365,16 +344,17 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     ///   - path: The path to the file, relative to the share root.
     ///   - opLock: The opportunistic lock level to request, or ``SMBOpLock/none`` for no oplock.
     /// - Returns: An open file handle.
-    /// - Throws: ``SMBError`` if the connection is closed or the file cannot be opened.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError`` if the file
+    /// cannot be opened.
     public func openFile(
         _ flags: SMBOpenFlags,
         path: String,
         opLock: SMBOpLock = .none
     ) async throws -> SMBFile {
         try await self.withOperation {
-            let path = try self.validatePath(path, operation: .smb2Open)
+            let path = try self.validatePath(path, operation: "SMBClient.openFile")
             guard let bridgeFlags = flags.bridgeValue else {
-                throw SMBError.invalidArgument(cause: .openFlagsMustIncludeReadOrWrite, onOperation: .smb2Open)
+                throw SMBError.invalidArgument(.openFlagsMustIncludeReadOrWrite, operation: "SMBClient.openFile")
             }
             let context = try requireContext()
 
@@ -484,10 +464,11 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     ///
     /// - Parameter path: The directory path, relative to the share root.
     /// - Returns: An open directory handle.
-    /// - Throws: ``SMBError`` if the directory cannot be opened.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError`` if the
+    /// directory cannot be opened.
     public func openDirectory(path: String = "") async throws -> SMBDirectory {
         try await self.withOperation {
-            let path = try self.validatePath(path, operation: .smb2Opendir, allowRoot: true)
+            let path = try self.validatePath(path, operation: "SMBClient.openDirectory", allowRoot: true)
             let context = try requireContext()
             let handle = try await Bridge.openDir(context: context, path: path)
             return SMBDirectory(connection: self, path: path, handle: handle)
@@ -498,42 +479,53 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
 
     /// Creates a directory.
     ///
+    /// An existing directory at `path` counts as success. An existing file or symbolic link at `path` (or at an
+    /// ancestor when `makePath` is `true`) throws ``SMBFileTransferErrors/remotePathIsAFile(path:)``.
+    ///
     /// - Parameters:
     ///   - path: The directory path, relative to the share root.
     ///   - makePath: A Boolean value indicating whether to create missing ancestor directories before creating
     /// `path`.
-    /// - Throws: ``SMBError`` if the directory cannot be created.
+    /// - Throws: ``SMBFileTransferErrors/remotePathIsAFile(path:)``, ``SMBMisuseError/clientUsedAfterClosing``, or
+    /// ``SMBError``.
     public func createDirectory(path: String, makePath: Bool = false) async throws {
         try await self.withOperation {
-            let path = try self.validatePath(path, operation: .smb2Mkdir)
+            let path = try self.validatePath(path, operation: "SMBClient.createDirectory")
 
-            if makePath {
-                // check if directory is in the root of the share
-                guard path.pathComponents.count > 1 else {
-                    try await createDirectory(path: path, makePath: false)
+            if let existing = try await stat(path: path) {
+                if existing.type == .directory {
                     return
                 }
+                throw SMBFileTransferErrors.remotePathIsAFile(path: path)
+            }
 
-                // create previous directory if it doesn't exist
+            if makePath, path.pathComponents.count > 1 {
                 let previous = path.removingLastPathComponent
-
-                switch try await itemExists(path: previous) {
-                case .false:
+                if let parentStat = try await stat(path: previous) {
+                    guard parentStat.type == .directory else {
+                        throw SMBFileTransferErrors.remotePathIsAFile(path: previous)
+                    }
+                }
+                else {
                     try await createDirectory(path: previous, makePath: true)
-                case .directory:
-                    break
-                case .file, .link, .other:
-                    throw SMBError.posix(
-                        code: POSIXErrorCode.EEXIST.rawValue,
-                        operation: "SMBClient.makeDirectory",
-                        message: "Path component already exists and is not a directory"
-                    )
                 }
             }
 
             let context = try requireContext()
-            try await reportingChange(at: [path], to: cacheAttachment, removing: false) {
-                try await Bridge.makeDir(context: context, path: path)
+            do {
+                try await reportingChange(at: [path], to: cacheAttachment, removing: false) {
+                    try await Bridge.makeDir(context: context, path: path)
+                }
+            }
+            catch let error as SMBError where error.isAlreadyExists {
+                // Another client may have created the directory between our stat and mkdir.
+                if let existing = try await stat(path: path) {
+                    if existing.type == .directory {
+                        return
+                    }
+                    throw SMBFileTransferErrors.remotePathIsAFile(path: path)
+                }
+                throw error
             }
         }
     }
@@ -541,10 +533,10 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// Removes an empty directory.
     ///
     /// - Parameter path: The directory path, relative to the share root.
-    /// - Throws: ``SMBError`` if the directory cannot be removed.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError``.
     public func deleteDirectory(path: String) async throws {
         try await self.withOperation {
-            let path = try self.validatePath(path, operation: .smb2Rmdir)
+            let path = try self.validatePath(path, operation: "SMBClient.deleteDirectory")
             let context = try requireContext()
             try await reportingChange(at: [path], to: cacheAttachment, removing: true) {
                 try await Bridge.removeDir(context: context, path: path)
@@ -555,10 +547,10 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// Removes a file or link.
     ///
     /// - Parameter path: The path to remove, relative to the share root.
-    /// - Throws: ``SMBError`` if the path cannot be removed.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError``.
     public func deleteFile(path: String) async throws {
         try await self.withOperation {
-            let path = try self.validatePath(path, operation: .smb2Unlink)
+            let path = try self.validatePath(path, operation: "SMBClient.deleteFile")
             let context = try requireContext()
             try await reportingChange(at: [path], to: cacheAttachment, removing: true) {
                 try await Bridge.unlink(context: context, path: path)
@@ -571,11 +563,11 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// - Parameters:
     ///   - oldPath: The current path, relative to the share root.
     ///   - newPath: The destination path, relative to the share root.
-    /// - Throws: ``SMBError`` if the rename fails.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError``.
     public func rename(from oldPath: String, to newPath: String) async throws {
         try await self.withOperation {
-            let oldPath = try self.validatePath(oldPath, operation: .smb2Rename)
-            let newPath = try self.validatePath(newPath, operation: .smb2Rename)
+            let oldPath = try self.validatePath(oldPath, operation: "SMBClient.rename")
+            let newPath = try self.validatePath(newPath, operation: "SMBClient.rename")
             let context = try requireContext()
             try await reportingRename(from: oldPath, to: newPath, attachment: cacheAttachment) {
                 try await Bridge.rename(context: context, oldPath: oldPath, newPath: newPath)
@@ -588,10 +580,10 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// - Parameters:
     ///   - path: The file path, relative to the share root.
     ///   - newSize: The size the file is given, in bytes.
-    /// - Throws: ``SMBError`` if the file cannot be truncated.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError``.
     public func truncateFile(path: String, toSize newSize: FileSize) async throws {
         try await self.withOperation {
-            let path = try self.validatePath(path, operation: .smb2Truncate)
+            let path = try self.validatePath(path, operation: "SMBClient.truncateFile")
             let context = try requireContext()
             try await reportingChange(at: [path], to: cacheAttachment, removing: false) {
                 try await Bridge.truncate(context: context, path: path, length: newSize)
@@ -603,12 +595,13 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     ///
     /// - Parameters:
     ///   - path: The link path, relative to the share root.
-    ///   - bufferSize: The maximum number of bytes to read for the target.
+    ///   - bufferSize: The maximum number of bytes to read for the target. Must be greater than zero.
     /// - Returns: The link target path.
-    /// - Throws: ``SMBError`` if the link cannot be read.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError``.
     public func followLink(path: String, bufferSize: FileSize = 16384) async throws -> String {
-        try await self.withOperation {
-            let path = try self.validatePath(path, operation: .smb2Readlink)
+        precondition(bufferSize > 0, "bufferSize must be greater than zero")
+        return try await self.withOperation {
+            let path = try self.validatePath(path, operation: "SMBClient.followLink")
             let context = try requireContext()
             return try await Bridge.readLink(context: context, path: path, bufferSize: Int(clamping: bufferSize))
         }
@@ -633,16 +626,16 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// explicit `true` is never retried.
     ///   - isAbsolute: Pass `true` to treat the target as an absolute path on the server even if it does not start
     /// with a drive letter or separator. Defaults to `false`.
-    /// - Throws: ``SMBError`` if the link cannot be created.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError``.
     public func createSymLink(
         path: String,
         destination: String,
         isDirectory: Bool? = nil,
         isAbsolute: Bool = false
     ) async throws {
-        let path = try self.validatePath(path, operation: .smb2MakeLink)
+        let path = try self.validatePath(path, operation: "SMBClient.createSymLink")
         guard !destination.isEmpty else {
-            throw SMBError.invalidArgument(cause: .pathMustNotBeEmpty, onOperation: .smb2MakeLink)
+            throw SMBError.invalidArgument(.pathMustNotBeEmpty, operation: "SMBClient.createSymLink")
         }
 
         guard let isDirectory else {
@@ -695,11 +688,11 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// - Parameters:
     ///   - path: The new hard-link path, relative to the share root.
     ///   - existingPath: The existing file path that the new link will point to.
-    /// - Throws: ``SMBError`` if the hard link cannot be created.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError``.
     public func createHardLink(path: String, existingPath: String) async throws {
         try await self.withOperation {
-            let path = try self.validatePath(path, operation: .smb2Link)
-            let existingPath = try self.validatePath(existingPath, operation: .smb2Link)
+            let path = try self.validatePath(path, operation: "SMBClient.createHardLink")
+            let existingPath = try self.validatePath(existingPath, operation: "SMBClient.createHardLink")
             let context = try requireContext()
             // The existing file's link count and change time change too.
             try await reportingChange(at: [path, existingPath], to: cacheAttachment, removing: false) {
@@ -708,19 +701,24 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
         }
     }
 
-    /// Returns metadata for a path.
+    /// Returns metadata for a path, or `nil` when nothing exists at `path`.
     ///
     /// While a cache is attached with ``attachCache(_:)``, the cache may answer instead of the server.
     ///
     /// - Parameter path: The path to inspect, relative to the share root.
-    /// - Returns: File metadata.
-    /// - Throws: ``SMBError`` if metadata cannot be read.
-    public func stat(path: String) async throws -> SMBStat {
+    /// - Returns: File metadata, or `nil` if nothing exists at `path`.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError`` for errors other than a missing path.
+    public func stat(path: String) async throws -> SMBStat? {
         try await self.withOperation {
-            let path = try self.validatePath(path, operation: .smb2Stat, allowRoot: true)
+            let path = try self.validatePath(path, operation: "SMBClient.stat", allowRoot: true)
             let context = try requireContext()
             guard let cache else {
-                return try await SMBStat(Bridge.fileStatistics(context: context, path: path))
+                do {
+                    return try await SMBStat(Bridge.fileStatistics(context: context, path: path))
+                }
+                catch let error as SMBError where error.isNotFound {
+                    return nil
+                }
             }
 
             return try await withCacheRequest(on: cache) { request in
@@ -728,7 +726,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
                 case let .exists(stat):
                     return stat
                 case .doesNotExist:
-                    throw SMBError.cachedPathNotFound(path)
+                    return nil
                 case nil:
                     break
                 }
@@ -737,9 +735,9 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
                 do {
                     stat = try await SMBStat(Bridge.fileStatistics(context: context, path: path))
                 }
-                catch let error as SMBError where error.isPathNotFound {
+                catch let error as SMBError where error.isNotFound {
                     await cache.storeStat(nil, path: path, request: request)
-                    throw error
+                    return nil
                 }
                 await cache.storeStat(stat, path: path, request: request)
                 return stat
@@ -747,32 +745,28 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
         }
     }
 
-    /// Returns whether an item exists at a path, and what kind of item it is.
+    /// Returns metadata for a regular file, or `nil` if the path does not exist or is not a regular file.
     ///
-    /// This method returns ``SMBItemExistence/false`` when the server reports that `path` does not exist. When an
-    /// item exists, the result describes the node kind reported by the server.
-    ///
-    /// A leading `/` in `path` is ignored, so `"/folder"` is treated as `"folder"` relative to the connected share
-    /// root.
-    ///
-    /// - Parameter path: The item path to inspect, relative to the share root.
-    /// - Returns: The existence and kind of the item at `path`.
-    /// - Throws: ``SMBError`` if the connection is closed, metadata cannot be read, or `path` is invalid.
-    public func itemExists(path: String) async throws -> SMBItemExistence {
-        try await self.withOperation {
-            do {
-                let stat = try await stat(path: path)
-                return SMBItemExistence(stat.type)
-            }
-            catch let error as SMBError {
-                if error.isPathNotFound {
-                    return .false
-                }
-                else {
-                    throw error
-                }
-            }
+    /// - Parameter path: The path to inspect, relative to the share root.
+    /// - Returns: Metadata of the regular file, or `nil`.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError`` for errors other than a missing path.
+    public func statFile(path: String) async throws -> SMBStat? {
+        guard let stat = try await stat(path: path), stat.type == .file else {
+            return nil
         }
+        return stat
+    }
+
+    /// Returns metadata for a directory, or `nil` if the path does not exist or is not a directory.
+    ///
+    /// - Parameter path: The path to inspect, relative to the share root.
+    /// - Returns: Metadata of the directory, or `nil`.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError`` for errors other than a missing path.
+    public func statDirectory(path: String) async throws -> SMBStat? {
+        guard let stat = try await stat(path: path), stat.type == .directory else {
+            return nil
+        }
+        return stat
     }
 
     /// Changes the timestamps of a file or directory.
@@ -782,19 +776,19 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// - Parameters:
     ///   - path: The path to the file or directory, relative to the share root.
     ///   - creation: The new creation time, or `nil` to leave it unchanged.
+    ///   - modification: The new last-write (modification) time, or `nil` to leave it unchanged.
     ///   - change: The new metadata-change time, or `nil` to leave it unchanged.
-    ///   - write: The new last-write time, or `nil` to leave it unchanged.
     ///   - access: The new last-access time, or `nil` to leave it unchanged.
-    /// - Throws: ``SMBError`` if the connection is closed, the path is invalid, or the server rejects the update.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError``.
     public func changeDate(
         path: String,
         creation: Date? = nil,
+        modification: Date? = nil,
         change: Date? = nil,
-        write: Date? = nil,
         access: Date? = nil
     ) async throws {
         try await self.withOperation {
-            let path = try self.validatePath(path, operation: .smb2SetBasicInfo)
+            let path = try self.validatePath(path, operation: "SMBClient.changeDate")
             let context = try requireContext()
             try await reportingChange(at: [path], to: cacheAttachment, removing: false) {
                 try await Bridge.setStats(
@@ -802,7 +796,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
                     path: path,
                     creationTime: creation,
                     lastAccessTime: access,
-                    lastWriteTime: write,
+                    lastWriteTime: modification,
                     changeTime: change
                 )
             }
@@ -813,10 +807,10 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     ///
     /// - Parameter path: The path to the file or directory, relative to the share root.
     /// - Returns: The current file attributes.
-    /// - Throws: ``SMBError`` if the connection is closed, the path is invalid, or the server rejects the query.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError``.
     public func attributes(path: String) async throws -> SMBFileAttributes {
         try await self.withOperation {
-            let path = try self.validatePath(path, operation: .smb2SetBasicInfo, allowRoot: true)
+            let path = try self.validatePath(path, operation: "SMBClient.attributes", allowRoot: true)
             let context = try requireContext()
             return try await SMBFileAttributes(rawValue: Bridge.fileAttributes(context: context, path: path).rawValue)
         }
@@ -830,13 +824,13 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// - Parameters:
     ///   - path: The path to the file or directory, relative to the share root.
     ///   - change: A closure that receives the current attributes and returns the updated attributes.
-    /// - Throws: ``SMBError`` if the connection is closed, the path is invalid, or the server rejects the update.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError``.
     public func changeAttributes(
         path: String,
         _ change: (SMBFileAttributes) -> SMBFileAttributes
     ) async throws {
         try await self.withOperation {
-            let path = try self.validatePath(path, operation: .smb2SetBasicInfo)
+            let path = try self.validatePath(path, operation: "SMBClient.changeAttributes")
             let context = try requireContext()
             let current = try await attributes(path: path)
             let new = change(current)
@@ -857,22 +851,28 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     ///
     /// - Parameter path: A path on the share.
     /// - Returns: Filesystem statistics reported by the server.
-    /// - Throws: ``SMBError`` if statistics cannot be read.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError``.
     public func filesystemStat(path: String = "") async throws -> SMBFilesystemStat {
         try await self.withOperation {
-            let path = try self.validatePath(path, operation: .smb2Statvfs, allowRoot: true)
+            let path = try self.validatePath(path, operation: "SMBClient.filesystemStat", allowRoot: true)
             let context = try requireContext()
             return try await SMBFilesystemStat(Bridge.statVFS(context: context, path: path))
         }
     }
 
-    /// Returns the live bridge context or throws if the connection is closed.
+    /// Returns the live bridge context or reports misuse if the connection is closed.
     func requireContext() throws -> Bridge.Context {
-        let context = try protectedContext.require {
-            .operationRequestedAfterConnectionClosed
-        }
+        let context = try protectedContext.require(orMisuse: .clientUsedAfterClosing)
         guard context.isAlive else {
-            throw SMBError.operationRequestedAfterConnectionClosed
+            try smbMisuse(.clientUsedAfterClosing)
+        }
+        return context
+    }
+
+    /// Returns the live bridge context without reporting misuse, for background cleanup and deinit.
+    func currentLiveContext() -> Bridge.Context? {
+        guard let context = protectedContext.current, context.isAlive else {
+            return nil
         }
         return context
     }
@@ -890,20 +890,6 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
             let activeWatchers = Array(watchers.values)
             watchers.removeAll()
             return (context, activeWatchers)
-        }
-    }
-}
-
-extension SMBError {
-    /// A Boolean value indicating whether the error represents a missing path.
-    var isPathNotFound: Bool {
-        switch self {
-        case let .ntStatus(status, _, _, _):
-            status == .noSuchFile || status == .objectNameNotFound || status == .objectPathNotFound
-        case let .posix(code, _, _):
-            code == POSIXErrorCode.ENOENT.rawValue
-        default:
-            false
         }
     }
 }

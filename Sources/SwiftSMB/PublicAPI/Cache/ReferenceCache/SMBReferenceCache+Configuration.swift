@@ -124,8 +124,8 @@ public extension SMBReferenceCache {
         /// - Parameters:
         ///   - for: Seconds a stored stat or listing is used for.
         ///   - includingMissing: Whether to answer that nothing exists at a path. A stale answer makes the connection
-        /// act as if an item that is in fact there were missing: ``SMBClient/itemExists(path:)``, for one, then
-        /// returns ``SMBItemExistence/false``.
+        /// act as if an item that is in fact there were missing: ``SMBClient/stat(path:)``, for one, then returns
+        /// `nil`.
         case answer(for: TimeInterval, includingMissing: Bool)
     }
 

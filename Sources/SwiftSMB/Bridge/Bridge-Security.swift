@@ -130,14 +130,14 @@ extension Bridge {
     private static func validate(_ sid: SecurityIdentifier) throws {
         guard sid.identifierAuthority <= 0xFFFF_FFFF_FFFF else {
             throw SMBError.invalidArgument(
-                cause: .securityIdentifierAuthorityOutOfRange,
-                onOperation: .smbClientSetSecurityDescriptor
+                .securityIdentifierAuthorityOutOfRange,
+                operation: "SMBClient.setSecurityDescriptor"
             )
         }
         guard sid.subauthorities.count <= 15 else {
             throw SMBError.invalidArgument(
-                cause: .securityIdentifierHasTooManySubauthorities(sid.subauthorities.count),
-                onOperation: .smbClientSetSecurityDescriptor
+                .securityIdentifierHasTooManySubauthorities(sid.subauthorities.count),
+                operation: "SMBClient.setSecurityDescriptor"
             )
         }
     }
@@ -145,8 +145,8 @@ extension Bridge {
     private static func validate(_ descriptor: SecurityDescriptor) throws {
         guard descriptor.owner != nil || descriptor.group != nil || descriptor.discretionaryAccessControlList != nil else {
             throw SMBError.invalidArgument(
-                cause: .securityDescriptorHasNoComponents,
-                onOperation: .smbClientSetSecurityDescriptor
+                .securityDescriptorHasNoComponents,
+                operation: "SMBClient.setSecurityDescriptor"
             )
         }
         if let owner = descriptor.owner {
@@ -158,8 +158,8 @@ extension Bridge {
         if let entries = descriptor.discretionaryAccessControlList?.entries {
             guard entries.count <= Int(UInt16.max) else {
                 throw SMBError.invalidArgument(
-                    cause: .accessControlListHasTooManyEntries(entries.count),
-                    onOperation: .smbClientSetSecurityDescriptor
+                    .accessControlListHasTooManyEntries(entries.count),
+                    operation: "SMBClient.setSecurityDescriptor"
                 )
             }
             for entry in entries {

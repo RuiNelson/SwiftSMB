@@ -149,13 +149,13 @@ struct ReferenceCachePolicyIntegrationTests {
         try await withCachedConnections(.init(metadata: .neverAnswer)) { connections in
             let path = "\(connections.directory)/file.bin"
             try await writeRemote(connections.truth, path, Self.payload)
-            #expect(try await connections.connection.stat(path: path).size == 40000)
+            #expect(try await connections.connection.stat(path: path)?.size == 40000)
             _ = try await connections.connection.listDirectory(path: connections.directory)
 
             try await connections.truth.truncateFile(path: path, toSize: 10)
             try await writeRemote(connections.truth, "\(connections.directory)/new.bin", Self.marker)
 
-            #expect(try await connections.connection.stat(path: path).size == 10)
+            #expect(try await connections.connection.stat(path: path)?.size == 10)
             let names = try await connections.connection.listDirectory(path: connections.directory).map(\.name)
             #expect(Set(names).isSuperset(of: ["file.bin", "new.bin"]))
         }
@@ -168,20 +168,20 @@ struct ReferenceCachePolicyIntegrationTests {
             let path = "\(connections.directory)/file.bin"
             let missing = "\(connections.directory)/missing.bin"
             try await writeRemote(connections.truth, path, Self.payload)
-            #expect(try await connections.connection.stat(path: path).size == 40000)
-            #expect(try await connections.connection.itemExists(path: missing) == .false)
+            #expect(try await connections.connection.stat(path: path)?.size == 40000)
+            #expect(try await connections.connection.stat(path: missing) == nil)
 
             try await connections.truth.truncateFile(path: path, toSize: 10)
             try await writeRemote(connections.truth, missing, Self.marker)
 
             // Documented: changes made elsewhere go unnoticed while the answer is young.
-            #expect(try await connections.connection.stat(path: path).size == 40000)
+            #expect(try await connections.connection.stat(path: path)?.size == 40000)
             // Absences are never answered from the cache.
-            #expect(try await connections.connection.itemExists(path: missing) == .file)
+            #expect(try await connections.connection.statFile(path: missing) != nil)
 
             // A change through the fork is never missed.
             try await connections.fork.truncateFile(path: path, toSize: 20)
-            #expect(try await connections.connection.stat(path: path).size == 20)
+            #expect(try await connections.connection.stat(path: path)?.size == 20)
         }
     }
 
@@ -190,15 +190,15 @@ struct ReferenceCachePolicyIntegrationTests {
         let configuration = SMBReferenceCache.Configuration(metadata: .answer(for: 60, includingMissing: true))
         try await withCachedConnections(configuration) { connections in
             let missing = "\(connections.directory)/missing.bin"
-            #expect(try await connections.connection.itemExists(path: missing) == .false)
+            #expect(try await connections.connection.stat(path: missing) == nil)
 
             // Documented: an item created elsewhere looks missing while the answer is young.
             try await writeRemote(connections.truth, missing, Self.marker)
-            #expect(try await connections.connection.itemExists(path: missing) == .false)
+            #expect(try await connections.connection.stat(path: missing) == nil)
 
             try await connections.fork.truncateFile(path: missing, toSize: 5)
-            #expect(try await connections.connection.itemExists(path: missing) == .file)
-            #expect(try await connections.connection.stat(path: missing).size == 5)
+            #expect(try await connections.connection.statFile(path: missing) != nil)
+            #expect(try await connections.connection.stat(path: missing)?.size == 5)
 
             // A listing stored is answered, and a delete through the connection drops it.
             let listed = try await connections.connection.listDirectory(path: connections.directory)
@@ -206,7 +206,7 @@ struct ReferenceCachePolicyIntegrationTests {
             try await connections.connection.deleteFile(path: missing)
             let after = try await connections.connection.listDirectory(path: connections.directory)
             #expect(!after.map(\.name).contains("missing.bin"))
-            #expect(try await connections.connection.itemExists(path: missing) == .false)
+            #expect(try await connections.connection.stat(path: missing) == nil)
         }
     }
 
@@ -216,11 +216,11 @@ struct ReferenceCachePolicyIntegrationTests {
         try await withCachedConnections(configuration) { connections in
             let path = "\(connections.directory)/file.bin"
             try await writeRemote(connections.truth, path, Self.payload)
-            #expect(try await connections.connection.stat(path: path).size == 40000)
+            #expect(try await connections.connection.stat(path: path)?.size == 40000)
 
             try await connections.truth.truncateFile(path: path, toSize: 10)
             try await Task.sleep(for: .milliseconds(1200))
-            #expect(try await connections.connection.stat(path: path).size == 10)
+            #expect(try await connections.connection.stat(path: path)?.size == 10)
         }
     }
 
@@ -230,13 +230,13 @@ struct ReferenceCachePolicyIntegrationTests {
         try await withCachedConnections(configuration) { connections in
             let path = "\(connections.directory)/file.bin"
             try await writeRemote(connections.truth, path, Self.payload)
-            #expect(try await connections.connection.stat(path: path).size == 40000)
+            #expect(try await connections.connection.stat(path: path)?.size == 40000)
             #expect(try await readRemote(connections.connection, path) == Self.payload)
 
             try await overwriteRemote(connections.truth, path, at: 20000, with: Self.marker)
 
             // The stat is answered from the cache, but the handle's own stat goes to the server.
-            #expect(try await connections.connection.stat(path: path).size == 40000)
+            #expect(try await connections.connection.stat(path: path)?.size == 40000)
             #expect(try await readRemote(connections.connection, path) == Self.changed)
         }
     }

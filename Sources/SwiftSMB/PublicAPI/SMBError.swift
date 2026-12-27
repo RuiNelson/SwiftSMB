@@ -4,26 +4,21 @@
 import Foundation
 
 /// Errors thrown by the public SMB API.
-public enum SMBError: Swift.Error, Equatable, CustomStringConvertible, Sendable {
+public enum SMBError: Swift.Error, LocalizedError, Equatable, Hashable, CustomStringConvertible, Sendable {
     /// A `libsmb2` context could not be created.
     case contextCreationFailed
-    
-    case operationRequestedAfterConnectionClosed
+
+    /// The connection was closed while the operation was in progress.
+    case connectionClosed
 
     /// An invalid argument was supplied to the API.
-    case invalidArgument(cause: InvalidArgumentException, onOperation: InvalidArgumentOperation)
+    case invalidArgument(InvalidArgumentReason, operation: String)
 
-    /// A known POSIX error occurred.
+    /// A POSIX error occurred.
     case posix(code: Int32, operation: String, message: String)
 
-    /// An unknown POSIX error occurred.
-    case unknownPOSIX(code: Int32, operation: String, message: String)
-
-    /// A known SMB status error occurred.
+    /// An SMB NT status error occurred.
     case ntStatus(SMBStatus, posixCode: Int32?, operation: String, message: String)
-
-    /// An unknown SMB status error occurred.
-    case unknownNTStatus(rawValue: UInt32, posixCode: Int32?, operation: String, message: String)
 
     /// An error occurred without a more specific classification.
     case unknown(operation: String, message: String)
@@ -34,7 +29,6 @@ public enum SMBError: Swift.Error, Equatable, CustomStringConvertible, Sendable 
             guard let posixErrorCode = POSIXErrorCode(rawValue: code) else {
                 return nil
             }
-
             return POSIXError(posixErrorCode).localizedDescription
         default:
             return nil
@@ -46,26 +40,18 @@ public enum SMBError: Swift.Error, Equatable, CustomStringConvertible, Sendable 
         switch self {
         case .contextCreationFailed:
             return "Failed to create SMB context"
-        case .operationRequestedAfterConnectionClosed:
-            return "Operation requested after connection was closed"
-        case let .invalidArgument(cause, operation):
-            return Self.describe("Invalid argument", operation: operation.description, message: cause.description)
+        case .connectionClosed:
+            return "Connection was closed"
+        case let .invalidArgument(reason, operation):
+            return Self.describe("Invalid argument", operation: operation, message: reason.description)
         case let .posix(code, operation, message):
             var label = "POSIX error errno=\(code)"
             if let posixErrorLocalizedDescription {
                 label += " (\(posixErrorLocalizedDescription))"
             }
             return Self.describe(label, operation: operation, message: message)
-        case let .unknownPOSIX(code, operation, message):
-            return Self.describe("Unknown POSIX error errno=\(code)", operation: operation, message: message)
         case let .ntStatus(status, posixCode, operation, message):
             var label = "SMB status \(status.description)"
-            if let posixCode {
-                label += " errno=\(posixCode)"
-            }
-            return Self.describe(label, operation: operation, message: message)
-        case let .unknownNTStatus(rawValue, posixCode, operation, message):
-            var label = "Unknown SMB status \(hex(rawValue))"
             if let posixCode {
                 label += " errno=\(posixCode)"
             }
@@ -75,63 +61,102 @@ public enum SMBError: Swift.Error, Equatable, CustomStringConvertible, Sendable 
         }
     }
 
+    public var errorDescription: String? {
+        description
+    }
+
+    /// The SMB NT status associated with this error, if it is an ``ntStatus(_:posixCode:operation:message:)`` error.
+    public var ntStatus: SMBStatus? {
+        switch self {
+        case let .ntStatus(status, _, _, _):
+            status
+        default:
+            nil
+        }
+    }
+
     /// The POSIX error code that corresponds to this error, if there is one.
     ///
-    /// POSIX errors report their own code, and SMB status errors report the code libsmb2 maps their status to, such
-    /// as `ENOENT` for ``SMBStatus/objectNameNotFound``. A closed connection reports `ENOTCONN`, an invalid
-    /// argument `EINVAL` (`EEXIST` when a copy's destination already exists), and a failed context creation
-    /// `ENOMEM`.
+    /// POSIX errors report their own code, and SMB status errors report the code `libsmb2` maps their status to, such
+    /// as `ENOENT` for ``SMBStatus/objectNameNotFound``. A closed connection reports `ENOTCONN`, an invalid argument
+    /// `EINVAL`, and a failed context creation `ENOMEM`.
     public var posixCode: Int32? {
         switch self {
         case .contextCreationFailed:
             ENOMEM
-        case .operationRequestedAfterConnectionClosed:
+        case .connectionClosed:
             ENOTCONN
-        case let .invalidArgument(cause, _):
-            cause == .remoteDestinationAlreadyExists ? EEXIST : EINVAL
-        case let .posix(code, _, _),
-             let .unknownPOSIX(code, _, _):
+        case .invalidArgument:
+            EINVAL
+        case let .posix(code, _, _):
             code
         case let .ntStatus(status, posixCode, _, _):
             posixCode ?? Self.mappedPOSIXCode(ntStatus: status.rawValue)
-        case let .unknownNTStatus(rawValue, posixCode, _, _):
-            posixCode ?? Self.mappedPOSIXCode(ntStatus: rawValue)
         case .unknown:
             nil
         }
     }
 
-    /// The bridge operation that produced this error, if available.
+    /// The operation that produced this error, if available.
     public var operation: String? {
         switch self {
-        case let .invalidArgument(_, operation):
-            operation.description
-        default:
-            commonFields?.operation
+        case let .invalidArgument(_, operation),
+             let .posix(_, operation, _),
+             let .ntStatus(_, _, operation, _),
+             let .unknown(operation, _):
+            operation
+        case .contextCreationFailed, .connectionClosed:
+            nil
         }
     }
 
-    /// The human-readable detail message from the bridge, if available.
+    /// The human-readable detail message for this error, if available.
     public var message: String? {
         switch self {
-        case let .invalidArgument(cause, _):
-            cause.description
-        default:
-            commonFields?.message
+        case let .invalidArgument(reason, _):
+            reason.description
+        case let .posix(_, _, message),
+             let .ntStatus(_, _, _, message),
+             let .unknown(_, message):
+            message
+        case .contextCreationFailed, .connectionClosed:
+            nil
         }
     }
 
-    /// The operation and message shared by the bridge-originated error cases.
-    private var commonFields: (operation: String, message: String)? {
+    /// Whether the error indicates that the requested path or entry does not exist.
+    public var isNotFound: Bool {
         switch self {
-        case let .posix(_, operation, message),
-             let .unknownPOSIX(_, operation, message),
-             let .ntStatus(_, _, operation, message),
-             let .unknownNTStatus(_, _, operation, message),
-             let .unknown(operation, message):
-            (operation, message)
+        case let .ntStatus(status, _, _, _):
+            status == .noSuchFile || status == .objectNameNotFound || status == .objectPathNotFound
+        case let .posix(code, _, _):
+            code == POSIXErrorCode.ENOENT.rawValue
         default:
-            nil
+            false
+        }
+    }
+
+    /// Whether the error indicates that the server denied access.
+    public var isAccessDenied: Bool {
+        switch self {
+        case let .ntStatus(status, _, _, _):
+            status == .accessDenied || status == .logonFailure || status == .privilegeNotHeld
+        case let .posix(code, _, _):
+            code == POSIXErrorCode.EACCES.rawValue || code == POSIXErrorCode.EPERM.rawValue
+        default:
+            false
+        }
+    }
+
+    /// Whether the error indicates that an item already exists at the target path.
+    public var isAlreadyExists: Bool {
+        switch self {
+        case let .ntStatus(status, _, _, _):
+            status == .objectNameCollision
+        case let .posix(code, _, _):
+            code == POSIXErrorCode.EEXIST.rawValue
+        default:
+            false
         }
     }
 

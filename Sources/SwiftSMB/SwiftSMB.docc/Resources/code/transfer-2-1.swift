@@ -19,7 +19,7 @@ try await connection.upload(
     from: sourceURL,
     to: "Tutorial/archive.bin",
     overwrite: true,
-    maxBlockSize: 1_048_576
+    bufferSize: 1_048_576
 ) { completed, total, _, _ in
     print("Uploaded \(completed * 100 / max(total, 1))%")
     return true

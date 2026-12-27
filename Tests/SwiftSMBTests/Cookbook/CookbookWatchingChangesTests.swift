@@ -97,7 +97,7 @@ struct CookbookWatchingChangesTests {
 
         let watcher = try await connection.watchDirectory(
             path: root,
-            options: .recursive
+            recursive: true
         )
         watcher.cancel()
     }

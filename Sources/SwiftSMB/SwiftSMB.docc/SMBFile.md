@@ -34,11 +34,11 @@ let anyone delete or rename an open file.
 
 ### Reading and writing
 
-- ``read(upTo:transferChunkSize:)``
-- ``readAll(transferChunkSize:)``
-- ``pread(upTo:at:transferChunkSize:)``
-- ``write(_:transferChunkSize:)``
-- ``pwrite(_:at:transferChunkSize:)``
+- ``read(upTo:blockSize:)``
+- ``readAll(blockSize:)``
+- ``pread(upTo:at:blockSize:)``
+- ``write(_:blockSize:)``
+- ``pwrite(_:at:blockSize:)``
 
 ### Moving the offset
 
@@ -60,8 +60,8 @@ let anyone delete or rename an open file.
 ### Oplocks and leases
 
 - ``SMBOpLock``
-- ``SMBLeaseState``
+- ``SMBOpLock/LeaseState``
 - ``opLockBreaks``
 - ``acknowledgeOpLockBreak(keeping:)``
-- ``SMBOpLockBreak``
-- ``SMBOpLockBreaks``
+- ``SMBOpLock/Break``
+- ``SMBOpLock/BreakSequence``

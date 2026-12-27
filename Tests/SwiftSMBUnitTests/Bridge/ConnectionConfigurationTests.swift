@@ -76,8 +76,10 @@ struct ContextConfigurationTests {
         let ctx = try Bridge.createContext()
         await Bridge.destroyContext(context: ctx)
 
-        await #expect(throws: SMBError.operationRequestedAfterConnectionClosed) {
-            try await Bridge.user(context: ctx)
+        await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+            await #expect(throws: SMBMisuseError.clientUsedAfterClosing) {
+                try await Bridge.user(context: ctx)
+            }
         }
         // Destroying twice is a no-op.
         await Bridge.destroyContext(context: ctx)

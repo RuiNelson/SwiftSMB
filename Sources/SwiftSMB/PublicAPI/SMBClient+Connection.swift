@@ -56,7 +56,7 @@ public extension SMBClient {
         credentials: SMBCredentials? = nil,
         configuration: SMBConfiguration = SMBConfiguration()
     ) async throws {
-        try SMBPathValidation.validateShareName(share, operation: .smb2ConnectShare)
+        try SMBPathValidation.validateShareName(share, operation: "SMBClient.init")
 
         let context = try await Self.makeConfiguredContext(
             configuration: configuration,
@@ -64,6 +64,9 @@ public extension SMBClient {
             server: server
         )
 
+        let negotiatedDialect: SMBNegotiatedDialect
+        let serverGUID: UUID
+        let sessionID: UInt64
         let maxReadSize: FileSize
         let maxWriteSize: FileSize
         do {
@@ -73,6 +76,9 @@ public extension SMBClient {
                 share: share,
                 user: credentials?.user
             )
+            negotiatedDialect = try await SMBNegotiatedDialect(rawValue: Bridge.dialect(context: context).rawValue)
+            serverGUID = try await Bridge.serverGUID(context: context)
+            sessionID = try await Bridge.sessionID(context: context)
             maxReadSize = try await FileSize(Bridge.maxReadSize(context: context))
             maxWriteSize = try await FileSize(Bridge.maxWriteSize(context: context))
         }
@@ -86,24 +92,12 @@ public extension SMBClient {
             configuration: configuration,
             credentials: credentials,
             context: context,
+            negotiatedDialect: negotiatedDialect,
+            serverGUID: serverGUID,
+            sessionID: sessionID,
             maxReadSize: maxReadSize,
             maxWriteSize: maxWriteSize
         )
-    }
-
-    /// Parses an SMB URL into its components.
-    ///
-    /// - Parameter string: An SMB URL, such as `smb://server/share/path`.
-    /// - Returns: The parsed URL components.
-    /// - Throws: ``SMBError`` if `string` is not a valid SMB URL.
-    static func parseURL(_ string: String) throws -> SMBParsedURL {
-        try SMBPathValidation.validateCString(string, operation: .smb2ParseURL)
-        let parsedURL = try SMBParsedURL(Bridge.parseURL(string))
-        try SMBPathValidation.validateShareName(parsedURL.share, operation: .smb2ParseURL)
-        if let path = parsedURL.path {
-            try SMBPathValidation.validatePath(path, operation: .smb2ParseURL, allowRoot: true, validation: .smb)
-        }
-        return parsedURL
     }
 
     /// Creates a context and applies negotiation options and credentials, destroying the context on failure.
@@ -112,7 +106,7 @@ public extension SMBClient {
         credentials: SMBCredentials?,
         server: SMBLocation
     ) async throws -> Bridge.Context {
-        try SMBPathValidation.validateCString(server.address, operation: .smb2ConnectShare)
+        try SMBPathValidation.validateCString(server.address, operation: "SMBClient.init")
         let context = try Bridge.createContext()
         do {
             try await configure(context, with: configuration)
@@ -127,22 +121,13 @@ public extension SMBClient {
 
     /// Applies negotiation options to a context before connection.
     internal static func configure(_ context: Bridge.Context, with configuration: SMBConfiguration) async throws {
-        if let timeout = configuration.timeout {
-            guard timeout >= 0, timeout <= Int(Int32.max) else {
-                throw SMBError.invalidArgument(
-                    cause: .timeoutMustFitInInt32Seconds,
-                    onOperation: .smb2SetTimeout
-                )
-            }
-            try await Bridge.setTimeout(context: context, seconds: timeout)
+        let timeoutSeconds = SMBConfiguration.libsmb2TimeoutSeconds(for: configuration.timeout)
+        if timeoutSeconds > 0 {
+            try await Bridge.setTimeout(context: context, seconds: timeoutSeconds)
         }
 
-        if let dialect = configuration.dialect {
-            try await Bridge.setDialect(context: context, dialect: dialect.bridgeValue)
-        }
-
-        if let securityMode = configuration.securityMode {
-            try await Bridge.setSecurityMode(context: context, mode: securityMode.bridgeValue)
+        if configuration.dialect != .any {
+            try await Bridge.setDialect(context: context, dialect: configuration.dialect.bridgeValue)
         }
 
         switch configuration.encryption {
@@ -163,8 +148,8 @@ public extension SMBClient {
             try await Bridge.setSign(context: context, required: true)
         }
 
-        if let authentication = configuration.authentication {
-            try await Bridge.setAuthentication(context: context, method: authentication.bridgeValue)
+        if configuration.authentication != .automatic {
+            try await Bridge.setAuthentication(context: context, method: configuration.authentication.bridgeValue)
         }
     }
 
@@ -175,19 +160,19 @@ public extension SMBClient {
         on context: Bridge.Context
     ) async throws {
         if let user = credentials?.user {
-            try SMBPathValidation.validateCString(user, operation: .smb2SetUser)
+            try SMBPathValidation.validateCString(user, operation: "SMBClient.init")
             try await Bridge.setUser(context: context, user: user)
         }
         if let password = credentials?.password {
-            try SMBPathValidation.validateCString(password, operation: .smb2SetPassword)
+            try SMBPathValidation.validateCString(password, operation: "SMBClient.init")
             try await Bridge.setPassword(context: context, password: password)
         }
         if let domain = credentials?.domain ?? server.domain {
-            try SMBPathValidation.validateCString(domain, operation: .smb2SetDomain)
+            try SMBPathValidation.validateCString(domain, operation: "SMBClient.init")
             try await Bridge.setDomain(context: context, domain: domain)
         }
         if let workstation = credentials?.workstation {
-            try SMBPathValidation.validateCString(workstation, operation: .smb2SetWorkstation)
+            try SMBPathValidation.validateCString(workstation, operation: "SMBClient.init")
             try await Bridge.setWorkstation(context: context, workstation: workstation)
         }
     }

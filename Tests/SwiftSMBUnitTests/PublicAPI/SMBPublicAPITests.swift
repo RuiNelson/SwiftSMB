@@ -3,14 +3,27 @@ import SwiftSMB
 import Testing
 
 struct SMBPublicAPITests {
-    @Test("public URL parser returns SwiftSMB values") func publicURLParserReturnsSwiftSMBValues() throws {
-        let url = try SMBClient.parseURL("smb://CORP;alice@example.test/share/path/to/file.txt")
+    @Test("SMBURL parses host, port, domain, user, share, and path")
+    func smbURLParsesComponents() throws {
+        let url = try SMBURL("smb://CORP;alice@example.test:4445/share/path/to/file.txt")
 
-        #expect(url.domain == "CORP")
+        #expect(url.location == SMBLocation(host: "example.test", port: 4445, domain: "CORP"))
         #expect(url.user == "alice")
-        #expect(url.server == "example.test")
         #expect(url.share == "share")
         #expect(url.path == "path/to/file.txt")
+    }
+
+    @Test("SMBLocation supports string literal syntax")
+    func locationStringLiteral() {
+        let plain: SMBLocation = "files.example.test"
+        let withPort: SMBLocation = "192.168.1.1:4445"
+        let withDomain: SMBLocation = "CORP;files.example.test:445"
+        let invalid: SMBLocation = "host with spaces"
+
+        #expect(plain == SMBLocation(host: "files.example.test"))
+        #expect(withPort == SMBLocation(host: "192.168.1.1", port: 4445))
+        #expect(withDomain == SMBLocation(host: "files.example.test", port: 445, domain: "CORP"))
+        #expect(invalid == SMBLocation(host: "host with spaces"))
     }
 
     @Test("public share value exposes attributes") func publicShareValueExposesAttributes() {
@@ -54,60 +67,31 @@ struct SMBPublicAPITests {
         let configuration = SMBConfiguration(
             timeout: 30,
             dialect: .anySMB3,
-            securityMode: [.signingEnabled],
             encryption: .disabled,
             signing: .disabled,
             authentication: .ntlmssp,
-            transferBlockSize: 65536
+            blockSize: 65536
         )
 
         #expect(configuration.timeout == 30)
         #expect(configuration.dialect == .anySMB3)
-        #expect(configuration.securityMode?.contains(.signingEnabled) == true)
         #expect(configuration.encryption == .disabled)
         #expect(configuration.signing == .disabled)
         #expect(configuration.authentication == .ntlmssp)
-        #expect(configuration.transferBlockSize == 65536)
+        #expect(configuration.blockSize == 65536)
     }
 
-    @Test("configurations encoded with the legacy encryption key decode to the typed policy")
-    func legacyEncryptionKeyDecodesToTypedPolicy() throws {
-        func decode(_ json: String) throws -> SMBConfiguration.Encryption {
-            try JSONDecoder().decode(SMBConfiguration.self, from: Data(json.utf8)).encryption
-        }
-        #expect(try decode("{}") == .automatic)
-        #expect(try decode(#"{"requiresEncryption": false}"#) == .disabled)
-        #expect(try decode(#"{"requiresEncryption": true}"#) == .required)
-    }
-
-    @Test("configuration preserves the legacy encryption coding key")
-    func configurationPreservesLegacyEncryptionCodingKey() throws {
-        let encoded = try JSONEncoder().encode(SMBConfiguration(encryption: .required))
+    @Test("encryption and signing encode under their typed string keys")
+    func encryptionAndSigningEncodeDirectly() throws {
+        let configuration = SMBConfiguration(encryption: .required, signing: .disabled)
+        let encoded = try JSONEncoder().encode(configuration)
         let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
 
-        #expect(object["requiresEncryption"] as? Bool == true)
-        #expect(object["encryptionRequirement"] == nil)
-        #expect(try JSONDecoder().decode(SMBConfiguration.self, from: encoded).encryption == .required)
-    }
-
-    @Test("configurations encoded with the legacy signing key decode to the typed policy")
-    func legacySigningKeyDecodesToTypedPolicy() throws {
-        func decode(_ json: String) throws -> SMBConfiguration.Signing {
-            try JSONDecoder().decode(SMBConfiguration.self, from: Data(json.utf8)).signing
-        }
-        #expect(try decode("{}") == .automatic)
-        #expect(try decode(#"{"requiresSigning": false}"#) == .disabled)
-        #expect(try decode(#"{"requiresSigning": true}"#) == .required)
-    }
-
-    @Test("configuration keeps the legacy signing coding key")
-    func configurationKeepsLegacySigningCodingKey() throws {
-        let encoded = try JSONEncoder().encode(SMBConfiguration(signing: .required))
-        let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
-
-        #expect(object["requiresSigning"] as? Bool == true)
-        #expect(object["signingRequirement"] == nil)
-        #expect(try JSONDecoder().decode(SMBConfiguration.self, from: encoded).signing == .required)
+        #expect(object["encryption"] as? String == "required")
+        #expect(object["signing"] as? String == "disabled")
+        #expect(object["requiresEncryption"] == nil)
+        #expect(object["requiresSigning"] == nil)
+        #expect(try JSONDecoder().decode(SMBConfiguration.self, from: encoded) == configuration)
     }
 
     @Test(
@@ -118,8 +102,7 @@ struct SMBPublicAPITests {
         let encoded = try JSONEncoder().encode(SMBConfiguration(pathValidation: validation))
         let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
 
-        #expect(object["_pathValidation"] == nil)
-        #expect(object["pathValidation"] as? String == (validation == .smb ? nil : validation.rawValue))
+        #expect(object["pathValidation"] as? String == validation.rawValue)
         #expect(try JSONDecoder().decode(SMBConfiguration.self, from: encoded).pathValidation == validation)
     }
 
@@ -128,17 +111,6 @@ struct SMBPublicAPITests {
         let configuration = try JSONDecoder().decode(SMBConfiguration.self, from: Data(#"{"timeout": 5}"#.utf8))
         #expect(configuration.pathValidation == .smb)
         #expect(SMBConfiguration().pathValidation == .smb)
-    }
-
-    @Test("an explicit SMB path validation decodes to the default configuration")
-    func explicitSMBPathValidationEqualsDefault() throws {
-        let decoded = try JSONDecoder().decode(SMBConfiguration.self, from: Data(#"{"pathValidation": "smb"}"#.utf8))
-
-        #expect(decoded == SMBConfiguration())
-        #expect(decoded.hashValue == SMBConfiguration().hashValue)
-        let reencoded = try JSONEncoder().encode(decoded)
-        let object = try #require(JSONSerialization.jsonObject(with: reencoded) as? [String: Any])
-        #expect(object["pathValidation"] == nil)
     }
 
     @Test("an unknown path validation decodes to the SMB rules")
@@ -153,13 +125,12 @@ struct SMBPublicAPITests {
     @Test("every configuration field survives an encode and decode")
     func configurationRoundTrips() throws {
         let configuration = SMBConfiguration(
-            timeout: 12,
+            timeout: 12.5,
             dialect: .smb3_11,
-            securityMode: [.signingEnabled, .signingRequired],
             encryption: .required,
             signing: .required,
-            authentication: .kerberos,
-            transferBlockSize: 131_072,
+            authentication: .ntlmssp,
+            blockSize: 131_072,
             pathValidation: .ntfsOverSMB
         )
         let decoded = try JSONDecoder().decode(SMBConfiguration.self, from: JSONEncoder().encode(configuration))
@@ -168,11 +139,19 @@ struct SMBPublicAPITests {
         #expect(try JSONDecoder().decode(SMBConfiguration.self, from: Data("{}".utf8)) == SMBConfiguration())
     }
 
-    @Test("public server and credentials are separate") func publicServerAndCredentialsAreSeparate() {
+    @Test("infinity timeout encodes as omitted and decodes as nil")
+    func infinityTimeoutEncodesSafelyToJSON() throws {
+        let encoded = try JSONEncoder().encode(SMBConfiguration(timeout: .infinity))
+        let decoded = try JSONDecoder().decode(SMBConfiguration.self, from: encoded)
+        #expect(decoded.timeout == nil)
+    }
+
+    @Test("public server and credentials are separate and redact passwords")
+    func publicServerAndCredentialsAreSeparate() {
         let server = SMBLocation(host: "example.test", port: 445, domain: "CORP")
         let credentials = SMBCredentials(
             user: "alice",
-            password: "secret",
+            password: "super-secret-password",
             workstation: "LAPTOP"
         )
 
@@ -180,8 +159,11 @@ struct SMBPublicAPITests {
         #expect(server.port == 445)
         #expect(server.domain == "CORP")
         #expect(credentials.user == "alice")
-        #expect(credentials.password == "secret")
+        #expect(credentials.password == "super-secret-password")
         #expect(credentials.workstation == "LAPTOP")
+        #expect(!credentials.description.contains("super-secret-password"))
+        #expect(credentials.description.contains("<redacted>"))
+        #expect(!credentials.debugDescription.contains("super-secret-password"))
     }
 
     @Test("public open flags compose") func publicOpenFlagsCompose() {
@@ -196,7 +178,12 @@ struct SMBPublicAPITests {
     @Test("public status values are exposed") func publicStatusValuesAreExposed() {
         #expect(SMBStatus.success.name == "SMB2_STATUS_SUCCESS")
         #expect(SMBStatus.noSuchFile.severity == .error)
-        #expect(SMBStatusSeverity.warning.rawValue == 0x8000_0000)
+        #expect(SMBStatus.Severity.warning.rawValue == 0x8000_0000)
+
+        let unknown = SMBStatus(rawValue: 0xC0FF_FFFF)
+        #expect(!unknown.isKnown)
+        #expect(unknown.name.contains("0xC0FFFFFF"))
+        #expect(!unknown.description.contains("\t"))
     }
 
     @Test("negotiated dialect maps known raw values") func negotiatedDialectMapsKnownRawValues() {
@@ -214,21 +201,38 @@ struct SMBPublicAPITests {
         }
     }
 
-    @Test("security values model an Everyone full-control DACL")
+    @Test("security values model an Everyone full-control DACL and SID string conversion")
     func securityValuesModelEveryoneFullControlDACL() {
-        let entry = SMBAccessControlEntry(
+        let entry = SMBSecurityDescriptor.AccessControlEntry(
             kind: .allowed,
             flags: [.objectInherit, .containerInherit],
             accessMask: .genericAll,
             trustee: .everyone
         )
-        let dacl = SMBAccessControlList(entries: [entry])
+        let dacl = SMBSecurityDescriptor.AccessControlList(entries: [entry])
         let descriptor = SMBSecurityDescriptor(discretionaryAccessControlList: dacl)
 
-        #expect(SMBSecurityIdentifier.everyone == SMBSecurityIdentifier(identifierAuthority: 1, subauthorities: [0]))
+        #expect(
+            SMBSecurityDescriptor.SID.everyone
+                == SMBSecurityDescriptor.SID(identifierAuthority: 1, subauthorities: [0])
+        )
+        #expect(SMBSecurityDescriptor.SID.everyone.description == "S-1-1-0")
+        #expect(SMBSecurityDescriptor.SID("S-1-1-0") == .everyone)
+        #expect(
+            SMBSecurityDescriptor.SID("S-1-5-21-3623811015-3361044348-30300820-1013")?.description
+                == "S-1-5-21-3623811015-3361044348-30300820-1013"
+        )
+        #expect(SMBSecurityDescriptor.SID("not-a-sid") == nil)
         #expect(descriptor.discretionaryAccessControlList?.entries == [entry])
         #expect(entry.flags.contains(.objectInherit))
         #expect(entry.accessMask == .genericAll)
+    }
+
+    @Test("transfer errors expose readable localized descriptions")
+    func transferErrorsHaveDescriptions() {
+        let error = SMBFileTransferErrors.remoteFileAlreadyExists(path: "docs/report.pdf")
+        #expect(error.description.contains("docs/report.pdf"))
+        #expect(error.errorDescription == error.description)
     }
 }
 

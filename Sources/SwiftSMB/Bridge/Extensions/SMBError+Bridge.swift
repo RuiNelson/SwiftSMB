@@ -11,11 +11,8 @@ extension SMBError {
         let ntStatusRawValue = UInt32(bitPattern: ntStatusCode)
 
         if ntStatusCode != 0 {
-            if let ntStatus = SMBStatus(rawValue: ntStatusRawValue) {
-                return .ntStatus(ntStatus, posixCode: nil, operation: operation, message: message)
-            }
-            return .unknownNTStatus(
-                rawValue: ntStatusRawValue,
+            return .ntStatus(
+                SMBStatus(rawValue: ntStatusRawValue),
                 posixCode: nil,
                 operation: operation,
                 message: message
@@ -23,24 +20,16 @@ extension SMBError {
         }
 
         if let status {
-            let rawNTStatus = UInt32(bitPattern: status)
-            if let knownNTStatus = SMBStatus(rawValue: rawNTStatus) {
-                return .ntStatus(knownNTStatus, posixCode: nil, operation: operation, message: message)
+            let ntStatus = SMBStatus(rawValue: UInt32(bitPattern: status))
+            if ntStatus.isKnown {
+                return .ntStatus(ntStatus, posixCode: nil, operation: operation, message: message)
             }
             // status.magnitude, not -status: negating Int32.min (raw NT status 0x80000000) would trap.
             let absolute = status.magnitude
             if absolute > 1024 {
-                return .unknownNTStatus(
-                    rawValue: rawNTStatus,
-                    posixCode: nil,
-                    operation: operation,
-                    message: message
-                )
+                return .ntStatus(ntStatus, posixCode: nil, operation: operation, message: message)
             }
-            if let code = POSIXErrorCode(rawValue: Int32(absolute)) {
-                return .posix(code: code.rawValue, operation: operation, message: message)
-            }
-            return .unknownPOSIX(code: Int32(absolute), operation: operation, message: message)
+            return .posix(code: Int32(absolute), operation: operation, message: message)
         }
 
         return .unknown(operation: operation, message: message)

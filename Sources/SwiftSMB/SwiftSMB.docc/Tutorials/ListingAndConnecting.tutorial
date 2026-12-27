@@ -136,7 +136,7 @@
 
                 @Justification(reaction: "Not quite.") {
                     It returns the shares themselves. To see the files, connect to a share and call
-                    ``SMBClient/listDirectory(path:)``.
+                    ``SMBClient/listDirectory(path:recursive:)``.
                 }
             }
         }

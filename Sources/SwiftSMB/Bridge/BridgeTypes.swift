@@ -79,9 +79,9 @@ extension Bridge {
             self.appendsWrites = appendsWrites
         }
 
-        func requireRaw(operation: SMBError.InvalidArgumentOperation) throws -> OpaquePointer {
+        func requireRaw() throws -> OpaquePointer {
             guard let raw else {
-                throw SMBError.invalidArgument(cause: .fileAlreadyClosed, onOperation: operation)
+                throw SMBMisuseError.fileUsedAfterClosing
             }
             return raw
         }
@@ -347,9 +347,9 @@ extension Bridge {
             self.raw = raw
         }
 
-        func requireRaw(operation: SMBError.InvalidArgumentOperation) throws -> UnsafeMutablePointer<smb2dir> {
+        func requireRaw() throws -> UnsafeMutablePointer<smb2dir> {
             guard let raw else {
-                throw SMBError.invalidArgument(cause: .directoryAlreadyClosed, onOperation: operation)
+                throw SMBMisuseError.directoryUsedAfterClosing
             }
             return raw
         }

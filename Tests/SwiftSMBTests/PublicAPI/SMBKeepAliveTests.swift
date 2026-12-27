@@ -12,13 +12,13 @@ struct SMBKeepAliveTests {
         timeout: TimeInterval = 2,
         slowRoundTrip: TimeInterval = 5,
         problems: ProblemLog = ProblemLog()
-    ) -> SMBKeepAliveConfiguration {
+    ) -> SMBKeepAlive.Configuration {
         .init(interval: interval, timeout: timeout, slowRoundTrip: slowRoundTrip) { problem in
             problems.record(problem)
         }
     }
 
-    private func connect(timeout: Int? = nil) async throws -> SMBClient {
+    private func connect(timeout: TimeInterval? = nil) async throws -> SMBClient {
         try await SMBClient(
             SMBLocation(host: testServerHost),
             share: TestShare.public,
@@ -89,8 +89,10 @@ struct SMBKeepAliveTests {
         try await Task.sleep(nanoseconds: 400_000_000)
         #expect(problems.count == 0)
 
-        #expect(throws: SMBError.operationRequestedAfterConnectionClosed) {
-            try connection.startKeepAlive(makeConfiguration())
+        SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+            #expect(throws: SMBMisuseError.clientUsedAfterClosing) {
+                try connection.startKeepAlive(makeConfiguration())
+            }
         }
     }
 
@@ -126,8 +128,10 @@ struct SMBKeepAliveTests {
         try await waitUntil { connection.protectedOperations.current.phase == .draining }
 
         #expect(!connection.closed)
-        #expect(throws: SMBError.operationRequestedAfterConnectionClosed) {
-            try connection.startKeepAlive(makeConfiguration())
+        SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+            #expect(throws: SMBMisuseError.clientUsedAfterClosing) {
+                try connection.startKeepAlive(makeConfiguration())
+            }
         }
         #expect(!connection.isKeepAliveRunning)
 
@@ -158,7 +162,7 @@ struct SMBKeepAliveTests {
         let work = CallbackWork()
         let weakConnection = WeakConnection(connection)
 
-        try connection.startKeepAlive(SMBKeepAliveConfiguration(
+        try connection.startKeepAlive(SMBKeepAlive.Configuration(
             interval: 0.1,
             slowRoundTrip: Self.reportEveryEcho
         ) { _ in
@@ -185,7 +189,7 @@ struct SMBKeepAliveTests {
         let returned = Flag()
         let work = CallbackWork()
 
-        try connection.startKeepAlive(SMBKeepAliveConfiguration(
+        try connection.startKeepAlive(SMBKeepAlive.Configuration(
             interval: 0.1,
             slowRoundTrip: Self.reportEveryEcho
         ) { _ in
@@ -207,7 +211,7 @@ struct SMBKeepAliveTests {
         let weakConnection = WeakConnection(connection)
         let work = CallbackWork()
 
-        try connection.startKeepAlive(SMBKeepAliveConfiguration(
+        try connection.startKeepAlive(SMBKeepAlive.Configuration(
             interval: 0.1,
             timeout: 2,
             slowRoundTrip: Self.reportEveryEcho
@@ -285,20 +289,20 @@ struct SMBKeepAliveTests {
         #expect(!fork.isKeepAliveRunning)
     }
 
-    @Test("a fork inherits the timeout set with setTimeout, not one the keep-alive imposes over it")
+    @Test("a fork inherits the timeout set with timeout, not one the keep-alive imposes over it")
     func forkInheritsTheUsersTimeout() async throws {
         let connection = try await connect()
         defer { try? await connection.close() }
 
-        try await connection.setTimeout(9)
+        connection.timeout = 9
         try connection.startKeepAlive(makeConfiguration(timeout: 1))
         let fork = try await connection.fork()
         defer { try? await fork.close() }
         #expect(fork.configuration.timeout == 9)
         #expect(try await Bridge.timeout(context: fork.requireContext()) == 9)
 
-        // An explicit 0 under a running keep-alive, imposed over again by a new start: the fork gets nothing.
-        try await connection.setTimeout(0)
+        // An explicit .infinity under a running keep-alive, imposed over again by a new start: the fork gets nothing.
+        connection.timeout = .infinity
         try connection.startKeepAlive(makeConfiguration(timeout: 1))
         #expect(connection.commandTimeoutSeconds == 1)
         let secondFork = try await connection.fork()
@@ -313,7 +317,7 @@ struct SMBKeepAliveTests {
         defer { try? await connection.close() }
 
         try connection.startKeepAlive(makeConfiguration(timeout: 1))
-        try await connection.setTimeout(7)
+        connection.timeout = 7
         connection.stopKeepAlive()
         #expect(connection.commandTimeoutSeconds == 7)
         #expect(try await Bridge.timeout(context: connection.requireContext()) == 7)
@@ -338,7 +342,7 @@ struct SMBKeepAliveTests {
         let returned = Flag()
         let weakConnection = WeakConnection(connection)
 
-        try connection.startKeepAlive(SMBKeepAliveConfiguration(
+        try connection.startKeepAlive(SMBKeepAlive.Configuration(
             interval: 0.1,
             timeout: 2,
             slowRoundTrip: Self.reportEveryEcho
@@ -382,7 +386,7 @@ struct SMBKeepAliveTests {
         let runningDuringCallback = Locked<Bool?>(nil)
         let weakConnection = WeakConnection(connection)
 
-        try connection.startKeepAlive(SMBKeepAliveConfiguration(interval: 0.1, timeout: 2) { problem in
+        try connection.startKeepAlive(SMBKeepAlive.Configuration(interval: 0.1, timeout: 2) { problem in
             runningDuringCallback.value = weakConnection.connection?.isKeepAliveRunning
             problems.record(problem)
         })
@@ -443,7 +447,7 @@ private final class Flag: @unchecked Sendable {
 
 private final class ProblemLog: @unchecked Sendable {
     private let problems = NSLock()
-    private var values: [SMBKeepAliveProblem] = []
+    private var values: [SMBKeepAlive.Problem] = []
 
     var count: Int {
         problems.lock()
@@ -477,7 +481,7 @@ private final class ProblemLog: @unchecked Sendable {
         }
     }
 
-    func record(_ problem: SMBKeepAliveProblem) {
+    func record(_ problem: SMBKeepAlive.Problem) {
         problems.lock()
         defer { problems.unlock() }
         values.append(problem)

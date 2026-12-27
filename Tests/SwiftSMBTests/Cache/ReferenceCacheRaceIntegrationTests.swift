@@ -61,10 +61,10 @@ struct ReferenceCacheRaceIntegrationTests {
 
             try await connections.fork.deleteFile(path: path)
             gate.open()
-            #expect(try await statting.value.size == UInt64(Self.marker.count))
+            #expect(try await statting.value?.size == UInt64(Self.marker.count))
 
-            #expect(try await connections.connection.itemExists(path: path) == .false)
-            #expect(try await connections.truth.itemExists(path: path) == .false)
+            #expect(try await connections.connection.stat(path: path) == nil)
+            #expect(try await connections.truth.stat(path: path) == nil)
         }
     }
 
@@ -86,10 +86,10 @@ struct ReferenceCacheRaceIntegrationTests {
             _ = try await listing.value
 
             let after = try await connections.connection.listDirectory(path: directory)
-            let exists = try await connections.connection.itemExists(path: "\(directory)/deleted")
+            let deletedStat = try await connections.connection.stat(path: "\(directory)/deleted")
 
-            #expect(Set(after.map(\.name)).subtracting([".", ".."]) == ["kept"])
-            #expect(exists == .false)
+            #expect(Set(after.map(\.name)) == ["kept"])
+            #expect(deletedStat == nil)
         }
     }
 
@@ -140,7 +140,7 @@ struct ReferenceCacheRaceIntegrationTests {
             try await gate.waitUntilReached()
             try await second.pwrite(later, at: 2000)
             gate.open()
-            try await writing.value
+            _ = try await writing.value
             try await first.close()
             try await second.close()
 
@@ -174,7 +174,7 @@ struct ReferenceCacheRaceIntegrationTests {
             try await gate.waitUntilReached()
             try await second.pwrite(later, at: 2000)
             gate.open()
-            try await writing.value
+            _ = try await writing.value
             try await first.close()
             try await second.close()
 
@@ -203,7 +203,7 @@ struct ReferenceCacheRaceIntegrationTests {
             try await gate.waitUntilReached()
             try await overwriteRemote(connections.fork, path, at: 0, with: Self.marker)
             gate.open()
-            try await appending.value
+            _ = try await appending.value
             try await appender.close()
 
             let cached = try await readRemote(connections.connection, path)
@@ -295,7 +295,7 @@ struct ReferenceCacheRaceIntegrationTests {
             _ = try await statting.value
             try await handle.close()
 
-            #expect(answered.size == 0)
+            #expect(answered?.size == 0)
         }
     }
 
@@ -321,8 +321,8 @@ struct ReferenceCacheRaceIntegrationTests {
             gate.open()
             _ = try await statting.value
 
-            #expect(try await connections.connection.stat(path: path).size == 10)
-            #expect(try await connections.connection.stat(path: respelled).size == 10)
+            #expect(try await connections.connection.stat(path: path)?.size == 10)
+            #expect(try await connections.connection.stat(path: respelled)?.size == 10)
             #expect(try await readRemote(connections.connection, path) == Self.payload.prefix(10))
         }
     }
@@ -409,7 +409,7 @@ struct ReferenceCacheRaceIntegrationTests {
             #expect(try await readRemote(connections.connection, composed) == Self.payload)
             #expect(try await readRemote(connections.connection, decomposed) == Self.other)
             #expect(try await readRemote(connections.connection, composed) == Self.payload)
-            #expect(try await connections.connection.stat(path: decomposed).size == UInt64(Self.other.count))
+            #expect(try await connections.connection.stat(path: decomposed)?.size == UInt64(Self.other.count))
 
             // A change to one form drops what is cached of the other, which some shares take to be the same file, and
             // leaves the other as it is on this one.
@@ -475,7 +475,6 @@ struct ReferenceCacheRaceIntegrationTests {
             func names(_ connection: SMBClient) async throws -> [[Unicode.Scalar]] {
                 try await connection.listDirectory(path: connections.directory)
                     .map { Array($0.name.unicodeScalars) }
-                    .filter { $0 != ["."] && $0 != [".", "."] }
             }
             #expect(try await names(connections.connection) == [Array("Photo.jpg".unicodeScalars)])
 

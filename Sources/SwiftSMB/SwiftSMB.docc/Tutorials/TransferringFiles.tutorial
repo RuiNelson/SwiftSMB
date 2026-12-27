@@ -26,7 +26,7 @@
 
     @Section(title: "Upload a file") {
         @ContentAndMedia {
-            ``SMBClient/upload(from:to:resume:overwrite:atomic:makePath:maxBlockSize:continuation:)``
+            ``SMBClient/upload(from:to:resume:overwrite:atomic:makePath:bufferSize:continuation:)``
             copies a local file to the share.
         }
 
@@ -105,8 +105,8 @@
 
         @Steps {
             @Step {
-                ``SMBClient/upload(from:to:length:startFromFileOffset:overwrite:atomic:makePath:maxBlockSize:continuation:)``
-                uploads an `InputStream`, and ``SMBClient/download(from:to:startFromFileOffset:maxBlockSize:continuation:)``
+                ``SMBClient/upload(from:to:length:startFromFileOffset:overwrite:atomic:makePath:bufferSize:continuation:)``
+                uploads an `InputStream`, and ``SMBClient/download(from:to:startFromFileOffset:bufferSize:continuation:)``
                 downloads into an `OutputStream`. They open a stream that isn't open yet, and never close it: the stream
                 is yours.
 

@@ -308,7 +308,7 @@ func readRemote(_ connection: SMBClient, _ path: String, at offset: UInt64, coun
     let handle = try await connection.openFile([.read], path: path)
     let data = await Result(awaiting: { try await handle.pread(upTo: FileSize(count), at: offset) })
     try await handle.close()
-    return try data.get()
+    return try data.get() ?? Data()
 }
 
 /// Writes `bytes` at `offset` of the existing file at `path` through a handle of its own.

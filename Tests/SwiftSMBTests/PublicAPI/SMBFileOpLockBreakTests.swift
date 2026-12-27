@@ -7,7 +7,7 @@ import Testing
 /// expires, so every conflicting open here runs under a timeout well below it.
 @Suite(.tags(.integration), .serverConcurrencyLimit)
 struct SMBFileOpLockBreakTests {
-    private static let fullLease: SMBLeaseState = [.readCaching, .writeCaching, .handleCaching]
+    private static let fullLease: SMBOpLock.LeaseState = [.readCaching, .writeCaching, .handleCaching]
 
     @Test("a lease break is delivered and waits for the acknowledgement")
     func leaseBreakIsAcknowledged() async throws {
@@ -111,7 +111,7 @@ struct SMBFileOpLockBreakTests {
             let file = try await owner.openFile([.read], path: path)
             defer { try? await file.close() }
             let breaks = try await withTimeout(seconds: 5) {
-                var breaks: [SMBOpLockBreak] = []
+                var breaks: [SMBOpLock.Break] = []
                 for try await opLockBreak in file.opLockBreaks {
                     breaks.append(opLockBreak)
                 }
@@ -152,12 +152,12 @@ struct SMBFileOpLockBreakTests {
 private func listen(
     to file: SMBFile,
     acknowledgingAfter delay: Double
-) async throws -> Task<SMBOpLockBreak?, any Error> {
+) async throws -> Task<SMBOpLock.Break?, any Error> {
     let (started, startedContinuation) = AsyncStream<Void>.makeStream()
     let task = Task {
         var iterator = file.opLockBreaks.makeAsyncIterator()
         startedContinuation.yield()
-        guard let opLockBreak = try await iterator.next() else { return SMBOpLockBreak?.none }
+        guard let opLockBreak = try await iterator.next() else { return SMBOpLock.Break?.none }
         if opLockBreak.requiresAcknowledgement {
             if delay > 0 {
                 try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))

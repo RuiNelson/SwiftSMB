@@ -35,7 +35,7 @@ connection.attachCache(cache)
 ```
 
 Nothing else changes in your code. Files you open with ``SMBClient/openFile(_:path:opLock:)``,
-`uploadFile` and `downloadFile`, `loadFile`, `streamToRemote` and `streamFromRemote`, `compareFiles`, and the
+`upload` and `download` (for files and streams), `loadFile`, `compareFiles`, and the
 AVFoundation and EXIFKit integrations all go through the cache from now on: reads ask it first, and what is written is
 handed to it. The first read of a range comes from the
 server; later reads of the same range come from memory.
@@ -64,8 +64,9 @@ While a cache is attached, the connection makes two extra round trips the cache 
 A connection without a cache attached makes neither.
 
 Stats and directory listings go to the server as before. ``SMBClient/stat(path:)``,
-``SMBClient/itemExists(path:)``, and ``SMBClient/listDirectory(path:)`` consult the cache first, but the default
-configuration never answers them; see [the metadata policy](#a-configured-cache-with-a-control-connection) below.
+``SMBClient/statFile(path:)``, ``SMBClient/statDirectory(path:)``, and ``SMBClient/listDirectory(path:recursive:)``
+consult the cache first, but the default configuration never answers them; see
+[the metadata policy](#a-configured-cache-with-a-control-connection) below.
 Directories read through an ``SMBDirectory`` handle never use the cache.
 
 ### Choosing how much to keep
@@ -148,10 +149,11 @@ Line by line:
   seconds per file; the default is 30 seconds, and `nil` checks a file once after each stat of it, roughly once per
   open.
 - `metadata: .answer(for: 5, includingMissing: false)` answers ``SMBClient/stat(path:)``,
-  ``SMBClient/itemExists(path:)``, and ``SMBClient/listDirectory(path:)`` from what the connection fetched in the
-  last 5 seconds, which makes browsing faster. Changes made by others can go unnoticed for that long; changes made
-  through the connection never do. With `includingMissing: true` the cache also answers that nothing exists at a path,
-  so a stale answer can make `itemExists(path:)` return `.false` for an item that is in fact there.
+  ``SMBClient/statFile(path:)``, ``SMBClient/statDirectory(path:)``, and ``SMBClient/listDirectory(path:recursive:)``
+  from what the connection fetched in the last 5 seconds, which makes browsing faster. Changes made by others can go
+  unnoticed for that long; changes made through the connection never do. With `includingMissing: true` the cache also
+  answers that nothing exists at a path, so a stale answer can make `stat(path:)` return `nil` for an item that is in
+  fact there.
 - `pathMatching: .caseInsensitive` lets `Photos/A.jpg` and `photos/a.JPG` share what is cached; see
   [Paths on SMB shares](#paths-on-smb-shares) for when that is right.
 

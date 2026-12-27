@@ -4,6 +4,9 @@ import Foundation
 ///
 /// ``SMBFile`` is the implementation that talks to a server. Write code against this protocol to run it with another
 /// one, such as a test double.
+///
+/// Using a handle after its ``close()``, or after its client's, is an ``SMBMisuseError``: a debug build stops with an
+/// assertion failure, and a release build throws it.
 public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
     /// The path used to open the file, relative to the share root.
     var path: String { get }
@@ -24,45 +27,46 @@ public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
     /// Reads up to `upTo` bytes from the current file offset, and moves the offset past them.
     ///
     /// - Parameters:
-    ///   - upTo: The maximum number of bytes to read.
-    ///   - transferChunkSize: The preferred transfer block size, or `nil` for the largest the server accepts.
-    /// - Returns: The bytes read, empty at the end of the file.
-    func read(upTo: FileSize, transferChunkSize: FileSize?) async throws -> Data
+    ///   - upTo: The maximum number of bytes to read. Must be greater than zero.
+    ///   - blockSize: The preferred transfer block size, or `nil` for the largest the server accepts.
+    /// - Returns: The bytes read, or `nil` at the end of the file.
+    func read(upTo: FileSize, blockSize: FileSize?) async throws -> Data?
 
     /// Reads from the current file offset to the end of the file.
     ///
-    /// - Parameter transferChunkSize: The preferred transfer block size, or `nil` for the largest the server accepts.
-    /// - Returns: The bytes read, empty at the end of the file.
-    func readAll(transferChunkSize: FileSize?) async throws -> Data
+    /// - Parameter blockSize: The preferred transfer block size, or `nil` for the largest the server accepts.
+    /// - Returns: The bytes read, or `nil` when already at the end of the file.
+    func readAll(blockSize: FileSize?) async throws -> Data?
 
     /// Reads up to `upTo` bytes starting at `offset`, without using or moving the current file offset.
     ///
     /// - Parameters:
-    ///   - upTo: The maximum number of bytes to read.
+    ///   - upTo: The maximum number of bytes to read. Must be greater than zero.
     ///   - offset: The file offset at which reading starts.
-    ///   - transferChunkSize: The preferred transfer block size, or `nil` for the largest the server accepts.
-    /// - Returns: The bytes read, fewer than `upTo` when the end of the file is reached.
-    func pread(upTo: FileSize, at offset: FileOffset, transferChunkSize: FileSize?) async throws -> Data
+    ///   - blockSize: The preferred transfer block size, or `nil` for the largest the server accepts.
+    /// - Returns: The bytes read, fewer than `upTo` when the end of the file is reached, or `nil` when `offset` is at
+    /// or past the end of the file.
+    func pread(upTo: FileSize, at offset: FileOffset, blockSize: FileSize?) async throws -> Data?
 
     /// Writes `data` at the current file offset, and moves the offset past it.
     ///
     /// - Parameters:
     ///   - data: The bytes to write.
-    ///   - transferChunkSize: The preferred transfer block size, or `nil` for the largest the server accepts.
+    ///   - blockSize: The preferred transfer block size, or `nil` for the largest the server accepts.
     /// - Returns: The number of bytes written.
-    @discardableResult func write(_ data: Data, transferChunkSize: FileSize?) async throws -> FileSize
+    @discardableResult func write(_ data: Data, blockSize: FileSize?) async throws -> FileSize
 
     /// Writes `data` starting at `offset`, without using or moving the current file offset.
     ///
     /// - Parameters:
     ///   - data: The bytes to write.
     ///   - offset: The file offset at which writing starts.
-    ///   - transferChunkSize: The preferred transfer block size, or `nil` for the largest the server accepts.
+    ///   - blockSize: The preferred transfer block size, or `nil` for the largest the server accepts.
     /// - Returns: The number of bytes written.
     @discardableResult func pwrite(
         _ data: Data,
         at offset: FileOffset,
-        transferChunkSize: FileSize?
+        blockSize: FileSize?
     ) async throws -> FileSize
 
     /// Asks the server to flush the file to stable storage.
@@ -104,28 +108,28 @@ public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
 
 public extension SMBFileProtocol {
     /// Reads up to `upTo` bytes from the current file offset, in the largest blocks the server accepts.
-    func read(upTo: FileSize) async throws -> Data {
-        try await read(upTo: upTo, transferChunkSize: nil)
+    func read(upTo: FileSize) async throws -> Data? {
+        try await read(upTo: upTo, blockSize: nil)
     }
 
     /// Reads from the current file offset to the end of the file, in the largest blocks the server accepts.
-    func readAll() async throws -> Data {
-        try await readAll(transferChunkSize: nil)
+    func readAll() async throws -> Data? {
+        try await readAll(blockSize: nil)
     }
 
     /// Reads up to `upTo` bytes starting at `offset`, in the largest blocks the server accepts.
-    func pread(upTo: FileSize, at offset: FileOffset) async throws -> Data {
-        try await pread(upTo: upTo, at: offset, transferChunkSize: nil)
+    func pread(upTo: FileSize, at offset: FileOffset) async throws -> Data? {
+        try await pread(upTo: upTo, at: offset, blockSize: nil)
     }
 
     /// Writes `data` at the current file offset, in the largest blocks the server accepts.
     @discardableResult func write(_ data: Data) async throws -> FileSize {
-        try await write(data, transferChunkSize: nil)
+        try await write(data, blockSize: nil)
     }
 
     /// Writes `data` starting at `offset`, in the largest blocks the server accepts.
     @discardableResult func pwrite(_ data: Data, at offset: FileOffset) async throws -> FileSize {
-        try await pwrite(data, at: offset, transferChunkSize: nil)
+        try await pwrite(data, at: offset, blockSize: nil)
     }
 
     /// Locks the whole file.

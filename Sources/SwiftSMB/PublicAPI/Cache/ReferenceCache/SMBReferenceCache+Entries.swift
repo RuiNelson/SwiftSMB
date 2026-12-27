@@ -78,17 +78,13 @@ extension SMBReferenceCache {
     /// The size, last write time, and change time of a version of a file.
     struct FileVersion: Equatable {
         let size: FileSize
-        let modificationSeconds: Int64
-        let modificationNanoseconds: UInt64
-        let changeSeconds: Int64
-        let changeNanoseconds: UInt64
+        let modificationTime: SMBTimestamp
+        let changeTime: SMBTimestamp
 
         init(_ stat: SMBStat) {
             size = stat.size
-            modificationSeconds = stat.modificationTimeSeconds
-            modificationNanoseconds = stat.modificationTimeNanoseconds
-            changeSeconds = stat.changeTimeSeconds
-            changeNanoseconds = stat.changeTimeNanoseconds
+            modificationTime = stat.modificationTime
+            changeTime = stat.changeTime
         }
 
         /// Whether both versions are known to be the same.

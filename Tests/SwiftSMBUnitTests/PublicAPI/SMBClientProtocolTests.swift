@@ -7,14 +7,17 @@ import Testing
 struct SMBClientProtocolTests {
     @Test("a client of any type opens, writes and reads files through the protocols")
     func fileThroughProtocols() async throws {
-        let client: any SMBClientProtocol = try await InMemoryClient(SMBLocation(host: "memory"), share: "Share")
+        let client: any SMBClientProtocol = try await InMemoryClient("memory", share: "Share")
 
         let file: any SMBFileProtocol = try await client.openFile([.read, .write, .create], path: "a.txt")
         try await file.write(Data("hello".utf8))
         try await file.seek(offset: 1, from: .start)
         #expect(try await file.read(upTo: 2) == Data("el".utf8))
         #expect(try await file.readAll() == Data("lo".utf8))
+        #expect(try await file.read(upTo: 2) == nil)
+        #expect(try await file.readAll() == nil)
         #expect(try await file.pread(upTo: 10, at: 3) == Data("lo".utf8))
+        #expect(try await file.pread(upTo: 10, at: 100) == nil)
         try await file.pwrite(Data("J".utf8), at: 0)
         #expect(try await file.stat.size == 5)
         try await file.lock(.exclusive, nonBlocking: true)
@@ -27,18 +30,26 @@ struct SMBClientProtocolTests {
 
     @Test("the shorter forms of a client pass the documented defaults")
     func clientShorterForms() async throws {
-        let client: any SMBClientProtocol = try await InMemoryClient(SMBLocation(host: "memory"), share: "Share")
+        let client: any SMBClientProtocol = try await InMemoryClient("memory", share: "Share")
 
         try await client.dumpToFile(Data("text".utf8), path: "b.txt")
         try await client.copyFile(from: "b.txt", to: "c.txt")
         #expect(try await client.compareFiles("b.txt", "c.txt"))
         #expect(try await client.listDirectory().map(\.name) == ["b.txt", "c.txt"])
+        #expect(try await client.listDirectory(recursive: true).map(\.name) == ["b.txt", "c.txt"])
+        #expect(try await client.stat(path: "b.txt")?.size == 4)
+        #expect(try await client.stat(path: "missing.txt") == nil)
+        #expect(try await client.statFile(path: "b.txt")?.size == 4)
+        #expect(try await client.statDirectory(path: "b.txt") == nil)
         #expect(try await client.filesystemStat().freeBytes == 4096 * 10)
+        #expect(try await client.filesystemStat().totalBytes == 4096 * 100)
+        #expect(client.negotiatedDialect == .smb3_11)
+        #expect(client.acceptedReadBlockSize == 65536)
 
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
-        try await client.download(from: "b.txt", to: url) { _, _, _, _ in true }
-        try await client.upload(from: url, to: "d.txt") { _, _, _, _ in true }
+        try await client.download(from: "b.txt", to: url)
+        try await client.upload(from: url, to: "d.txt")
         #expect(try await client.loadFile(path: "d.txt") == Data("text".utf8))
 
         try await client.closeGracefully()
@@ -48,22 +59,22 @@ struct SMBClientProtocolTests {
     @Test("shares are listed through the client's type")
     func listShares() async throws {
         let type: any SMBClientProtocol.Type = InMemoryClient.self
-        #expect(try await type.listShares(SMBLocation(host: "memory")).map(\.name) == ["Share"])
+        #expect(try await type.listShares("memory").map(\.name) == ["Share"])
     }
 
     @Test("metadata made from dates gives them back")
     func statFromDates() {
         let modified = Date(timeIntervalSince1970: 1_700_000_000.25)
         let beforeEpoch = Date(timeIntervalSince1970: -1.5)
-        let stat = SMBStat(type: .file, size: 7, modificationTime: modified, birthTime: beforeEpoch)
+        let stat = SMBStat(type: .file, size: 7, modificationTime: modified, creationTime: beforeEpoch)
 
-        #expect(stat.modificationTime == modified)
-        #expect(stat.modificationTimeSeconds == 1_700_000_000)
-        #expect(stat.modificationTimeNanoseconds == 250_000_000)
-        #expect(stat.changeTime == modified)
-        #expect(stat.birthTime == beforeEpoch)
-        #expect(stat.birthTimeSeconds == -2)
-        #expect(stat.birthTimeNanoseconds == 500_000_000)
+        #expect(stat.modificationTime.date == modified)
+        #expect(stat.modificationTime.seconds == 1_700_000_000)
+        #expect(stat.modificationTime.nanoseconds == 250_000_000)
+        #expect(stat.changeTime.date == modified)
+        #expect(stat.creationTime.date == beforeEpoch)
+        #expect(stat.creationTime.seconds == -2)
+        #expect(stat.creationTime.nanoseconds == 500_000_000)
     }
 }
 
@@ -101,27 +112,30 @@ private final class InMemoryFile: SMBFileProtocol, @unchecked Sendable {
         return offset
     }
 
-    func read(upTo: FileSize, transferChunkSize _: FileSize?) async throws -> Data {
+    func read(upTo: FileSize, blockSize _: FileSize?) async throws -> Data? {
+        precondition(upTo > 0)
         let data = Data(contents.dropFirst(offset).prefix(Int(clamping: upTo)))
         offset += data.count
-        return data
+        return data.isEmpty ? nil : data
     }
 
-    func readAll(transferChunkSize: FileSize?) async throws -> Data {
-        try await read(upTo: .max, transferChunkSize: transferChunkSize)
+    func readAll(blockSize: FileSize?) async throws -> Data? {
+        try await read(upTo: .max, blockSize: blockSize)
     }
 
-    func pread(upTo: FileSize, at offset: FileOffset, transferChunkSize _: FileSize?) async throws -> Data {
-        Data(contents.dropFirst(Int(offset)).prefix(Int(clamping: upTo)))
+    func pread(upTo: FileSize, at offset: FileOffset, blockSize _: FileSize?) async throws -> Data? {
+        precondition(upTo > 0)
+        let data = Data(contents.dropFirst(Int(offset)).prefix(Int(clamping: upTo)))
+        return data.isEmpty ? nil : data
     }
 
-    func write(_ data: Data, transferChunkSize: FileSize?) async throws -> FileSize {
-        let count = try await pwrite(data, at: FileOffset(offset), transferChunkSize: transferChunkSize)
+    func write(_ data: Data, blockSize: FileSize?) async throws -> FileSize {
+        let count = try await pwrite(data, at: FileOffset(offset), blockSize: blockSize)
         offset += Int(count)
         return count
     }
 
-    func pwrite(_ data: Data, at offset: FileOffset, transferChunkSize _: FileSize?) async throws -> FileSize {
+    func pwrite(_ data: Data, at offset: FileOffset, blockSize _: FileSize?) async throws -> FileSize {
         let old = contents
         storage[path] = Data(old.prefix(Int(offset))) + data + Data(old.dropFirst(Int(offset) + data.count))
         return FileSize(data.count)
@@ -150,8 +164,16 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
     let server: SMBLocation
     let share: String
     let configuration: SMBConfiguration
+    let negotiatedDialect: SMBNegotiatedDialect = .smb3_11
+    let serverGUID = UUID()
+    let sessionID: UInt64 = 1
+    let maxReadSize: FileSize = 65536
+    let maxWriteSize: FileSize = 65536
+    let acceptedReadBlockSize: FileSize = 65536
+    let acceptedWriteBlockSize: FileSize = 65536
     private let storage = Storage()
     private(set) var closed = false
+    var timeout: TimeInterval = .infinity
 
     init(
         _ server: SMBLocation,
@@ -178,29 +200,35 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
     func closeGracefully() async throws { closed = true }
     func fork() async throws -> InMemoryClient { self }
 
-    var negotiatedDialect: SMBNegotiatedDialect { .smb3_11 }
     var latency: TimeInterval { 0 }
-    var acceptedReadBlockSize: FileSize { 65536 }
-    var acceptedWriteBlockSize: FileSize { 65536 }
-    func setTimeout(_: Int) async throws {
-    }
 
     var isKeepAliveRunning: Bool { false }
-    func startKeepAlive(_: SMBKeepAliveConfiguration) throws {
+    func startKeepAlive(_: SMBKeepAlive.Configuration) throws {
     }
 
     func stopKeepAlive() {
     }
 
-    func listDirectory(path _: String) async throws -> [SMBDirectoryEntry] {
+    func listDirectory(path _: String, recursive _: Bool) async throws -> [SMBDirectoryEntry] {
         storage.paths.map { path in
             let size = FileSize(storage[path]?.count ?? 0)
             return SMBDirectoryEntry(name: path, stat: SMBStat(type: .file, size: size, modificationTime: Date()))
         }
     }
 
-    func stat(path _: String) async throws -> SMBStat { throw Unsupported() }
-    func itemExists(path: String) async throws -> SMBItemExistence { storage[path] == nil ? .false : .file }
+    func stat(path: String) async throws -> SMBStat? {
+        guard let data = storage[path] else { return nil }
+        return SMBStat(type: .file, size: FileSize(data.count), modificationTime: Date())
+    }
+
+    func statFile(path: String) async throws -> SMBStat? {
+        try await stat(path: path)
+    }
+
+    func statDirectory(path _: String) async throws -> SMBStat? {
+        nil
+    }
+
     func attributes(path _: String) async throws -> SMBFileAttributes { [] }
     func filesystemStat(path _: String) async throws -> SMBFilesystemStat {
         SMBFilesystemStat(blockSize: 4096, blocks: 100, freeBlocks: 10)
@@ -236,7 +264,13 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
 
     func delete(path: String) async throws { storage[path] = nil }
     func truncateFile(path _: String, toSize _: FileSize) async throws { throw Unsupported() }
-    func changeDate(path _: String, creation _: Date?, change _: Date?, write _: Date?, access _: Date?) async throws {
+    func changeDate(
+        path _: String,
+        creation _: Date?,
+        modification _: Date?,
+        change _: Date?,
+        access _: Date?
+    ) async throws {
     }
 
     func changeAttributes(path _: String, _: (SMBFileAttributes) -> SMBFileAttributes) async throws {
@@ -271,14 +305,14 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         return InMemoryFile(path: path, storage: storage)
     }
 
-    func loadFile(path: String, chunkSize _: FileSize?) async throws -> Data {
+    func loadFile(path: String, blockSize _: FileSize?) async throws -> Data {
         guard let data = storage[path] else {
             throw SMBFileTransferErrors.remoteFileNotFound(path: path)
         }
         return data
     }
 
-    func dumpToFile(_ data: Data, path: String, flags: SMBOpenFlags, chunkSize _: FileSize?) async throws {
+    func dumpToFile(_ data: Data, path: String, flags: SMBOpenFlags, blockSize _: FileSize?) async throws {
         #expect(flags == [.write, .create, .truncate])
         storage[path] = data
     }
@@ -290,7 +324,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         overwrite _: Bool,
         atomic: Bool,
         makePath: Bool,
-        maxBlockSize _: FileSize?,
+        bufferSize _: FileSize?,
         continuation _: @escaping SMBTransferProgress
     ) async throws {
         #expect(atomic && makePath)
@@ -303,7 +337,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         resume _: Bool,
         overwrite _: Bool,
         atomic: Bool,
-        maxBlockSize _: FileSize?,
+        bufferSize _: FileSize?,
         continuation _: @escaping SMBTransferProgress
     ) async throws {
         #expect(atomic)
@@ -318,7 +352,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         overwrite _: Bool,
         atomic _: Bool,
         makePath _: Bool,
-        maxBlockSize _: FileSize?,
+        bufferSize _: FileSize?,
         continuation _: @escaping SMBTransferProgress
     ) async throws {
         throw Unsupported()
@@ -328,7 +362,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         from _: String,
         to _: OutputStream,
         startFromFileOffset _: FileOffset,
-        maxBlockSize _: FileSize?,
+        bufferSize _: FileSize?,
         continuation _: @escaping SMBTransferProgress
     ) async throws {
         throw Unsupported()

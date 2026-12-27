@@ -90,33 +90,37 @@ struct CookbookFileManagementTests {
         #expect(same && uploaded && probablySame)
     }
 
-    @Test("itemExists compiles and runs")
-    func itemExists() async throws {
+    @Test("statFile and statDirectory compile and run")
+    func statFileAndDirectory() async throws {
         let connection = try await cookbookConnection()
         defer { try? await connection.close() }
-        let existence = try await connection.itemExists(path: "report.pdf")
-        switch existence {
-        case .false:
-            _ = "Nothing there"
-        case .file:
-            _ = "It's a file"
-        case .directory:
-            _ = "It's a directory"
-        case .link:
-            _ = "It's a symbolic link"
-        case .other:
-            _ = "It's something else"
+        if let info = try await connection.stat(path: "report.pdf") {
+            switch info.type {
+            case .file:
+                _ = "It's a file"
+            case .directory:
+                _ = "It's a directory"
+            case .link:
+                _ = "It's a symbolic link"
+            default:
+                _ = "It's something else"
+            }
         }
+        else {
+            _ = "Nothing there"
+        }
+        #expect(try await connection.statFile(path: "report.pdf") != nil)
+        #expect(try await connection.statDirectory(path: "report.pdf") == nil)
     }
 
     @Test("stat compiles and runs")
     func stat() async throws {
         let connection = try await cookbookConnection()
         defer { try? await connection.close() }
-        let info = try await connection.stat(path: "report.pdf")
+        let info = try #require(try await connection.stat(path: "report.pdf"))
         _ = info.size
         _ = info.modificationTime
-        _ = info.birthTime
+        _ = info.creationTime
         if info.type == .directory {
             _ = "It's a directory"
         }
@@ -181,8 +185,8 @@ struct CookbookFileManagementTests {
         try await connection.dumpToFile(Data("hard link content".utf8), path: targetPath)
         try await connection.createHardLink(path: linkPath, existingPath: targetPath)
 
-        let targetStat = try await connection.stat(path: targetPath)
-        let linkStat = try await connection.stat(path: linkPath)
+        let targetStat = try #require(try await connection.stat(path: targetPath))
+        let linkStat = try #require(try await connection.stat(path: linkPath))
         #expect(targetStat.inode == linkStat.inode)
         #expect(targetStat.linkCount >= 2)
         #expect(linkStat.linkCount >= 2)
@@ -193,8 +197,7 @@ struct CookbookFileManagementTests {
         let connection = try await cookbookConnection()
         defer { try? await connection.close() }
         let fs = try await connection.filesystemStat()
-        let totalBytes = UInt64(fs.blockSize) * fs.blocks
-        _ = totalBytes
+        _ = fs.totalBytes
         _ = fs.freeBytes
         _ = fs.availableBytes
         _ = fs.maximumNameLength

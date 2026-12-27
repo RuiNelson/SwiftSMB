@@ -178,7 +178,7 @@ struct KeepAliveEngineTests {
     @Test("an echo on a closed connection stops the keep-alive quietly")
     func raceClosed() async {
         let outcome = await SMBKeepAliveEchoRace.run(timeout: 5) { _, _ in
-            throw SMBError.operationRequestedAfterConnectionClosed
+            throw SMBMisuseError.clientUsedAfterClosing
         }
         guard case .stopped = outcome else {
             Issue.record("expected stopped, got \(outcome)")
@@ -548,7 +548,7 @@ struct KeepAliveEngineTests {
         let runTask = Locked<Task<Void, Never>?>(nil)
         let observed = Locked<(cancelled: Bool, slept: Bool)?>(nil)
         let calls = Locked(0)
-        let configuration = SMBKeepAliveConfiguration(interval: 0.05, timeout: 1, slowRoundTrip: 0.5) { _ in
+        let configuration = SMBKeepAlive.Configuration(interval: 0.05, timeout: 1, slowRoundTrip: 0.5) { _ in
             calls.update { $0 += 1 }
             while runTask.value == nil {
                 try? await Task.sleep(nanoseconds: 1_000_000)
@@ -775,7 +775,7 @@ private final class Harness: @unchecked Sendable {
     }
 
     func start() -> Task<Void, Never> {
-        let configuration = SMBKeepAliveConfiguration(
+        let configuration = SMBKeepAlive.Configuration(
             interval: interval,
             timeout: 1,
             slowRoundTrip: slowRoundTrip,
@@ -819,7 +819,7 @@ private final class Harness: @unchecked Sendable {
         return body()
     }
 
-    private static func describe(_ problem: SMBKeepAliveProblem) -> String {
+    private static func describe(_ problem: SMBKeepAlive.Problem) -> String {
         switch problem {
         case let .slow(roundTrip): "slow(\(roundTrip))"
         case let .noResponse(timeout): "noResponse(\(timeout))"

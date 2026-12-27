@@ -13,14 +13,16 @@ struct HandleTeardownRegressionTests {
             try await assertTeardownRegressionHandlesClosed(files, directories: directories, on: context)
 
             // Late explicit closes must remain safe even though shutdown already freed the C allocations.
-            for file in files {
-                await #expect(throws: SMBError.operationRequestedAfterConnectionClosed) {
-                    try await Bridge.close(context: context, file: file)
+            await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+                for file in files {
+                    await #expect(throws: SMBMisuseError.clientUsedAfterClosing) {
+                        try await Bridge.close(context: context, file: file)
+                    }
                 }
-            }
-            for directory in directories {
-                await #expect(throws: SMBError.operationRequestedAfterConnectionClosed) {
-                    try await Bridge.closeDir(context: context, directory: directory)
+                for directory in directories {
+                    await #expect(throws: SMBMisuseError.clientUsedAfterClosing) {
+                        try await Bridge.closeDir(context: context, directory: directory)
+                    }
                 }
             }
         }
@@ -94,19 +96,23 @@ private func assertTeardownRegressionHandlesClosed(
     on context: Bridge.Context
 ) async throws {
     for file in files {
-        await #expect(throws: SMBError.invalidArgument(cause: .fileAlreadyClosed, onOperation: .smb2Read)) {
+        await #expect(throws: SMBMisuseError.fileUsedAfterClosing) {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Swift.Error>) in
                 context.queue.async {
-                    continuation.resume(with: Result { _ = try file.requireRaw(operation: .smb2Read) })
+                    SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+                        continuation.resume(with: Result { _ = try file.requireRaw() })
+                    }
                 }
             }
         }
     }
     for directory in directories {
-        await #expect(throws: SMBError.invalidArgument(cause: .directoryAlreadyClosed, onOperation: .smb2Readdir)) {
+        await #expect(throws: SMBMisuseError.directoryUsedAfterClosing) {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Swift.Error>) in
                 context.queue.async {
-                    continuation.resume(with: Result { _ = try directory.requireRaw(operation: .smb2Readdir) })
+                    SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+                        continuation.resume(with: Result { _ = try directory.requireRaw() })
+                    }
                 }
             }
         }

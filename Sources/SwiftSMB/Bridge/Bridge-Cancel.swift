@@ -101,7 +101,7 @@ extension Bridge {
             case .taskCancelled:
                 CancellationError()
             case .connectionClosing:
-                SMBError.operationRequestedAfterConnectionClosed
+                SMBError.connectionClosed
             case .timedOut, nil:
                 SMBError.fromBridge(
                     context,

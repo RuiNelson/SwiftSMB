@@ -18,7 +18,7 @@ defer { try? await connection.close() }
 
 ## Uploading a local file
 
-``SMBClient/upload(from:to:resume:overwrite:atomic:makePath:maxBlockSize:continuation:)`` copies a local file to the
+``SMBClient/upload(from:to:resume:overwrite:atomic:makePath:bufferSize:continuation:)`` copies a local file to the
 share. By default it stages the upload through a temporary remote file and renames it into place when the transfer
 succeeds, so the destination path never contains a partial file:
 
@@ -37,22 +37,22 @@ try await connection.upload(
 
 The closure is an ``SMBTransferProgress``. It receives the bytes transferred so far, the total, the size of the block just
 transferred, and the seconds since the previous call, and it may use `await`: the transfer waits for it before the next
-block.
+block. If you don't need progress updates, you can omit the trailing closure.
 
-You can also pass a preferred block size. An explicit value overrides the client's configured or default block size;
+You can also pass a preferred buffer size. An explicit value overrides the client's configured or default block size;
 values above the server maximum are clamped automatically:
 
 ```swift
 try await connection.upload(
     from: localURL,
     to: "Anna/Inbox/report.pdf",
-    maxBlockSize: 256 * 1024
-) { _, _, _, _ in true }
+    bufferSize: 256 * 1024
+)
 ```
 
 ## Downloading a remote file
 
-``SMBClient/download(from:to:resume:overwrite:atomic:maxBlockSize:continuation:)`` copies a file from the share to
+``SMBClient/download(from:to:resume:overwrite:atomic:bufferSize:continuation:)`` copies a file from the share to
 local storage. The download is written to a temporary local file first and moved into place after the transfer succeeds:
 
 ```swift
@@ -113,9 +113,9 @@ bytes are taken for the start of the source without being checked; use
 
 ## Streaming to and from the share
 
-``SMBClient/upload(from:to:length:startFromFileOffset:overwrite:atomic:makePath:maxBlockSize:continuation:)``
+``SMBClient/upload(from:to:length:startFromFileOffset:overwrite:atomic:makePath:bufferSize:continuation:)``
 uploads the contents of an `InputStream`, and
-``SMBClient/download(from:to:startFromFileOffset:maxBlockSize:continuation:)`` downloads a remote file into an
+``SMBClient/download(from:to:startFromFileOffset:bufferSize:continuation:)`` downloads a remote file into an
 `OutputStream`. They work like the transfers of files, without a local file in between:
 
 ```swift
@@ -155,7 +155,7 @@ you're done.
 
 ## Loading a file into memory
 
-If the file is small enough to fit in memory, ``SMBClient/loadFile(path:chunkSize:)`` reads the entire file in one call:
+If the file is small enough to fit in memory, ``SMBClient/loadFile(path:blockSize:)`` reads the entire file in one call:
 
 ```swift
 let data = try await connection.loadFile(path: "Anna/Inbox/report.pdf")
@@ -164,7 +164,7 @@ print("Loaded \(data.count) bytes")
 
 ## Writing to a file from memory
 
-``SMBClient/dumpToFile(_:path:flags:chunkSize:)`` writes a `Data` value to a share path. By default it creates the file if needed and truncates any existing content:
+``SMBClient/dumpToFile(_:path:flags:blockSize:)`` writes a `Data` value to a share path. By default it creates the file if needed and truncates any existing content:
 
 ```swift
 let payload = Data("Hello, SMB!".utf8)
@@ -187,9 +187,12 @@ not acquire locks automatically.
 
 ## Choosing a block size
 
-Both upload and download accept an optional `maxBlockSize`. The library clamps the value to the server's maximum automatically, so you can safely request a large block size:
+Both upload and download accept an optional `bufferSize`, and `loadFile` / `dumpToFile` / `SMBFile` I/O accept an
+optional `blockSize`. Values above the server's negotiated maximum are clamped automatically, and
+``SMBClient/acceptedReadBlockSize`` / ``SMBClient/acceptedWriteBlockSize`` report the effective block sizes negotiated
+for the connection:
 
 ```swift
-let maxRead = try await connection.acceptedReadBlockSize(128 * 1024 * 1024)
-let data = try await connection.loadFile(path: "big.bin", chunkSize: maxRead)
+let blockSize = connection.acceptedReadBlockSize
+let data = try await connection.loadFile(path: "big.bin", blockSize: blockSize)
 ```

@@ -18,7 +18,7 @@ defer { try? await connection.close() }
 
 ## Starting a watcher
 
-``SMBClient/watchDirectory(path:options:filter:)`` returns a ``SMBNotifyWatcher``, an `AsyncSequence` of change batches. The watcher is already armed when the method returns, so changes made after that point are reported:
+``SMBClient/watchDirectory(path:recursive:filter:)`` returns a ``SMBNotifyWatcher``, an `AsyncSequence` of change batches. The watcher is already armed when the method returns, so changes made after that point are reported:
 
 ```swift
 let watcher = try await connection.watchDirectory(path: "Anna/Inbox")
@@ -64,7 +64,7 @@ catch SMBError.ntStatus(.notifyEnumDir, _, _, _) {
 
 ## Filtering events
 
-You can restrict the kinds of changes the server reports with ``SMBNotifyFilter``:
+You can restrict the kinds of changes the server reports with ``SMBNotifyWatcher/Filter``:
 
 ```swift
 let watcher = try await connection.watchDirectory(
@@ -75,28 +75,28 @@ let watcher = try await connection.watchDirectory(
 
 Available filters:
 
-- ``SMBNotifyFilter/fileName``
-- ``SMBNotifyFilter/directoryName``
-- ``SMBNotifyFilter/attributes``
-- ``SMBNotifyFilter/size``
-- ``SMBNotifyFilter/lastWrite``
-- ``SMBNotifyFilter/lastAccess``
-- ``SMBNotifyFilter/creation``
-- ``SMBNotifyFilter/extendedAttributes``
-- ``SMBNotifyFilter/security``
-- ``SMBNotifyFilter/streamName``
-- ``SMBNotifyFilter/streamSize``
-- ``SMBNotifyFilter/streamWrite``
-- ``SMBNotifyFilter/all`` — the default
+- ``SMBNotifyWatcher/Filter/fileName``
+- ``SMBNotifyWatcher/Filter/directoryName``
+- ``SMBNotifyWatcher/Filter/attributes``
+- ``SMBNotifyWatcher/Filter/size``
+- ``SMBNotifyWatcher/Filter/lastWrite``
+- ``SMBNotifyWatcher/Filter/lastAccess``
+- ``SMBNotifyWatcher/Filter/creation``
+- ``SMBNotifyWatcher/Filter/extendedAttributes``
+- ``SMBNotifyWatcher/Filter/security``
+- ``SMBNotifyWatcher/Filter/streamName``
+- ``SMBNotifyWatcher/Filter/streamSize``
+- ``SMBNotifyWatcher/Filter/streamWrite``
+- ``SMBNotifyWatcher/Filter/all`` — the default
 
 ## Watching recursively
 
-Pass ``SMBNotifyOptions/recursive`` to watch the entire subtree rooted at the requested directory:
+Pass `recursive: true` to watch the entire subtree rooted at the requested directory:
 
 ```swift
 let watcher = try await connection.watchDirectory(
     path: "Anna",
-    options: .recursive
+    recursive: true
 )
 ```
 

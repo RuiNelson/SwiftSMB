@@ -33,31 +33,32 @@ public extension SMBClient {
     ///   - resume: Whether to continue an interrupted download to `localURL`. It prevails over `overwrite`.
     ///   - overwrite: Whether to replace an existing file at `localURL`.
     ///   - atomic: Whether to download through a temporary local file, moved into place once complete.
-    ///   - maxBlockSize: The most bytes to read per step, or `nil` for the client's default. Values larger than the
-    /// server's maximum read size are clamped.
+    ///   - bufferSize: The most bytes to read per step, or `nil` for the client's default. Values larger than the
+    /// server's maximum read size are clamped. Zero or values exceeding `Int.max` stop the process.
     ///   - continuation: Called after each block. The download waits for it before reading the next block. Return
     /// `true` to continue, or `false` to stop.
-    /// - Throws: ``SMBFileTransferErrors`` for a missing remote file, a remote directory, an existing local file, or a
-    /// stop requested by `continuation`; `CancellationError` if the task is cancelled; otherwise ``SMBError`` or a
-    /// local
-    /// file error.
+    /// - Throws: ``SMBFileTransferErrors`` for a missing remote file, a remote directory, an existing local file, a
+    /// short read, or a stop requested by `continuation`; `CancellationError` if the task is cancelled;
+    /// ``SMBMisuseError/clientUsedAfterClosing``; otherwise ``SMBError`` or a local file error.
     func download(
         from remotePath: String,
         to localURL: URL,
         resume: Bool = false,
         overwrite: Bool = false,
         atomic: Bool = true,
-        maxBlockSize: FileSize? = nil,
+        bufferSize: FileSize? = nil,
         continuation: @escaping SMBTransferProgress
     ) async throws {
+        precondition(localURL.isFileURL, "localURL must be a file URL")
+        validateTransferBufferSize(bufferSize)
         try await self.withOperation {
-            let operation = SMBError.InvalidArgumentOperation.smbClientDownload
+            let operation = "SMBClient.download"
             let remote = try self.validatePath(remotePath, operation: operation)
             try Task.checkCancellation()
             let disk = LocalDiskWorker()
 
             let remoteSize = try await remoteSourceSize(on: self, at: remote, minimumSize: 0, operation: operation)
-            let blockSize = try await acceptedReadBlockSize(transferBlockSize(maxBlockSize))
+            let blockSize = clampedReadBlockSize(bufferSize)
 
             let existingSize = try await disk.perform {
                 try assertValidLocalDestination(localURL, operation: operation)
@@ -76,7 +77,7 @@ public extension SMBClient {
             }
             let offset = mode.offset
             guard offset <= remoteSize else {
-                throw SMBError.invalidArgument(cause: .remoteFileShorterThanResumeOffset, onOperation: operation)
+                throw SMBError.invalidArgument(.remoteFileShorterThanResumeOffset, operation: operation)
             }
             if case .resume = mode, offset == remoteSize {
                 return
@@ -171,14 +172,13 @@ public extension SMBClient {
     ///   - atomic: Whether to upload through a temporary remote file, renamed into place once complete.
     ///   - makePath: Whether to create missing parent directories of `remotePath`. When `false`, a missing parent
     /// directory is an error. Directories created are not removed if the upload fails.
-    ///   - maxBlockSize: The most bytes to write per step, or `nil` for the client's default. Values larger than the
-    /// server's maximum write size are clamped.
+    ///   - bufferSize: The most bytes to write per step, or `nil` for the client's default. Values larger than the
+    /// server's maximum write size are clamped. Zero or values exceeding `Int.max` stop the process.
     ///   - continuation: Called after each block. The upload waits for it before writing the next block. Return `true`
     /// to continue, or `false` to stop.
-    /// - Throws: ``SMBFileTransferErrors`` for a missing local file, an existing remote file, a remote directory, or a
-    /// stop requested by `continuation`; `CancellationError` if the task is cancelled; otherwise ``SMBError`` or a
-    /// local
-    /// file error.
+    /// - Throws: ``SMBFileTransferErrors`` for a missing local file, an existing remote file, a remote directory, a
+    /// short read/write, or a stop requested by `continuation`; `CancellationError` if the task is cancelled;
+    /// ``SMBMisuseError/clientUsedAfterClosing``; otherwise ``SMBError`` or a local file error.
     func upload(
         from localURL: URL,
         to remotePath: String,
@@ -186,11 +186,13 @@ public extension SMBClient {
         overwrite: Bool = false,
         atomic: Bool = true,
         makePath: Bool = true,
-        maxBlockSize: FileSize? = nil,
+        bufferSize: FileSize? = nil,
         continuation: @escaping SMBTransferProgress
     ) async throws {
+        precondition(localURL.isFileURL, "localURL must be a file URL")
+        validateTransferBufferSize(bufferSize)
         try await self.withOperation {
-            let operation = SMBError.InvalidArgumentOperation.smbClientUpload
+            let operation = "SMBClient.upload"
             let remote = try self.validatePath(remotePath, operation: operation)
             try Task.checkCancellation()
             let disk = LocalDiskWorker()
@@ -212,13 +214,13 @@ public extension SMBClient {
             }
             let offset = mode.offset
             guard offset <= fileSize else {
-                throw SMBError.invalidArgument(cause: .offsetBeyondEndOfLocalFile, onOperation: operation)
+                throw SMBError.invalidArgument(.offsetBeyondEndOfLocalFile, operation: operation)
             }
             if case .resume = mode, offset == fileSize {
                 return
             }
 
-            let blockSize = try await acceptedWriteBlockSize(transferBlockSize(maxBlockSize))
+            let blockSize = clampedWriteBlockSize(bufferSize)
 
             try await uploadBlocks(
                 on: self,
@@ -251,7 +253,7 @@ public extension SMBClient {
     /// ahead, so they overlap the network writes.
     ///
     /// The remote file must not exist yet, unless `overwrite` is `true` or `startFromFileOffset` is greater than zero.
-    /// `atomic` works as in ``upload(from:to:resume:overwrite:atomic:makePath:maxBlockSize:continuation:)``.
+    /// `atomic` works as in ``upload(from:to:resume:overwrite:atomic:makePath:bufferSize:continuation:)``.
     ///
     /// To resume a partial upload, pass the number of bytes the remote file already holds as `startFromFileOffset`, and
     /// position the stream after them: the offset applies only to the remote file, which must contain at least that
@@ -272,14 +274,15 @@ public extension SMBClient {
     ///   - overwrite: Whether to replace an existing file at `remotePath`.
     ///   - atomic: Whether to upload through a temporary remote file, renamed into place once complete.
     ///   - makePath: Whether to create missing parent directories of `remotePath`.
-    ///   - maxBlockSize: The most bytes to write per step, or `nil` for the client's default. Values larger than the
-    /// server's maximum write size are clamped.
+    ///   - bufferSize: The most bytes to write per step, or `nil` for the client's default. Values larger than the
+    /// server's maximum write size are clamped. Zero or values exceeding `Int.max` stop the process.
     ///   - continuation: Called after each block. The upload waits for it before writing the next block. Return `true`
     /// to continue, or `false` to stop.
-    /// - Throws: ``SMBFileTransferErrors`` for an existing remote file, a remote directory, or a stop requested by
-    /// `continuation`; `CancellationError` if the task is cancelled; ``SMBError`` if a remote operation fails, the
-    /// remote file is shorter than `startFromFileOffset`, the stream is closed, or it ends before supplying `length`
-    /// bytes; or the error that `stream` reports when reading from it fails.
+    /// - Throws: ``SMBFileTransferErrors`` for an existing remote file, a remote directory, a short read/write, or a
+    /// stop requested by `continuation`; `CancellationError` if the task is cancelled;
+    /// ``SMBMisuseError/clientUsedAfterClosing``; ``SMBError`` if a remote operation fails, the remote file is shorter
+    /// than `startFromFileOffset`, or the stream is closed; or the error that `stream` reports when reading from it
+    /// fails.
     nonisolated(nonsending) func upload(
         from stream: InputStream,
         to remotePath: String,
@@ -288,14 +291,15 @@ public extension SMBClient {
         overwrite: Bool = false,
         atomic: Bool = true,
         makePath: Bool = true,
-        maxBlockSize: FileSize? = nil,
+        bufferSize: FileSize? = nil,
         continuation: @escaping SMBTransferProgress
     ) async throws {
+        validateTransferBufferSize(bufferSize)
         try await self.withOperation {
-            let operation = SMBError.InvalidArgumentOperation.smbClientUpload
+            let operation = "SMBClient.upload"
             let remote = try self.validatePath(remotePath, operation: operation)
             try Task.checkCancellation()
-            let blockSize = try await acceptedWriteBlockSize(transferBlockSize(maxBlockSize))
+            let blockSize = clampedWriteBlockSize(bufferSize)
 
             let reader = ReadAheadStreamReader(
                 reading: stream,
@@ -344,23 +348,24 @@ public extension SMBClient {
     ///   - remotePath: The remote file, relative to the share root.
     ///   - stream: The stream that receives the downloaded bytes.
     ///   - startFromFileOffset: Where in the remote file the download begins.
-    ///   - maxBlockSize: The most bytes to read per step, or `nil` for the client's default. Values larger than the
-    /// server's maximum read size are clamped.
+    ///   - bufferSize: The most bytes to read per step, or `nil` for the client's default. Values larger than the
+    /// server's maximum read size are clamped. Zero or values exceeding `Int.max` stop the process.
     ///   - continuation: Called after each block. The download waits for it before reading the next block. Return
     /// `true` to continue, or `false` to stop.
-    /// - Throws: ``SMBFileTransferErrors`` for a missing remote file, a remote directory, or a stop requested by
-    /// `continuation`; `CancellationError` if the task is cancelled; ``SMBError`` if the remote file cannot be read or
-    /// is shorter than `startFromFileOffset`, or the stream is closed; or the error that `stream` reports when writing
-    /// to it fails.
+    /// - Throws: ``SMBFileTransferErrors`` for a missing remote file, a remote directory, a short read, or a stop
+    /// requested by `continuation`; `CancellationError` if the task is cancelled;
+    /// ``SMBMisuseError/clientUsedAfterClosing``; ``SMBError`` if the remote file cannot be read or is shorter than
+    /// `startFromFileOffset`, or the stream is closed; or the error that `stream` reports when writing to it fails.
     nonisolated(nonsending) func download(
         from remotePath: String,
         to stream: OutputStream,
         startFromFileOffset: FileOffset = 0,
-        maxBlockSize: FileSize? = nil,
+        bufferSize: FileSize? = nil,
         continuation: @escaping SMBTransferProgress
     ) async throws {
+        validateTransferBufferSize(bufferSize)
         try await self.withOperation {
-            let operation = SMBError.InvalidArgumentOperation.smbClientDownload
+            let operation = "SMBClient.download"
             let remote = try self.validatePath(remotePath, operation: operation)
             try Task.checkCancellation()
 
@@ -370,7 +375,7 @@ public extension SMBClient {
                 minimumSize: startFromFileOffset,
                 operation: operation
             )
-            let blockSize = try await acceptedReadBlockSize(transferBlockSize(maxBlockSize))
+            let blockSize = clampedReadBlockSize(bufferSize)
 
             let writer = BackgroundStreamWriter(writingTo: stream, operation: operation)
             try await writer.open()
@@ -425,7 +430,7 @@ private func uploadBlocks(
     blockSize: FileSize,
     makePath: Bool,
     atomic: Bool,
-    operation: SMBError.InvalidArgumentOperation,
+    operation: String,
     continuation: SMBTransferProgress,
     makeReader: () async throws -> some UploadBlockReader
 ) async throws {
@@ -481,7 +486,7 @@ private func uploadBlocks(
             continuation: continuation
         )
     }
-    catch let error as SMBError where !atomic && mode == .createNew && error.isNameCollision {
+    catch let error as SMBError where !atomic && mode == .createNew && error.isAlreadyExists {
         // The destination appeared after it was checked.
         throw SMBFileTransferErrors.remoteFileAlreadyExists(path: remote)
     }
@@ -497,7 +502,7 @@ private func uploadBlocks(
                 // The server refuses to rename over an existing file.
                 try await connection.rename(from: target, to: remote)
             }
-            catch let error as SMBError where error.isNameCollision {
+            catch let error as SMBError where error.isAlreadyExists {
                 throw SMBFileTransferErrors.remoteFileAlreadyExists(path: remote)
             }
         }
@@ -561,7 +566,7 @@ private func transferRemoteFileToWriter(
     startingOffset: FileOffset,
     blockSize: FileSize,
     totalBytes: FileSize,
-    operation: SMBError.InvalidArgumentOperation,
+    operation: String,
     continuation: SMBTransferProgress
 ) async throws {
     let file = try await connection.openFile([.read], path: remote)
@@ -574,9 +579,8 @@ private func transferRemoteFileToWriter(
         try Task.checkCancellation()
         _ = try await file.seek(offset: remoteOffset, from: .start)
         let requested = min(blockSize, totalBytes - tracker.transferred)
-        let data = try await file.read(upTo: requested)
-        guard !data.isEmpty else {
-            throw unexpectedTransferEOF(operation: operation)
+        guard let data = try await file.read(upTo: requested) else {
+            throw SMBFileTransferErrors.shortRead(expected: totalBytes, actual: tracker.transferred)
         }
 
         try await writer.append(data)
@@ -597,7 +601,7 @@ private func transferReaderToRemoteFile(
     flags: SMBOpenFlags,
     startingOffset: FileOffset,
     totalBytes: FileSize?,
-    operation: SMBError.InvalidArgumentOperation,
+    operation: String,
     onTargetOpened: () -> Void,
     continuation: SMBTransferProgress
 ) async throws {
@@ -613,8 +617,8 @@ private func transferReaderToRemoteFile(
         try Task.checkCancellation()
         let data = try await reader.next()
         guard !data.isEmpty else {
-            guard tracker.remaining == nil else {
-                throw unexpectedTransferEOF(operation: operation)
+            if let totalBytes {
+                throw SMBFileTransferErrors.shortRead(expected: totalBytes, actual: tracker.transferred)
             }
             break
         }
@@ -664,12 +668,12 @@ private final class BackgroundFileWriter: DownloadBlockWriter, @unchecked Sendab
     /// Opens `url` for writing in place, creating it if it does not exist. The file is truncated to `offset` bytes,
     /// discarding any stale data beyond a previous attempt's resume point, and the handle is positioned at `offset` so
     /// new data is appended from there.
-    init(writingDirectlyTo url: URL, offset: FileOffset, operation: SMBError.InvalidArgumentOperation) throws {
+    init(writingDirectlyTo url: URL, offset: FileOffset, operation: String) throws {
         if !FileManager.default.fileExists(atPath: url.path) {
             guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
                 throw SMBError.posix(
                     code: POSIXErrorCode.EIO.rawValue,
-                    operation: operation.description,
+                    operation: operation,
                     message: "Unable to create local file"
                 )
             }
@@ -680,8 +684,8 @@ private final class BackgroundFileWriter: DownloadBlockWriter, @unchecked Sendab
         guard existingSize >= offset else {
             try? handle.close()
             throw SMBError.invalidArgument(
-                cause: .localFileShorterThanResumeOffset,
-                onOperation: operation
+                .localFileShorterThanResumeOffset,
+                operation: operation
             )
         }
 
@@ -798,7 +802,7 @@ private final class ReadAheadStreamReader: UploadBlockReader, @unchecked Sendabl
     private let queue = DispatchQueue(label: "com.ruinelson.SwiftSMB.SMBClient.streamToRemote.stream")
     private let stream: InputStream
     private let blockSize: FileSize
-    private let operation: SMBError.InvalidArgumentOperation
+    private let operation: String
     /// The bytes left to read before `limit`, or `nil` to read until the end of the stream. Guarded by `queue`.
     private var remaining: FileSize?
     /// The result of the most recent read-ahead, or `nil` until the first block is requested. Guarded by `queue`.
@@ -808,7 +812,7 @@ private final class ReadAheadStreamReader: UploadBlockReader, @unchecked Sendabl
         reading stream: InputStream,
         limit: FileSize?,
         blockSize: FileSize,
-        operation: SMBError.InvalidArgumentOperation
+        operation: String
     ) {
         self.stream = stream
         self.blockSize = blockSize
@@ -883,11 +887,11 @@ private final class ReadAheadStreamReader: UploadBlockReader, @unchecked Sendabl
 private final class BackgroundStreamWriter: DownloadBlockWriter, @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.ruinelson.SwiftSMB.SMBClient.streamFromRemote.stream")
     private let stream: OutputStream
-    private let operation: SMBError.InvalidArgumentOperation
+    private let operation: String
     /// The first error raised by a queued write. Guarded by `queue`.
     private var pendingError: Swift.Error?
 
-    init(writingTo stream: OutputStream, operation: SMBError.InvalidArgumentOperation) {
+    init(writingTo stream: OutputStream, operation: String) {
         self.stream = stream
         self.operation = operation
     }
@@ -958,7 +962,7 @@ private final class BackgroundStreamWriter: DownloadBlockWriter, @unchecked Send
 
 /// Opens a caller-supplied stream that isn't open yet, and rejects one that can no longer be used. Must run on the
 /// queue that owns the stream.
-private func openStream(_ stream: Stream, operation: SMBError.InvalidArgumentOperation) throws {
+private func openStream(_ stream: Stream, operation: String) throws {
     if stream.streamStatus == .notOpen {
         stream.open()
     }
@@ -966,7 +970,7 @@ private func openStream(_ stream: Stream, operation: SMBError.InvalidArgumentOpe
     case .closed:
         throw SMBError.posix(
             code: POSIXErrorCode.EBADF.rawValue,
-            operation: operation.description,
+            operation: operation,
             message: "Stream is closed"
         )
     case .error:
@@ -979,12 +983,12 @@ private func openStream(_ stream: Stream, operation: SMBError.InvalidArgumentOpe
 /// Returns the error a stream reports for a failed call, or a generic I/O error when it reports none.
 private func streamFailure(
     _ stream: Stream,
-    operation: SMBError.InvalidArgumentOperation,
+    operation: String,
     message: String
 ) -> Swift.Error {
     stream.streamError ?? SMBError.posix(
         code: POSIXErrorCode.EIO.rawValue,
-        operation: operation.description,
+        operation: operation,
         message: message
     )
 }
@@ -996,23 +1000,28 @@ private func validateRemoteDestination(
     on connection: SMBClient,
     at path: String,
     mode: TransferMode,
-    operation: SMBError.InvalidArgumentOperation
+    operation: String
 ) async throws {
     if case let .resume(offset) = mode {
         try await validateRemoteFile(on: connection, at: path, minimumSize: offset, operation: operation)
         return
     }
-    switch try await connection.itemExists(path: path) {
-    case .false:
+    guard let stat = try await connection.stat(path: path) else {
         return
+    }
+    switch stat.type {
     case .file, .link:
         guard mode == .overwrite else {
             throw SMBFileTransferErrors.remoteFileAlreadyExists(path: path)
         }
     case .directory:
         throw SMBFileTransferErrors.remotePathIsADirectory(path: path)
-    case .other:
-        throw SMBError.invalidArgument(cause: .remoteDestinationIsNotAFile, onOperation: operation)
+    default:
+        throw SMBError.posix(
+            code: POSIXErrorCode.EINVAL.rawValue,
+            operation: operation,
+            message: "Remote destination is not a file"
+        )
     }
 }
 
@@ -1021,20 +1030,20 @@ private func validateRemoteDestination(
 private func existingRemoteFileSize(
     on connection: SMBClient,
     at path: String,
-    operation: SMBError.InvalidArgumentOperation
+    operation: String
 ) async throws -> FileSize? {
     let stat: SMBStat
     do {
         stat = try await SMBStat(Bridge.fileStatistics(context: connection.requireContext(), path: path))
     }
-    catch let error as SMBError where error.isPathNotFound {
+    catch let error as SMBError where error.isNotFound {
         return nil
     }
     guard stat.type != .directory else {
         throw SMBFileTransferErrors.remotePathIsADirectory(path: path)
     }
     guard stat.type == .file else {
-        throw SMBError.invalidArgument(cause: .remotePathIsNotAFile, onOperation: operation)
+        throw SMBFileTransferErrors.remoteFileNotFound(path: path)
     }
     return stat.size
 }
@@ -1044,21 +1053,14 @@ private func remoteSourceSize(
     on connection: SMBClient,
     at path: String,
     minimumSize: FileSize,
-    operation: SMBError.InvalidArgumentOperation
+    operation: String
 ) async throws -> FileSize {
-    switch try await connection.itemExists(path: path) {
-    case .false:
-        throw SMBFileTransferErrors.remoteFileNotFound(path: path)
-    case .directory:
-        throw SMBFileTransferErrors.remotePathIsADirectory(path: path)
-    case .file, .link, .other:
-        try await validateRemoteFile(
-            on: connection,
-            at: path,
-            minimumSize: minimumSize,
-            operation: operation
-        ).size
-    }
+    try await validateRemoteFile(
+        on: connection,
+        at: path,
+        minimumSize: minimumSize,
+        operation: operation
+    ).size
 }
 
 /// Runs `body`, which must not replace `url`, and reports a file already there as
@@ -1073,21 +1075,21 @@ private func throwingLocalFileAlreadyExists(_ url: URL, _ body: () throws -> Voi
 }
 
 /// Ensures the local destination URL is inside an existing directory and is not itself a directory.
-private func assertValidLocalDestination(_ url: URL, operation: SMBError.InvalidArgumentOperation) throws {
+private func assertValidLocalDestination(_ url: URL, operation: String) throws {
     let parent = url.deletingLastPathComponent()
     var isDirectory = ObjCBool(false)
 
     guard FileManager.default.fileExists(atPath: parent.path, isDirectory: &isDirectory) else {
         throw SMBError.posix(
             code: POSIXErrorCode.ENOENT.rawValue,
-            operation: operation.description,
+            operation: operation,
             message: "Local parent directory does not exist"
         )
     }
     guard isDirectory.boolValue else {
         throw SMBError.posix(
             code: POSIXErrorCode.ENOTDIR.rawValue,
-            operation: operation.description,
+            operation: operation,
             message: "Local parent path is not a directory"
         )
     }
@@ -1095,14 +1097,14 @@ private func assertValidLocalDestination(_ url: URL, operation: SMBError.Invalid
     if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue {
         throw SMBError.posix(
             code: POSIXErrorCode.EISDIR.rawValue,
-            operation: operation.description,
+            operation: operation,
             message: "Local destination is a directory"
         )
     }
 }
 
 /// Creates a uniquely-named temporary file in the same directory as `near`.
-private func createUniqueLocalTempFile(near: URL, operation: SMBError.InvalidArgumentOperation) throws -> URL {
+private func createUniqueLocalTempFile(near: URL, operation _: String) throws -> URL {
     let directory = near.deletingLastPathComponent()
     for _ in 0 ..< 100 {
         let candidate = directory.appendingPathComponent("SwiftSMB.\(Foundation.UUID().uuidString).tmp")
@@ -1121,14 +1123,14 @@ private func copyLocalPrefix(
     from source: URL,
     to destination: URL,
     byteCount: FileSize,
-    operation: SMBError.InvalidArgumentOperation,
+    operation: String,
     disk: LocalDiskWorker
 ) async throws {
     let existingSize = try await disk.perform { try localFileSize(for: source, operation: operation) }
     guard existingSize >= byteCount else {
         throw SMBError.invalidArgument(
-            cause: .localFileShorterThanResumeOffset,
-            onOperation: operation
+            .localFileShorterThanResumeOffset,
+            operation: operation
         )
     }
 
@@ -1142,8 +1144,8 @@ private func copyLocalPrefix(
         let data = try await input.next()
         guard !data.isEmpty else {
             throw SMBError.invalidArgument(
-                cause: .localFileShorterThanResumeOffset,
-                onOperation: operation
+                .localFileShorterThanResumeOffset,
+                operation: operation
             )
         }
         let prefix = data.prefix(Int(min(remaining, FileSize(data.count))))
@@ -1160,7 +1162,7 @@ private func copyRemotePrefix(
     to target: String,
     byteCount: FileSize,
     blockSize: FileSize,
-    operation: SMBError.InvalidArgumentOperation,
+    operation: String,
     onTargetCreated: () -> Void
 ) async throws {
     let input = try await connection.openFile([.read], path: remote)
@@ -1176,11 +1178,10 @@ private func copyRemotePrefix(
         try Task.checkCancellation()
         let requested = min(blockSize, byteCount - copied)
         _ = try await input.seek(offset: copied, from: .start)
-        let data = try await input.read(upTo: requested)
-        guard !data.isEmpty else {
+        guard let data = try await input.read(upTo: requested) else {
             throw SMBError.invalidArgument(
-                cause: .remoteFileShorterThanResumeOffset,
-                onOperation: operation
+                .remoteFileShorterThanResumeOffset,
+                operation: operation
             )
         }
         try await writeEntireData(data, to: output, at: copied)
@@ -1205,9 +1206,9 @@ private func writeEntireData(
         _ = try await file.seek(offset: fileOffset, from: .start)
         let written = try await file.write(data.subdata(in: dataOffset ..< data.count))
         guard written > 0 else {
-            throw SMBError.unknown(
-                operation: "smb2_write",
-                message: "Write made no progress before all data was written"
+            throw SMBFileTransferErrors.shortWrite(
+                expected: FileSize(data.count),
+                actual: FileSize(dataOffset)
             )
         }
         dataOffset += Int(written)
@@ -1223,21 +1224,27 @@ private func commitAtomicUpload(
     from target: String,
     to remote: String,
     on connection: SMBClient,
-    operation: SMBError.InvalidArgumentOperation
+    operation: String
 ) async throws {
     let backup: String?
-    switch try await connection.itemExists(path: remote) {
-    case .false:
+    if let existing = try await connection.stat(path: remote) {
+        switch existing.type {
+        case .file, .link:
+            let backupPath = try await uniqueRemoteTemporaryPath(near: remote, on: connection)
+            try await connection.rename(from: remote, to: backupPath)
+            backup = backupPath
+        case .directory:
+            throw SMBFileTransferErrors.remotePathIsADirectory(path: remote)
+        default:
+            throw SMBError.posix(
+                code: POSIXErrorCode.EINVAL.rawValue,
+                operation: operation,
+                message: "Remote destination is not a file"
+            )
+        }
+    }
+    else {
         backup = nil
-    case .file, .link:
-        let backupPath = try await uniqueRemoteTemporaryPath(near: remote, on: connection)
-        try await connection.rename(from: remote, to: backupPath)
-        backup = backupPath
-    case .directory, .other:
-        throw SMBError.invalidArgument(
-            cause: .remoteDestinationIsNotAFile,
-            onOperation: operation
-        )
     }
 
     do {
@@ -1260,9 +1267,8 @@ private func commitAtomicUpload(
 /// Copies a remote file on the server in COPYCHUNK requests, reporting progress after each one.
 ///
 /// Throws ``SMBFileTransferErrors/transferCancelled`` when `continuation` returned `false`. The destination was
-/// validated by the caller's path rules;
-/// this function checks that it can be created (or replaced) and tells the cache attached to `connection` about the
-/// change.
+/// validated by the caller's path rules; this function checks that it can be created (or replaced) and tells the cache
+/// attached to `connection` about the change.
 ///
 /// Whether the destination exists is asked of the server, never of the cache, whose answer may be stale. A destination
 /// that exists is replaced with `FILE_OVERWRITE` and a missing one is created with `FILE_CREATE`, so the copy never
@@ -1275,7 +1281,6 @@ func copyRemoteFile(
     overwrite: Bool,
     continuation: SMBTransferProgress
 ) async throws {
-    let operation = SMBError.InvalidArgumentOperation.smbClientCopyFile
     let context = try connection.requireContext()
 
     // A copy that creates its destination removes it again if it fails or is stopped, whether or not it was asked to
@@ -1308,10 +1313,10 @@ func copyRemoteFile(
                 createdDestination = exclusive
                 break
             }
-            catch let error as SMBError where exclusive && error.isNameCollision {
+            catch let error as SMBError where exclusive && error.isAlreadyExists {
                 // The destination appeared after the check.
                 guard overwrite else {
-                    throw SMBError.invalidArgument(cause: .remoteDestinationAlreadyExists, onOperation: operation)
+                    throw SMBFileTransferErrors.remoteFileAlreadyExists(path: destinationPath)
                 }
                 guard retries < maximumCopyDestinationRetries else { throw error }
                 retries += 1
@@ -1322,7 +1327,7 @@ func copyRemoteFile(
                     context: context
                 )
             }
-            catch let error as SMBError where !exclusive && error.isPathNotFound {
+            catch let error as SMBError where !exclusive && error.isNotFound {
                 // Either the destination disappeared after the check, or the source is missing.
                 guard retries < maximumCopyDestinationRetries else { throw error }
                 retries += 1
@@ -1381,36 +1386,41 @@ private func runServerSideCopy(
 ///
 /// - Returns: `true` if `destination` is an existing file that `overwrite` allows replacing, `false` if it does not
 /// exist.
-/// - Throws: `.remoteDestinationAlreadyExists` for an existing file when `overwrite` is `false`,
-/// `.remoteDestinationIsNotAFile` for a directory or other node, and `.sourceAndDestinationAreTheSameFile` when
-/// replacing would empty the source.
+/// - Throws: ``SMBFileTransferErrors/remoteFileAlreadyExists(path:)`` for an existing file when `overwrite` is `false`,
+/// ``SMBFileTransferErrors/remotePathIsADirectory(path:)`` for a directory, and
+/// ``SMBError/InvalidArgumentReason/sourceAndDestinationAreTheSameFile`` when replacing would empty the source.
 private func copyDestinationExists(
     source: String,
     destination: String,
     overwrite: Bool,
     context: Bridge.Context
 ) async throws -> Bool {
-    let operation = SMBError.InvalidArgumentOperation.smbClientCopyFile
     let destinationStat: Bridge.Stat
     do {
         destinationStat = try await Bridge.fileStatistics(context: context, path: destination)
     }
-    catch let error as SMBError where error.isPathNotFound {
+    catch let error as SMBError where error.isNotFound {
         return false
     }
 
     switch destinationStat.type {
     case .file, .link:
         guard overwrite else {
-            throw SMBError.invalidArgument(cause: .remoteDestinationAlreadyExists, onOperation: operation)
+            throw SMBFileTransferErrors.remoteFileAlreadyExists(path: destination)
         }
         // Replacing truncates the destination first, which would empty the source if they are the same file.
         if try await isSameFile(source, destination, destinationStat: destinationStat, context: context) {
-            throw SMBError.invalidArgument(cause: .sourceAndDestinationAreTheSameFile, onOperation: operation)
+            throw SMBError.invalidArgument(.sourceAndDestinationAreTheSameFile, operation: "SMBClient.copyFile")
         }
         return true
+    case .directory:
+        throw SMBFileTransferErrors.remotePathIsADirectory(path: destination)
     default:
-        throw SMBError.invalidArgument(cause: .remoteDestinationIsNotAFile, onOperation: operation)
+        throw SMBError.posix(
+            code: POSIXErrorCode.EINVAL.rawValue,
+            operation: "SMBClient.copyFile",
+            message: "Remote destination is not a file"
+        )
     }
 }
 
@@ -1485,42 +1495,16 @@ private func directoryListsBothSpellings(
     return listsSource && listsDestination
 }
 
-private extension SMBError {
-    /// Whether the server refused to create a file because it exists.
-    var isNameCollision: Bool {
-        switch self {
-        case let .ntStatus(status, _, _, _):
-            status == .objectNameCollision
-        case let .posix(code, _, _):
-            code == POSIXErrorCode.EEXIST.rawValue
-        default:
-            false
-        }
-    }
-}
-
 // MARK: - Block Size & Offsets
 
-/// Validates a caller-preferred block size before the client clamps it to its server limit.
-private func transferBlockSize(_ preferred: FileSize?) throws -> FileSize? {
+/// Validates a caller-preferred transfer buffer size before clamping it to server limits.
+private func validateTransferBufferSize(_ preferred: FileSize?) {
     guard let preferred else {
-        return nil
+        return
     }
-    guard preferred > 0, preferred <= FileSize(Int.max) else {
-        throw SMBError.invalidArgument(
-            cause: .blockSizeMustBePositiveAndFitInInt,
-            onOperation: .smbClientTransferBlockSize
-        )
-    }
-    return preferred
-}
-
-/// An EOF before the advertised length must not commit an incomplete atomic transfer.
-private func unexpectedTransferEOF(operation: SMBError.InvalidArgumentOperation) -> SMBError {
-    .posix(
-        code: POSIXErrorCode.EIO.rawValue,
-        operation: operation.description,
-        message: "Source ended before the expected transfer length"
+    precondition(
+        preferred > 0 && preferred <= FileSize(Int.max),
+        "bufferSize must be greater than zero and fit in Int"
     )
 }
 
@@ -1532,16 +1516,21 @@ private func validateRemoteFile(
     on connection: SMBClient,
     at path: String,
     minimumSize: FileSize,
-    operation: SMBError.InvalidArgumentOperation
+    operation: String
 ) async throws -> SMBStat {
-    let stat = try await connection.stat(path: path)
+    guard let stat = try await connection.stat(path: path) else {
+        throw SMBFileTransferErrors.remoteFileNotFound(path: path)
+    }
+    guard stat.type != .directory else {
+        throw SMBFileTransferErrors.remotePathIsADirectory(path: path)
+    }
     guard stat.type == .file else {
-        throw SMBError.invalidArgument(cause: .remotePathIsNotAFile, onOperation: operation)
+        throw SMBFileTransferErrors.remoteFileNotFound(path: path)
     }
     guard stat.size >= minimumSize else {
         throw SMBError.invalidArgument(
-            cause: .remoteFileShorterThanResumeOffset,
-            onOperation: operation
+            .remoteFileShorterThanResumeOffset,
+            operation: operation
         )
     }
     return stat
@@ -1552,48 +1541,39 @@ private func validateOrCreateRemoteParent(
     on connection: SMBClient,
     for path: String,
     makePath: Bool,
-    operation: SMBError.InvalidArgumentOperation
+    operation _: String
 ) async throws {
     let parent = path.removingLastPathComponent
     guard !parent.isEmpty else { return }
 
-    let existence = try await connection.itemExists(path: parent)
-    switch existence {
-    case .directory:
-        return
-    case .false:
+    guard let stat = try await connection.stat(path: parent) else {
         guard makePath else {
-            throw SMBError.invalidArgument(
-                cause: .remoteParentDirectoryDoesNotExist,
-                onOperation: operation
-            )
+            throw SMBFileTransferErrors.remoteDirectoryNotFound(path: parent)
         }
         try await connection.createDirectory(path: parent, makePath: true)
-    case .file, .link, .other:
-        throw SMBError.invalidArgument(
-            cause: .remoteParentPathIsNotADirectory,
-            onOperation: operation
-        )
+        return
+    }
+    guard stat.type == .directory else {
+        throw SMBFileTransferErrors.remotePathIsAFile(path: parent)
     }
 }
 
 // MARK: - Local File Helpers
 
 /// Returns the size of a local regular file.
-private func localFileSize(for url: URL, operation: SMBError.InvalidArgumentOperation) throws -> FileSize {
-    let operationString = operation.description
+private func localFileSize(for url: URL, operation: String) throws -> FileSize {
     var isDirectory = ObjCBool(false)
     guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
         throw SMBError.posix(
             code: POSIXErrorCode.ENOENT.rawValue,
-            operation: operationString,
+            operation: operation,
             message: "Local file does not exist"
         )
     }
     guard !isDirectory.boolValue else {
         throw SMBError.posix(
             code: POSIXErrorCode.EISDIR.rawValue,
-            operation: operationString,
+            operation: operation,
             message: "Local path is a directory"
         )
     }
@@ -1602,7 +1582,7 @@ private func localFileSize(for url: URL, operation: SMBError.InvalidArgumentOper
     guard attributes[.type] as? FileAttributeType == .typeRegular else {
         throw SMBError.posix(
             code: POSIXErrorCode.EINVAL.rawValue,
-            operation: operationString,
+            operation: operation,
             message: "Local source must be a regular file"
         )
     }
@@ -1616,7 +1596,7 @@ private func localFileSize(for url: URL, operation: SMBError.InvalidArgumentOper
         return .init(size)
     }
 
-    throw SMBError.invalidArgument(cause: .unableToDetermineLocalFileSize, onOperation: operation)
+    throw SMBError.invalidArgument(.unableToDetermineLocalFileSize, operation: operation)
 }
 
 /// Builds a temporary remote path that does not currently exist.
@@ -1625,7 +1605,7 @@ private func uniqueRemoteTemporaryPath(near remote: String, on connection: SMBCl
         let name = "partial-xfer.\(Foundation.UUID().uuidString).tmp"
         let directory = remote.removingLastPathComponent
         let candidate = directory.isEmpty ? name : directory.appendingPathComponent(name)
-        if try await connection.itemExists(path: candidate) == .false {
+        if try await connection.stat(path: candidate) == nil {
             return candidate
         }
     }

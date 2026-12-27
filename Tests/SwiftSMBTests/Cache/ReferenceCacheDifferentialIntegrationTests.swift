@@ -45,7 +45,12 @@ private func contents(_ connection: SMBClient, _ path: String) async -> Data? {
 
 /// Everything a handle reads from the start of its file, or `nil` when the read fails.
 private func contents(of handle: SMBFile) async -> Data? {
-    try? await handle.pread(upTo: 1 << 20, at: 0)
+    do {
+        return try await handle.pread(upTo: 1 << 20, at: 0) ?? Data()
+    }
+    catch {
+        return nil
+    }
 }
 
 private func describe(_ data: Data?) -> String {
@@ -158,8 +163,8 @@ struct ReferenceCacheDifferentialIntegrationTests {
                 return "\(spell(path)) reads as \(describe(cached)) through the cache, and the server holds \(describe(held))"
             }
 
-            let heldStat = try? await connections.truth.stat(path: real)
-            let cachedStat = try? await reader.stat(path: path)
+            let heldStat = await (try? connections.truth.stat(path: real)) ?? nil
+            let cachedStat = await (try? reader.stat(path: path)) ?? nil
             if cachedStat?.size != heldStat?.size || (cachedStat == nil) != (heldStat == nil) {
                 return """
                 a stat of \(spell(path)) shows \(cachedStat.map { "\($0.size) bytes" } ?? "nothing") through the \
@@ -251,7 +256,7 @@ struct ReferenceCacheDifferentialIntegrationTests {
         default:
             // An old modification time: one the file may have had before.
             let date = Date(timeIntervalSince1970: 1_700_000_000)
-            try? await connection.changeDate(path: path, write: date)
+            try? await connection.changeDate(path: path, modification: date)
             return "set the modification time of \(spell(path))"
         }
     }

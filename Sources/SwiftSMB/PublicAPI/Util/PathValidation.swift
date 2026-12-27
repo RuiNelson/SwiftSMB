@@ -4,19 +4,16 @@ import PathWorks
 /// The rules for strings, share names and paths, checked before anything reaches libsmb2.
 enum SMBPathValidation {
     /// Rejects embedded terminators before a Swift string is passed to a C API.
-    static func validateCString(_ value: String, operation: SMBError.InvalidArgumentOperation) throws {
+    static func validateCString(_ value: String, operation: String) throws {
         guard !value.utf8.contains(0) else {
-            throw SMBError.invalidArgument(cause: .stringContainsNUL, onOperation: operation)
+            throw SMBError.invalidArgument(.stringContainsNUL, operation: operation)
         }
     }
 
     /// Validates a share name before passing it to libsmb2.
-    static func validateShareName(
-        _ share: String,
-        operation: SMBError.InvalidArgumentOperation
-    ) throws {
+    static func validateShareName(_ share: String, operation: String) throws {
         guard share.isValidSMBShareName else {
-            throw SMBError.invalidArgument(cause: .invalidShareName(share), onOperation: operation)
+            throw SMBError.invalidArgument(.invalidShareName(share), operation: operation)
         }
     }
 
@@ -44,7 +41,7 @@ enum SMBPathValidation {
     /// - Returns: The normalized path.
     @discardableResult static func validatePath(
         _ path: String,
-        operation: SMBError.InvalidArgumentOperation,
+        operation: String,
         allowRoot: Bool = false,
         validation: SMBConfiguration.PathValidation
     ) throws -> String {
@@ -56,7 +53,7 @@ enum SMBPathValidation {
         }
         let components = relative.pathComponents
         if components.first == ".." {
-            throw SMBError.invalidArgument(cause: .invalidPathComponent(".."), onOperation: operation)
+            throw SMBError.invalidArgument(.invalidPathComponent(".."), operation: operation)
         }
         let path = components.path
 
@@ -65,21 +62,18 @@ enum SMBPathValidation {
         }
 
         guard !path.isEmpty else {
-            throw SMBError.invalidArgument(cause: .pathMustNotBeEmpty, onOperation: operation)
+            throw SMBError.invalidArgument(.pathMustNotBeEmpty, operation: operation)
         }
 
         for component in components {
             guard component.isValidPathComponent(for: validation) else {
-                throw SMBError.invalidArgument(
-                    cause: .invalidPathComponent(component),
-                    onOperation: operation
-                )
+                throw SMBError.invalidArgument(.invalidPathComponent(component), operation: operation)
             }
         }
 
         let length = path.utf16.count
         guard length <= maximumPathLength else {
-            throw SMBError.invalidArgument(cause: .pathTooLong(length), onOperation: operation)
+            throw SMBError.invalidArgument(.pathTooLong(length), operation: operation)
         }
 
         return path
@@ -90,7 +84,7 @@ extension SMBClient {
     /// Validates and normalizes a share-relative path with this connection's ``SMBConfiguration/pathValidation``.
     @discardableResult func validatePath(
         _ path: String,
-        operation: SMBError.InvalidArgumentOperation,
+        operation: String,
         allowRoot: Bool = false
     ) throws -> String {
         try SMBPathValidation.validatePath(
@@ -155,11 +149,11 @@ private let forbiddenCharactersForShareNames: CharacterSet = {
 
 extension String: CanBeSMBShareName {
     public var isValidSMBShareName: Bool {
-        guard self.count > 0, self.count <= 80,
+        guard count > 0, count <= 80,
               rangeOfCharacter(from: forbiddenCharactersForShareNames) == nil else {
             return false
         }
-        
+
         return true
     }
 }

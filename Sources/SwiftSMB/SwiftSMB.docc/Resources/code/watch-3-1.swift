@@ -11,7 +11,7 @@ try await connection.createDirectory(path: "Tutorial/Inbox/Archive", makePath: t
 // Watches the whole subtree, and only reports names and sizes. Names are relative to the watched folder.
 let watcher = try await connection.watchDirectory(
     path: "Tutorial/Inbox",
-    options: .recursive,
+    recursive: true,
     filter: [.fileName, .directoryName, .size]
 )
 

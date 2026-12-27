@@ -88,10 +88,9 @@ extension SMBReferenceCache {
         case .statOnServer:
             let stat: SMBStat?
             do {
-                stat = try await control.stat(path: entry.path)
-            }
-            catch let error as SMBError where error.isPathNotFound {
-                stat = nil
+                stat = try await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+                    try await control.stat(path: entry.path)
+                }
             }
             catch {
                 failCheck(key, snapshot)
@@ -126,7 +125,9 @@ extension SMBReferenceCache {
 
         let file: SMBFile
         do {
-            file = try await control.openFile([.read], path: path)
+            file = try await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+                try await control.openFile([.read], path: path)
+            }
         }
         catch {
             failCheck(key, snapshot)
@@ -137,7 +138,9 @@ extension SMBReferenceCache {
         var samples = SampleSet(blocks: [], cursor: 0)
         let matches: Bool
         do {
-            let stat = try await file.stat
+            let stat = try await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+                try await file.stat
+            }
             guard isCurrent(key, snapshot) else {
                 try? await file.close()
                 return
@@ -157,7 +160,9 @@ extension SMBReferenceCache {
             snapshot = CheckSnapshot(entry)
             samples = sampleBlocks(of: entry, count: count, scan: scan)
 
-            matches = try await Self.serverHolds(samples.blocks, file: file)
+            matches = try await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+                try await Self.serverHolds(samples.blocks, file: file)
+            }
             try? await file.close()
         }
         catch {

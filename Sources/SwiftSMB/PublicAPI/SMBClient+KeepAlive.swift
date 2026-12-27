@@ -44,7 +44,7 @@ struct SMBCommandTimeout: Sendable, Equatable {
         return changed
     }
 
-    /// A timeout set with ``SMBClient/setTimeout(_:)``, which the keep-alive never restores.
+    /// A timeout set with ``SMBClient/timeout``, which the keep-alive never restores.
     mutating func setByUser(_ seconds: Int) {
         self.seconds = seconds
         imposedByKeepAlive = false
@@ -65,7 +65,7 @@ public extension SMBClient {
     ///
     /// It becomes `false` after ``stopKeepAlive()``, when the connection is disconnected or starts disconnecting
     /// gracefully, and after a problem that stops the keep-alive. In that last case it stays `true` while
-    /// ``SMBKeepAliveConfiguration/onProblem`` runs, and becomes `false` once the callback returns, unless the
+    /// ``SMBKeepAlive/Configuration/onProblem`` runs, and becomes `false` once the callback returns, unless the
     /// callback started another keep-alive.
     var isKeepAliveRunning: Bool {
         protectedKeepAlive.withLock { $0.task != nil }
@@ -76,9 +76,9 @@ public extension SMBClient {
     ///
     /// The keep-alive is quiet while the connection is used: every operation, from the moment it starts until it
     /// finishes, postpones the next echo, so a busy connection sends none. Starting counts as activity, so the first
-    /// echo comes after a whole ``SMBKeepAliveConfiguration/interval``.
+    /// echo comes after a whole ``SMBKeepAlive/Configuration/interval``.
     ///
-    /// ``SMBKeepAliveConfiguration/onProblem`` is called when the server answers slowly, which does not stop the
+    /// ``SMBKeepAlive/Configuration/onProblem`` is called when the server answers slowly, which does not stop the
     /// keep-alive, and when it does not answer or the echo fails, after which the keep-alive stops. Calling this method
     /// while a keep-alive is running replaces it, so the previous configuration is no longer used: no callback of it
     /// starts after this method returns, although one that was already starting may still run.
@@ -89,36 +89,33 @@ public extension SMBClient {
     ///
     /// - Important: On a connection with no command timeout, the keep-alive imposes one on every operation.
     ///
-    /// If the connection has no command timeout (``SMBConfiguration/timeout`` is `nil` or `0`, and ``setTimeout(_:)``
-    /// was not called with a positive value), the keep-alive gives it one: ``SMBKeepAliveConfiguration/timeout``
-    /// rounded up to whole seconds (2.1 s becomes 3 s). Otherwise an echo to a server that no longer answers would hold
-    /// the connection, and a ``close()`` behind it, until the operating system gives up on the TCP connection.
+    /// If the connection has no command timeout (``SMBConfiguration/timeout`` is `nil` or `.infinity`, and ``timeout``
+    /// was not set to a finite value), the keep-alive gives it one: ``SMBKeepAlive/Configuration/timeout`` rounded up
+    /// to whole seconds (`libsmb2` counts whole seconds), so that an echo to a server that no longer answers cannot
+    /// hold the connection, and a ``close()`` behind it, until the operating system gives up on the TCP connection.
     ///
     /// That timeout applies to every operation on the connection: a single request that takes longer, such as a large
-    /// block on a slow link, fails with ``SMBStatus/ioTimeout``, and a blocking
-    /// ``SMBFile/lock(_:nonBlocking:range:)`` that used to wait indefinitely gives up with
-    /// ``SMBStatus/ioTimeout``
-    /// once it expires (1 s with the default configuration). On slow connections, or to wait for locks, set a command
-    /// timeout of your own, greater than zero and long enough, before starting the keep-alive, or use non-blocking
-    /// locks; the keep-alive leaves such a timeout alone. ``fork()`` does not inherit the imposed timeout: the new
-    /// connection gets the one you chose.
+    /// block on a slow link, fails with ``SMBStatus/ioTimeout``, and a blocking ``SMBFile/lock(_:nonBlocking:range:)``
+    /// that used to wait indefinitely gives up with ``SMBStatus/ioTimeout`` once it expires (1 s with the default
+    /// configuration). On slow connections, or to wait for locks, set a finite command timeout of your own before
+    /// starting the keep-alive, or use non-blocking locks; the keep-alive leaves such a timeout alone. ``fork()`` does
+    /// not inherit the imposed timeout: the new connection gets the one you chose.
     ///
-    /// ``stopKeepAlive()`` puts back "no command timeout", unless ``setTimeout(_:)`` was called meanwhile, whose value
-    /// then stays. The imposed timeout stays when a problem stops the keep-alive, because the connection is most likely
-    /// broken and a ``close()`` must not wait for TCP to give up; call ``stopKeepAlive()``, ``setTimeout(_:)`` or
+    /// ``stopKeepAlive()`` restores no command timeout, unless ``timeout`` was set meanwhile, whose value then stays.
+    /// The imposed timeout stays when a problem stops the keep-alive, because the connection is most likely broken and
+    /// a ``close()`` must not wait for TCP to give up; call ``stopKeepAlive()``, set ``timeout``, or call
     /// ``startKeepAlive(_:)`` to change it then. Disconnecting does not restore it either, since the connection's
     /// context is destroyed.
     ///
     /// - Parameter configuration: How the keep-alive behaves and where it reports.
-    /// - Throws: ``SMBError/operationRequestedAfterConnectionClosed`` if the connection is closed, or is disconnecting
-    /// gracefully.
-    func startKeepAlive(_ configuration: SMBKeepAliveConfiguration) throws {
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or is disconnecting gracefully.
+    func startKeepAlive(_ configuration: SMBKeepAlive.Configuration) throws {
         let weakConnection = SMBWeakConnection(self)
         // Admission is checked under the keep-alive's lock, and disconnection closes admission before it stops the
         // keep-alive under that lock, so a keep-alive is never left running on a closed connection.
-        let started = protectedKeepAlive.withLock { registry -> Result<(Task<Void, Never>?, Bool), SMBError> in
+        let started = protectedKeepAlive.withLock { registry -> (Task<Void, Never>?, Bool)? in
             guard !closed, protectedOperations.withLock({ $0.phase == .accepting }) else {
-                return .failure(.operationRequestedAfterConnectionClosed)
+                return nil
             }
             let previous = registry.task
             registry.generation += 1
@@ -140,9 +137,11 @@ public extension SMBClient {
                 )
                 weakConnection.connection?.finishKeepAlive(generation)
             }
-            return .success((previous, timeoutChanged))
+            return (previous, timeoutChanged)
         }
-        let (previous, timeoutChanged) = try started.get()
+        guard let (previous, timeoutChanged) = started else {
+            try smbMisuse(.clientUsedAfterClosing)
+        }
         previous?.cancel()
         if timeoutChanged {
             applyCommandTimeoutInBackground()
@@ -152,7 +151,7 @@ public extension SMBClient {
     /// Stops the keep-alive. Does nothing when none is running.
     ///
     /// The call does not wait for the keep-alive's task, nor for a callback that is running, so it may be made from
-    /// ``SMBKeepAliveConfiguration/onProblem``, whose remaining work it does not cancel. No callback starts after it
+    /// ``SMBKeepAlive/Configuration/onProblem``, whose remaining work it does not cancel. No callback starts after it
     /// returns, although one that was already starting may still run. A command timeout the keep-alive imposed is
     /// removed, also when a problem already stopped the keep-alive (see ``startKeepAlive(_:)``); to disconnect, call
     /// ``close()`` directly instead, which stops the keep-alive and keeps that timeout for the disconnection.
@@ -179,6 +178,14 @@ extension SMBClient {
             applyCommandTimeoutInBackground()
         }
     }
+
+    /// Brings the context's command timeout in line with ``protectedCommandTimeout``. The value is read on the queue,
+    /// so whichever change is enqueued last, the context ends with the latest one.
+    func applyCommandTimeoutInBackground() {
+        guard let context = currentLiveContext() else { return }
+        let commandTimeout = protectedCommandTimeout
+        Bridge.setTimeoutInBackground(context: context) { commandTimeout.current.seconds }
+    }
 }
 
 private extension SMBClient {
@@ -190,20 +197,12 @@ private extension SMBClient {
     ///
     /// The command timeout it imposed stays. A run ends by itself after a problem, when the connection is most likely
     /// broken, or because the connection is disconnecting: either way a `close()` may follow, and it must not run
-    /// with no command timeout. An explicit ``stopKeepAlive()``, `setTimeout(_:)` or a new start changes it.
+    /// with no command timeout. An explicit ``stopKeepAlive()``, setting ``timeout``, or a new start changes it.
     func finishKeepAlive(_ generation: UInt64) {
         protectedKeepAlive.withLock { registry in
             guard registry.generation == generation else { return }
             registry.task = nil
         }
-    }
-
-    /// Brings the context's command timeout in line with ``protectedCommandTimeout``. The value is read on the queue,
-    /// so whichever change is enqueued last, the context ends with the latest one.
-    func applyCommandTimeoutInBackground() {
-        guard let context = try? requireContext() else { return }
-        let commandTimeout = protectedCommandTimeout
-        Bridge.setTimeoutInBackground(context: context) { commandTimeout.current.seconds }
     }
 
     /// The operation count and last activity, or `nil` when the connection no longer takes operations.
@@ -223,23 +222,25 @@ private extension SMBClient {
     /// The deadline uses the command timeout kept in Swift, so nothing waits on the context queue before the echo. The
     /// echo is stamped on the queue when it starts and when it finishes, and those stamps decide the outcome.
     func sendKeepAliveEcho(configuredTimeout: TimeInterval) async -> SMBKeepAliveEchoOutcome {
-        do {
-            return try await withOperation(trackingActivity: false) {
-                let context = try requireContext()
-                let timeout = SMBKeepAliveEngine.effectiveTimeout(
-                    configured: configuredTimeout,
-                    connectionTimeoutSeconds: commandTimeoutSeconds
-                )
-                return await SMBKeepAliveEchoRace.run(timeout: timeout) { started, finished in
-                    try await Bridge.echo(context: context, onStart: started, onFinish: finished)
+        await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+            do {
+                return try await withOperation(trackingActivity: false) {
+                    let context = try requireContext()
+                    let timeout = SMBKeepAliveEngine.effectiveTimeout(
+                        configured: configuredTimeout,
+                        connectionTimeoutSeconds: commandTimeoutSeconds
+                    )
+                    return await SMBKeepAliveEchoRace.run(timeout: timeout) { started, finished in
+                        try await Bridge.echo(context: context, onStart: started, onFinish: finished)
+                    }
                 }
             }
-        }
-        catch SMBError.operationRequestedAfterConnectionClosed {
-            return .stopped
-        }
-        catch {
-            return .failed(error)
+            catch SMBMisuseError.clientUsedAfterClosing, SMBError.connectionClosed {
+                return .stopped
+            }
+            catch {
+                return .failed(error)
+            }
         }
     }
 }

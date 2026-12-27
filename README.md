@@ -4,7 +4,7 @@
 ![Swift 6.4+](https://img.shields.io/badge/Swift-6.4%2B-orange?style=flat)
 
 [![macOS](https://img.shields.io/badge/macOS-12+-lightgrey?logo=apple&logoColor=white)](Package.swift)
-[![iOS](https://img.shields.io/badge/iOS-16+-lightgrey?logo=apple&logoColor=white)](Package.swift)
+[![iOS](https://img.shields.io/badge/iOS-15+-lightgrey?logo=apple&logoColor=white)](Package.swift)
 [![visionOS](https://img.shields.io/badge/visionOS-1+-lightgrey?logo=apple&logoColor=white)](Package.swift)
 [![watchOS](https://img.shields.io/badge/watchOS-9+-lightgrey?logo=apple&logoColor=white)](Package.swift)
 [![tvOS](https://img.shields.io/badge/tvOS-15+-lightgrey?logo=apple&logoColor=white)](Package.swift)
@@ -71,7 +71,7 @@ To set timeouts or encryption, or to run operations in parallel, see [Connection
 
 ### Listing a directory
 
-`listDirectory(path:)` returns an array with the entries in a directory:
+`listDirectory(path:recursive:)` returns an array with the entries in a directory (excluding `.` and `..`):
 
 ```swift
 let entries = try await connection.listDirectory(path: "Anna/Inbox")

@@ -4,13 +4,13 @@ import Testing
 
 @Suite(.tags(.integration), .serverConcurrencyLimit)
 struct SMBConnectionLifecycleRegressionTests {
-    @Test("itemExists returns false when an ancestor directory is missing")
-    func missingAncestorReturnsFalse() async throws {
+    @Test("stat returns nil when an ancestor directory is missing")
+    func missingAncestorReturnsNil() async throws {
         let connection = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
         defer { try? await connection.close() }
 
         let missingPath = uniquePath("missing-parent") + "/missing-child.txt"
-        #expect(try await connection.itemExists(path: missingPath) == .false)
+        #expect(try await connection.stat(path: missingPath) == nil)
     }
 
     @Test("disconnect marks open file and directory handles closed")

@@ -177,7 +177,7 @@
                 await #expect(throws: SMBError.self) {
                     try await connection.removeImageMetadata(path: path, to: target)
                 }
-                #expect(try await connection.itemExists(path: target) == .directory)
+                #expect(try await connection.statDirectory(path: target) != nil)
                 #expect(try await names(in: directory, on: connection) == ["folder", "photo.jpg"])
             }
         }
@@ -268,9 +268,9 @@
         try await file.close()
     }
 
-    /// The sorted names of the entries in `directory`, without `.` and `..`.
+    /// The sorted names of the entries in `directory`.
     private func names(in directory: String, on connection: SMBClient) async throws -> [String] {
-        try await connection.listDirectory(path: directory).map(\.name).filter { $0 != "." && $0 != ".." }.sorted()
+        try await connection.listDirectory(path: directory).map(\.name).sorted()
     }
 
     /// A minimal JPEG that EXIFKit reads and edits: SOI, an APP1 segment whose IFD0 holds only `Make`, optionally an

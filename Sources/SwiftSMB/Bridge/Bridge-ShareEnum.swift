@@ -104,9 +104,9 @@ extension Bridge {
         }
         try check(state.status, context: context, operation: operation)
         if let unsupportedLevel = state.unsupportedLevel {
-            throw SMBError.invalidArgument(
-                cause: .unsupportedShareEnumerationLevel(unsupportedLevel),
-                onOperation: .smb2ShareEnumSync
+            throw SMBError.unknown(
+                operation: operation,
+                message: "Unsupported share enumeration level \(unsupportedLevel)"
             )
         }
         return state.shares

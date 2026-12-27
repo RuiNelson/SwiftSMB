@@ -1,5 +1,5 @@
+@testable import SwiftSMB
 import Foundation
-import SwiftSMB
 import Testing
 
 @Suite(.tags(.integration), .serverConcurrencyLimit)
@@ -55,8 +55,10 @@ struct SMBFileLockTests {
         let file = try await connection.openFile([.read, .write], path: path)
         try await file.close()
 
-        await #expect(throws: SMBError.self) {
-            try await file.lock(.exclusive, nonBlocking: false)
+        await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+            await #expect(throws: SMBMisuseError.fileUsedAfterClosing) {
+                try await file.lock(.exclusive, nonBlocking: false)
+            }
         }
     }
 
@@ -71,8 +73,10 @@ struct SMBFileLockTests {
         let file = try await connection.openFile([.read, .write], path: path)
         try await file.close()
 
-        await #expect(throws: SMBError.self) {
-            try await file.unlock()
+        await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+            await #expect(throws: SMBMisuseError.fileUsedAfterClosing) {
+                try await file.unlock()
+            }
         }
     }
 
@@ -212,7 +216,7 @@ struct SMBFileLockTests {
     @Test("the command timeout withdraws a waiting blocking lock", .timeLimit(.minutes(1)))
     func commandTimeoutWithdrawsWaitingBlockingLock() async throws {
         try await withLockContention("public-lock-timeout") { ownerFile, contender, contenderFile in
-            try await contender.setTimeout(1)
+            contender.timeout = 1
 
             do {
                 try await contenderFile.lock(.exclusive, nonBlocking: false)
@@ -235,7 +239,7 @@ struct SMBFileLockTests {
             try await Task.sleep(for: .seconds(1))
 
             try await contender.close()
-            await #expect(throws: SMBError.operationRequestedAfterConnectionClosed) { try await lockTask.value }
+            await #expect(throws: SMBError.connectionClosed) { try await lockTask.value }
             try await expectNoLeftoverLock(ownerFile: ownerFile)
         }
     }

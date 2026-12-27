@@ -498,8 +498,8 @@ final class CacheSimulation {
 
     private static func describe(_ stat: SMBStat) -> String {
         stat.type == .file
-            ? "file of \(stat.size) bytes at \(stat.modificationTimeSeconds)/\(stat.changeTimeSeconds)"
-            : "\(stat.type) at \(stat.modificationTimeSeconds)"
+            ? "file of \(stat.size) bytes at \(stat.modificationTime.seconds)/\(stat.changeTime.seconds)"
+            : "\(stat.type) at \(stat.modificationTime.seconds)"
     }
 
     private static func describe(_ answer: SMBCachedStat?) -> String {
@@ -546,12 +546,12 @@ final class CacheSimulation {
     private func describes(_ answer: SMBStat, _ stat: SimulatedServer.Stat) -> Bool {
         switch stat.kind {
         case .file:
-            answer.type == .file && answer.size == stat.size && answer.modificationTimeSeconds == stat.modificationTime
-                && answer.changeTimeSeconds == stat.changeTime
+            answer.type == .file && answer.size == stat.size && answer.modificationTime.seconds == stat.modificationTime
+                && answer.changeTime.seconds == stat.changeTime
 
         case .directory:
             answer.type == .directory
-                && (!options.checksDirectoryTimes || answer.modificationTimeSeconds == stat.modificationTime)
+                && (!options.checksDirectoryTimes || answer.modificationTime.seconds == stat.modificationTime)
         }
     }
 

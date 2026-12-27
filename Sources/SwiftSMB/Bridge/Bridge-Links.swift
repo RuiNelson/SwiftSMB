@@ -28,14 +28,9 @@ extension Bridge {
         path: String,
         bufferSize: Int = 4096
     ) throws -> String {
-        guard bufferSize > 0 else {
-            throw SMBError.invalidArgument(
-                cause: .bufferSizeMustBeGreaterThanZero,
-                onOperation: .smb2Readlink
-            )
-        }
+        precondition(bufferSize > 0, "bufferSize must be greater than zero")
 
-        _ = try bufferSize.asUInt32(operation: .smb2Readlink)
+        _ = try bufferSize.asUInt32(operation: "smb2_readlink")
         let state = ReadLinkState()
         let callbackData = Unmanaged.passRetained(state).toOpaque()
         defer { releaseWhenFinished(state, callbackData) }

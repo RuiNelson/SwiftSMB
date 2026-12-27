@@ -3,11 +3,9 @@ import SwiftSMB
 import Testing
 
 struct SMBNotifyPublicAPITests {
-    @Test("notify options and filters compose") func notifyOptionsAndFiltersCompose() {
-        let options: SMBNotifyOptions = [.recursive]
-        let filter: SMBNotifyFilter = [.fileName, .directoryName, .lastWrite]
+    @Test("notify filters compose") func notifyFiltersCompose() {
+        let filter: SMBNotifyWatcher.Filter = [.fileName, .directoryName, .lastWrite]
 
-        #expect(options.contains(.recursive))
         #expect(filter.contains(.fileName))
         #expect(filter.contains(.directoryName))
         #expect(filter.contains(.lastWrite))
@@ -15,7 +13,7 @@ struct SMBNotifyPublicAPITests {
     }
 
     @Test("notify change exposes action and name") func notifyChangeExposesActionAndName() {
-        let change = SMBNotifyChange(action: .added, name: "new.txt")
+        let change = SMBNotifyWatcher.Change(action: .added, name: "new.txt")
 
         #expect(change.action == .added)
         #expect(change.name == "new.txt")
@@ -131,7 +129,7 @@ struct SMBNotifyIntegrationTests {
         // Set the timeout after connecting: libsmb2 checks the connect deadline against whole wall-clock seconds, so a
         // 1-second connection window can expire almost immediately.
         let watcherConnection = try await publicNotifyConnection()
-        try await watcherConnection.setTimeout(1)
+        watcherConnection.timeout = 1
         let writerConnection = try await publicNotifyConnection()
         defer { try? await watcherConnection.close() }
         defer { try? await writerConnection.close() }
@@ -202,7 +200,7 @@ struct SMBNotifyIntegrationTests {
 }
 
 /// Returns the first change batch reported by `watcher`, or `nil` if the watcher stops first.
-private func firstBatch(from watcher: SMBNotifyWatcher) async throws -> [SMBNotifyChange]? {
+private func firstBatch(from watcher: SMBNotifyWatcher) async throws -> [SMBNotifyWatcher.Change]? {
     try await withTimeout(seconds: 5) {
         var iterator = watcher.makeAsyncIterator()
         return try await iterator.next()

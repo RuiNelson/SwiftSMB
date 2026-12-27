@@ -93,7 +93,7 @@ struct BlockLevelCacheTests {
             connection.attachCache(cache)
 
             let file = try await connection.openFile([.read], path: path)
-            let data = try await file.read(upTo: 100, transferChunkSize: 32)
+            let data = try await file.read(upTo: 100, blockSize: 32)
             let offsetAfterRead = try await file.seek(offset: 0, from: .current)
             try await file.close()
 
@@ -118,7 +118,7 @@ struct BlockLevelCacheTests {
             await cache.answerBlock(cached, path: path, offset: 0)
             connection.attachCache(cache)
 
-            let data = try await connection.loadFile(path: path, chunkSize: 1024)
+            let data = try await connection.loadFile(path: path, blockSize: 1024)
 
             #expect(data == cached + Self.payload[100 ..< 5000])
             #expect(await cache.events.filter(\.isBlockEvent) == [
@@ -150,7 +150,7 @@ struct BlockLevelCacheTests {
 
             #expect(miss == Self.payload[100 ..< 150])
             #expect(hit == cached + Self.payload[520 ..< 550])
-            #expect(atEnd.isEmpty)
+            #expect(atEnd == nil)
             #expect(offset == 7)
             #expect(await cache.events.filter(\.isBlockEvent) == [
                 .retrieveBlock(path: path, offset: 100, upTo: 50),
@@ -198,7 +198,7 @@ struct BlockLevelCacheTests {
 
             let file = try await connection.openFile([.write, .create, .truncate], path: path)
             try await file.write(first)
-            try await file.write(second, transferChunkSize: 700)
+            try await file.write(second, blockSize: 700)
             try await file.pwrite(positional, at: 5000)
             try await file.close()
 
@@ -263,7 +263,7 @@ struct BlockLevelCacheTests {
             // as far as the connection knows, so the file is invalidated.
             await cache.reset()
             let refused = await Result {
-                try await file.pwrite(Self.payload.prefix(20), at: UInt64(Int64.max) - 10, transferChunkSize: 10)
+                try await file.pwrite(Self.payload.prefix(20), at: UInt64(Int64.max) - 10, blockSize: 10)
             }
             let afterRefusal = await cache.events
             try await file.close()
@@ -282,18 +282,18 @@ struct BlockLevelCacheTests {
             let file = "\(directory)/file"
             let missing = "\(directory)/missing"
             try await makeRemoteFile(connection, path: file, contents: Self.payload.prefix(10))
-            let otherStat = try await connection.stat(path: TestContent.helloPath)
+            let otherStat = try #require(try await connection.stat(path: TestContent.helloPath))
             let otherListing = try await connection.listDirectory(path: TestContent.testdirPath)
             let cache = RecordingCache()
             connection.attachCache(cache)
 
             let stat = try await connection.stat(path: file)
             let listing = try await connection.listDirectory(path: directory)
-            let missingError = await Result { try await connection.stat(path: missing) }
+            let missingStat = try await connection.stat(path: missing)
 
             await cache.answerStat(.doesNotExist, path: file)
-            let cachedMissing = await Result { try await connection.stat(path: file) }
-            let existence = try await connection.itemExists(path: file)
+            let cachedMissing = try await connection.stat(path: file)
+            let fileStat = try await connection.statFile(path: file)
 
             await cache.answerStat(.exists(otherStat), path: file)
             let cachedStat = try await connection.stat(path: file)
@@ -301,11 +301,11 @@ struct BlockLevelCacheTests {
             await cache.answerListing(otherListing, path: directory)
             let cachedListing = try await connection.listDirectory(path: directory)
 
-            #expect(stat.size == 10)
+            #expect(stat?.size == 10)
             #expect(listing.map(\.name).contains("file"))
-            #expect((missingError.error as? SMBError)?.posixCode == ENOENT)
-            #expect((cachedMissing.error as? SMBError)?.posixCode == ENOENT)
-            #expect(existence == .false)
+            #expect(missingStat == nil)
+            #expect(cachedMissing == nil)
+            #expect(fileStat == nil)
             #expect(cachedStat == otherStat)
             #expect(cachedListing == otherListing)
             #expect(await cache.events == [
@@ -341,7 +341,7 @@ struct BlockLevelCacheTests {
             let created = try await connection.openFile([.write, .create], path: file)
             try await created.close()
             try await connection.truncateFile(path: file, toSize: 0)
-            try await connection.changeDate(path: file, write: Date(timeIntervalSince1970: 1_000_000))
+            try await connection.changeDate(path: file, modification: Date(timeIntervalSince1970: 1_000_000))
             try await connection.changeAttributes(path: file) { $0.union(.archive) }
             _ = try? await connection.setSecurityDescriptor(SMBSecurityDescriptor(), path: file)
             try await connection.copyFile(from: file, to: copy)
@@ -444,14 +444,14 @@ struct BlockLevelCacheTests {
             let cache = RecordingCache()
             connection.attachCache(cache)
 
-            try await connection.upload(from: local, to: remote, maxBlockSize: 1000) { _, _, _, _ in true }
+            try await connection.upload(from: local, to: remote, bufferSize: 1000) { _, _, _, _ in true }
             let uploadEvents = await cache.events
 
             // The download is served from what the cache answers, so its bytes are told apart from the server's.
             let fake = Data(repeating: 0x5A, count: content.count)
             await cache.answerBlock(fake, path: remote, offset: 0)
             await cache.reset()
-            try await connection.download(from: remote, to: downloaded, maxBlockSize: 8192) { _, _, _, _ in
+            try await connection.download(from: remote, to: downloaded, bufferSize: 8192) { _, _, _, _ in
                 true
             }
             let downloadEvents = await cache.events

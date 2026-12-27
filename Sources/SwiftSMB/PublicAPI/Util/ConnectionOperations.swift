@@ -55,20 +55,22 @@ extension SMBClient {
     ) async throws -> T {
         let identity = ObjectIdentifier(self)
         let inheritedOperation = Self.operationScopes[identity]
-        let admission = protectedOperations.withLock { state -> Result<SMBConnectionOperation, SMBError> in
+        let admission = protectedOperations.withLock { state -> SMBConnectionOperation? in
             let isNested = inheritedOperation?.isActive == true
             guard state.phase != .closed,
                   state.phase == .accepting || isNested,
                   !closed else {
-                return .failure(SMBError.operationRequestedAfterConnectionClosed)
+                return nil
             }
             state.activeCount += 1
             if trackingActivity {
                 state.lastActivity = DispatchTime.now().uptimeNanoseconds
             }
-            return .success(SMBConnectionOperation(connection: self, tracksActivity: trackingActivity))
+            return SMBConnectionOperation(connection: self, tracksActivity: trackingActivity)
         }
-        let operation = try admission.get()
+        guard let operation = admission else {
+            try smbMisuse(.clientUsedAfterClosing)
+        }
         defer { operation.finish() }
 
         var scopes = Self.operationScopes

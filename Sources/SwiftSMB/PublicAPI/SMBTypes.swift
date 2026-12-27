@@ -208,7 +208,7 @@ public struct SMBShare: Equatable, Hashable, Sendable {
 }
 
 /// The kind of filesystem node represented by a path or directory entry.
-public enum SMBNodeType: Equatable, Sendable {
+public enum SMBNodeType: Equatable, Hashable, Sendable {
     /// A regular file.
     case file
 
@@ -265,7 +265,7 @@ public enum SMBNodeType: Equatable, Sendable {
 }
 
 /// A negotiated SMB protocol dialect, as reported by the server after connecting.
-public enum SMBNegotiatedDialect: Equatable, Sendable {
+public enum SMBNegotiatedDialect: Equatable, Hashable, Sendable {
     /// SMB 2.0.2.
     case smb2_02
 
@@ -315,44 +315,40 @@ public enum SMBNegotiatedDialect: Equatable, Sendable {
     }
 }
 
-/// The presence and kind of an item at a share-relative path.
-public enum SMBItemExistence: Equatable, Sendable {
-    /// No item exists at the path.
-    case `false`
+/// A high-precision file timestamp reported by an SMB server.
+///
+/// Preserves the server's whole seconds and nanoseconds so version comparisons keep full precision while ``date``
+/// converts to Foundation's `Date`.
+public struct SMBTimestamp: Equatable, Hashable, Comparable, Sendable {
+    /// Whole seconds since the Unix epoch (negative before 1970-01-01).
+    public let seconds: Int64
 
-    /// A regular file exists at the path.
-    case file
+    /// Nanoseconds component after ``seconds``.
+    public let nanoseconds: UInt64
 
-    /// A directory exists at the path.
-    case directory
+    /// The timestamp represented as a `Date`.
+    public var date: Date {
+        Date(seconds: seconds, nanoseconds: nanoseconds)
+    }
 
-    /// A symbolic link exists at the path.
-    case link
+    /// Creates a timestamp from whole seconds and nanoseconds since the Unix epoch.
+    public init(seconds: Int64, nanoseconds: UInt64 = 0) {
+        self.seconds = seconds
+        self.nanoseconds = nanoseconds
+    }
 
-    /// Another kind of item exists at the path.
-    case other
+    /// Creates a timestamp from a `Date`.
+    public init(_ date: Date) {
+        (seconds, nanoseconds) = date.secondsAndNanoseconds
+    }
 
-    /// Creates an item existence value from a node type.
-    init(_ nodeType: SMBNodeType) {
-        switch nodeType {
-        case .file:
-            self = .file
-        case .directory:
-            self = .directory
-        case .link:
-            self = .link
-        case .fifo, .characterDevice, .blockDevice, .socket, .unknown:
-            self = .other
-        }
+    public static func < (lhs: SMBTimestamp, rhs: SMBTimestamp) -> Bool {
+        (lhs.seconds, lhs.nanoseconds) < (rhs.seconds, rhs.nanoseconds)
     }
 }
 
 /// Metadata for a file, directory, or link.
-///
-/// Timestamps before 1970-01-01, including the zero timestamp some servers report for an unknown time, are not
-/// represented correctly: `libsmb2` converts them with unsigned arithmetic, so they read back as dates far in the
-/// future.
-public struct SMBStat: Equatable, Sendable {
+public struct SMBStat: Equatable, Hashable, Sendable {
     /// The node type.
     public let type: SMBNodeType
 
@@ -365,29 +361,17 @@ public struct SMBStat: Equatable, Sendable {
     /// The node size, in bytes.
     public let size: FileSize
 
-    /// The access time, in seconds since the Unix epoch (negative before 1970).
-    public let accessTimeSeconds: Int64
+    /// The time the file was created.
+    public let creationTime: SMBTimestamp
 
-    /// Nanoseconds component for ``accessTime``.
-    public let accessTimeNanoseconds: UInt64
+    /// The time the file's contents were last modified.
+    public let modificationTime: SMBTimestamp
 
-    /// The modification time, in seconds since the Unix epoch (negative before 1970).
-    public let modificationTimeSeconds: Int64
+    /// The time the file's metadata was last changed.
+    public let changeTime: SMBTimestamp
 
-    /// Nanoseconds component for ``modificationTime``.
-    public let modificationTimeNanoseconds: UInt64
-
-    /// The metadata change time, in seconds since the Unix epoch (negative before 1970).
-    public let changeTimeSeconds: Int64
-
-    /// Nanoseconds component for ``changeTime``.
-    public let changeTimeNanoseconds: UInt64
-
-    /// The creation time, in seconds since the Unix epoch (negative before 1970).
-    public let birthTimeSeconds: Int64
-
-    /// Nanoseconds component for ``birthTime``.
-    public let birthTimeNanoseconds: UInt64
+    /// The time the file was last accessed.
+    public let accessTime: SMBTimestamp
 
     /// The Windows file attributes reported by the server.
     public let attributes: SMBFileAttributes
@@ -395,28 +379,8 @@ public struct SMBStat: Equatable, Sendable {
     /// The reparse tag (`IO_REPARSE_TAG_*`, see MS-FSCC 2.1.2.1) of the item, or `nil` if it is not a reparse point
     /// or the server did not report one.
     public let reparseTag: UInt32?
-    
-    /// The time the file was last accessed.
-    public var accessTime: Date {
-        Date(seconds: accessTimeSeconds, nanoseconds: accessTimeNanoseconds)
-    }
 
-    /// The time the file was last modified.
-    public var modificationTime: Date {
-        Date(seconds: modificationTimeSeconds, nanoseconds: modificationTimeNanoseconds)
-    }
-
-    /// The time the file's metadata was last changed.
-    public var changeTime: Date {
-        Date(seconds: changeTimeSeconds, nanoseconds: changeTimeNanoseconds)
-    }
-
-    /// The time the file was created.
-    public var birthTime: Date {
-        Date(seconds: birthTimeSeconds, nanoseconds: birthTimeNanoseconds)
-    }
-
-    /// Creates metadata, for a cache, or for a client or a file of your own.
+    /// Creates metadata from `SMBTimestamp` values, for a cache, or for a client or a file of your own.
     ///
     /// - Parameters:
     ///   - type: The node type.
@@ -425,7 +389,7 @@ public struct SMBStat: Equatable, Sendable {
     ///   - modificationTime: When the contents last changed.
     ///   - changeTime: When the metadata last changed, or `nil` for `modificationTime`.
     ///   - accessTime: When the file was last accessed, or `nil` for `modificationTime`.
-    ///   - birthTime: When the file was created, or `nil` for `modificationTime`.
+    ///   - creationTime: When the file was created, or `nil` for `modificationTime`.
     ///   - inode: The server's inode value.
     ///   - linkCount: The number of hard links.
     ///   - reparseTag: The reparse tag, or `nil` if the item is not a reparse point.
@@ -433,10 +397,10 @@ public struct SMBStat: Equatable, Sendable {
         type: SMBNodeType,
         size: FileSize,
         attributes: SMBFileAttributes = [],
-        modificationTime: Date,
-        changeTime: Date? = nil,
-        accessTime: Date? = nil,
-        birthTime: Date? = nil,
+        modificationTime: SMBTimestamp,
+        changeTime: SMBTimestamp? = nil,
+        accessTime: SMBTimestamp? = nil,
+        creationTime: SMBTimestamp? = nil,
         inode: UInt64 = 0,
         linkCount: UInt32 = 1,
         reparseTag: UInt32? = nil
@@ -447,10 +411,50 @@ public struct SMBStat: Equatable, Sendable {
         self.inode = inode
         self.linkCount = linkCount
         self.reparseTag = reparseTag
-        (modificationTimeSeconds, modificationTimeNanoseconds) = modificationTime.secondsAndNanoseconds
-        (changeTimeSeconds, changeTimeNanoseconds) = (changeTime ?? modificationTime).secondsAndNanoseconds
-        (accessTimeSeconds, accessTimeNanoseconds) = (accessTime ?? modificationTime).secondsAndNanoseconds
-        (birthTimeSeconds, birthTimeNanoseconds) = (birthTime ?? modificationTime).secondsAndNanoseconds
+        self.modificationTime = modificationTime
+        self.changeTime = changeTime ?? modificationTime
+        self.accessTime = accessTime ?? modificationTime
+        self.creationTime = creationTime ?? modificationTime
+    }
+
+    /// Creates metadata from `Date` values, for a cache, or for a client or a file of your own.
+    ///
+    /// - Parameters:
+    ///   - type: The node type.
+    ///   - size: The node size, in bytes.
+    ///   - attributes: The Windows file attributes.
+    ///   - modificationTime: When the contents last changed.
+    ///   - changeTime: When the metadata last changed, or `nil` for `modificationTime`.
+    ///   - accessTime: When the file was last accessed, or `nil` for `modificationTime`.
+    ///   - creationTime: When the file was created, or `nil` for `modificationTime`.
+    ///   - inode: The server's inode value.
+    ///   - linkCount: The number of hard links.
+    ///   - reparseTag: The reparse tag, or `nil` if the item is not a reparse point.
+    public init(
+        type: SMBNodeType,
+        size: FileSize,
+        attributes: SMBFileAttributes = [],
+        modificationTime: Date,
+        changeTime: Date? = nil,
+        accessTime: Date? = nil,
+        creationTime: Date? = nil,
+        inode: UInt64 = 0,
+        linkCount: UInt32 = 1,
+        reparseTag: UInt32? = nil
+    ) {
+        let modified = SMBTimestamp(modificationTime)
+        self.init(
+            type: type,
+            size: size,
+            attributes: attributes,
+            modificationTime: modified,
+            changeTime: changeTime.map(SMBTimestamp.init) ?? modified,
+            accessTime: accessTime.map(SMBTimestamp.init) ?? modified,
+            creationTime: creationTime.map(SMBTimestamp.init) ?? modified,
+            inode: inode,
+            linkCount: linkCount,
+            reparseTag: reparseTag
+        )
     }
 
     /// Creates a public stat value from a bridge value.
@@ -459,14 +463,13 @@ public struct SMBStat: Equatable, Sendable {
         linkCount = bridgeValue.linkCount
         inode = bridgeValue.inode
         size = bridgeValue.size
-        accessTimeSeconds = bridgeValue.accessTime
-        accessTimeNanoseconds = bridgeValue.accessTimeNanoseconds
-        modificationTimeSeconds = bridgeValue.modificationTime
-        modificationTimeNanoseconds = bridgeValue.modificationTimeNanoseconds
-        changeTimeSeconds = bridgeValue.changeTime
-        changeTimeNanoseconds = bridgeValue.changeTimeNanoseconds
-        birthTimeSeconds = bridgeValue.birthTime
-        birthTimeNanoseconds = bridgeValue.birthTimeNanoseconds
+        accessTime = SMBTimestamp(seconds: bridgeValue.accessTime, nanoseconds: bridgeValue.accessTimeNanoseconds)
+        modificationTime = SMBTimestamp(
+            seconds: bridgeValue.modificationTime,
+            nanoseconds: bridgeValue.modificationTimeNanoseconds
+        )
+        changeTime = SMBTimestamp(seconds: bridgeValue.changeTime, nanoseconds: bridgeValue.changeTimeNanoseconds)
+        creationTime = SMBTimestamp(seconds: bridgeValue.birthTime, nanoseconds: bridgeValue.birthTimeNanoseconds)
         attributes = SMBFileAttributes(rawValue: bridgeValue.attributes.rawValue)
         let isReparsePoint = attributes.contains(.reparsePoint)
         reparseTag = isReparsePoint && bridgeValue.reparseTag != 0 ? bridgeValue.reparseTag : nil
@@ -474,7 +477,7 @@ public struct SMBStat: Equatable, Sendable {
 }
 
 /// Filesystem statistics for a share path.
-public struct SMBFilesystemStat: Equatable, Sendable {
+public struct SMBFilesystemStat: Equatable, Hashable, Sendable {
     /// The preferred block size for filesystem operations.
     public let blockSize: FileSize
 
@@ -507,6 +510,13 @@ public struct SMBFilesystemStat: Equatable, Sendable {
 
     /// The maximum supported file name length.
     public let maximumNameLength: UInt32
+
+    /// The total capacity of the filesystem, in bytes.
+    ///
+    /// Saturates at `FileSize.max` if the server reports values whose product does not fit.
+    public var totalBytes: FileSize {
+        Self.byteCount(blocks: blocks, blockSize: blockSize)
+    }
 
     /// The number of free bytes on the filesystem.
     ///
@@ -622,10 +632,13 @@ public struct SMBFileAttributes: OptionSet, Equatable, Hashable, Sendable {
     }
 }
 
-/// An entry returned while reading an SMB directory.
-public struct SMBDirectoryEntry: Equatable, Sendable {
-    /// The entry name.
+/// An entry returned while reading or listing an SMB directory.
+public struct SMBDirectoryEntry: Equatable, Hashable, Sendable {
+    /// The entry name within its directory.
     public let name: String
+
+    /// The share-relative path of the entry.
+    public let path: String
 
     /// Metadata for the entry.
     public let stat: SMBStat
@@ -634,29 +647,34 @@ public struct SMBDirectoryEntry: Equatable, Sendable {
     ///
     /// - Parameters:
     ///   - name: The entry name.
+    ///   - path: The share-relative path, or `nil` to use `name`.
     ///   - stat: Metadata for the entry.
-    public init(name: String, stat: SMBStat) {
+    public init(name: String, path: String? = nil, stat: SMBStat) {
         self.name = name
+        self.path = path ?? name
         self.stat = stat
     }
 
-    /// Creates a public directory entry from a bridge value.
-    init(_ bridgeValue: Bridge.DirectoryEntry) {
+    /// Creates a public directory entry from a bridge value and its directory path.
+    init(_ bridgeValue: Bridge.DirectoryEntry, inDirectory directoryPath: String) {
         name = bridgeValue.name
+        if directoryPath.isEmpty || bridgeValue.name == "." || bridgeValue.name == ".." {
+            path = bridgeValue.name
+        }
+        else {
+            path = "\(directoryPath)/\(bridgeValue.name)"
+        }
         stat = SMBStat(bridgeValue.stat)
     }
 }
 
-/// Components parsed from an SMB URL.
-public struct SMBParsedURL: Equatable, Sendable {
-    /// The domain component, if present.
-    public let domain: String?
+/// Components parsed from an SMB URL, such as `smb://DOMAIN;user@server:445/share/path`.
+public struct SMBURL: Equatable, Hashable, Sendable {
+    /// The server location, carrying host, optional port, and optional domain.
+    public let location: SMBLocation
 
     /// The user component, if present.
     public let user: String?
-
-    /// The server component.
-    public let server: String
 
     /// The share component.
     public let share: String
@@ -664,11 +682,23 @@ public struct SMBParsedURL: Equatable, Sendable {
     /// The path component, relative to the share root.
     public let path: String?
 
-    /// Creates a public parsed URL value from a bridge value.
-    init(_ bridgeValue: Bridge.SMB2URL) {
-        domain = bridgeValue.domain
+    /// Parses an SMB URL string into its components.
+    ///
+    /// - Parameter string: An SMB URL, such as `smb://server/share/path`.
+    /// - Throws: ``SMBError`` if `string` is not a valid SMB URL.
+    public init(_ string: String) throws {
+        try SMBPathValidation.validateCString(string, operation: "SMBURL.init")
+        let bridgeValue = try Bridge.parseURL(string)
+        try SMBPathValidation.validateShareName(bridgeValue.share, operation: "SMBURL.init")
+        if let path = bridgeValue.path {
+            try SMBPathValidation.validatePath(path, operation: "SMBURL.init", allowRoot: true, validation: .smb)
+        }
+        var parsedLocation = SMBLocation(bridgeValue.server) ?? SMBLocation(host: bridgeValue.server)
+        if let domain = bridgeValue.domain {
+            parsedLocation.domain = domain
+        }
+        location = parsedLocation
         user = bridgeValue.user
-        server = bridgeValue.server
         share = bridgeValue.share
         path = bridgeValue.path
     }

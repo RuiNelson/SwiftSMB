@@ -72,13 +72,13 @@ The closure receives the current attributes and must return the new set.
 
 ## Changing timestamps
 
-``SMBClient/changeDate(path:creation:change:write:access:)`` updates one or more timestamps. Omitted timestamps are left unchanged:
+``SMBClient/changeDate(path:creation:modification:change:access:)`` updates one or more timestamps. Omitted timestamps are left unchanged:
 
 ```swift
 let now = Date()
 
 // Update only the modification time
-try await connection.changeDate(path: "report.pdf", write: now)
+try await connection.changeDate(path: "report.pdf", modification: now)
 
 // Update creation and last-access time
 try await connection.changeDate(
@@ -91,23 +91,24 @@ try await connection.changeDate(
 try await connection.changeDate(
     path: "report.pdf",
     creation: now,
+    modification: now,
     change: now,
-    write: now,
     access: now
 )
 ```
 
 ## Reading timestamps
 
-Use ``SMBClient/stat(path:)`` to read the current metadata:
+Use ``SMBClient/stat(path:)`` to read the current metadata. Each timestamp is an ``SMBTimestamp`` holding exact whole
+seconds and nanoseconds alongside a ``SMBTimestamp/date`` value:
 
 ```swift
-let info = try await connection.stat(path: "report.pdf")
-
-print("Created:      \(info.birthTime)")
-print("Modified:     \(info.modificationTime)")
-print("Accessed:     \(info.accessTime)")
-print("Meta changed: \(info.changeTime)")
+if let info = try await connection.stat(path: "report.pdf") {
+    print("Created:      \(info.creationTime.date)")
+    print("Modified:     \(info.modificationTime.date)")
+    print("Accessed:     \(info.accessTime.date)")
+    print("Meta changed: \(info.changeTime.date)")
+}
 ```
 
 Timestamps before 1970-01-01, including the zero timestamp some servers report for an unknown time, are not
@@ -118,18 +119,18 @@ represented correctly: `libsmb2` converts them with unsigned arithmetic, so they
 The same ``SMBStat`` value reports the kind of node and the raw Windows attributes:
 
 ```swift
-let info = try await connection.stat(path: "report.pdf")
+if let info = try await connection.stat(path: "report.pdf") {
+    switch info.type {
+    case .file: print("Regular file")
+    case .directory: print("Directory")
+    case .link: print("Symbolic link")
+    case .fifo, .characterDevice, .blockDevice, .socket: print("Special file created by WSL")
+    case let .unknown(raw): print("Unrecognized node type \(raw)")
+    }
 
-switch info.type {
-case .file: print("Regular file")
-case .directory: print("Directory")
-case .link: print("Symbolic link")
-case .fifo, .characterDevice, .blockDevice, .socket: print("Special file created by WSL")
-case let .unknown(raw): print("Unrecognized node type \(raw)")
-}
-
-if info.attributes.contains(.reparsePoint), let tag = info.reparseTag {
-    print("Reparse point with tag 0x\(String(tag, radix: 16))")
+    if info.attributes.contains(.reparsePoint), let tag = info.reparseTag {
+        print("Reparse point with tag 0x\(String(tag, radix: 16))")
+    }
 }
 ```
 

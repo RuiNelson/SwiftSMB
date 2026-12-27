@@ -1,174 +1,8 @@
 import Foundation
 
-/// Options that control how a directory watcher is armed.
-public struct SMBNotifyOptions: OptionSet, Equatable, Sendable {
-    /// The raw option bitfield.
-    public let rawValue: UInt16
-
-    /// Watch the entire subtree rooted at the requested directory.
-    public static let recursive = SMBNotifyOptions(rawValue: Bridge.NotifyChangeFlags.watchTree.rawValue)
-
-    /// Creates notification options from a raw bitfield.
-    ///
-    /// - Parameter rawValue: The raw option bitfield.
-    public init(rawValue: UInt16) {
-        self.rawValue = rawValue
-    }
-
-    /// The bridge representation for these options.
-    var bridgeValue: Bridge.NotifyChangeFlags {
-        var flags = Bridge.NotifyChangeFlags()
-        if contains(.recursive) {
-            flags.insert(.watchTree)
-        }
-        return flags
-    }
-}
-
-/// The kinds of directory changes a watcher should report.
-public struct SMBNotifyFilter: OptionSet, Equatable, Sendable {
-    /// The raw filter bitfield.
-    public let rawValue: UInt32
-
-    /// File name changes.
-    public static let fileName = SMBNotifyFilter(rawValue: Bridge.NotifyChangeFilter.fileName.rawValue)
-
-    /// Directory name changes.
-    public static let directoryName = SMBNotifyFilter(rawValue: Bridge.NotifyChangeFilter.directoryName.rawValue)
-
-    /// File or directory attribute changes.
-    public static let attributes = SMBNotifyFilter(rawValue: Bridge.NotifyChangeFilter.attributes.rawValue)
-
-    /// File size changes.
-    public static let size = SMBNotifyFilter(rawValue: Bridge.NotifyChangeFilter.size.rawValue)
-
-    /// Last-write timestamp changes.
-    public static let lastWrite = SMBNotifyFilter(rawValue: Bridge.NotifyChangeFilter.lastWrite.rawValue)
-
-    /// Last-access timestamp changes.
-    public static let lastAccess = SMBNotifyFilter(rawValue: Bridge.NotifyChangeFilter.lastAccess.rawValue)
-
-    /// Creation timestamp changes.
-    public static let creation = SMBNotifyFilter(rawValue: Bridge.NotifyChangeFilter.creation.rawValue)
-
-    /// Extended attribute changes.
-    public static let extendedAttributes = SMBNotifyFilter(
-        rawValue: Bridge.NotifyChangeFilter.extendedAttributes
-            .rawValue
-    )
-
-    /// Security descriptor changes.
-    public static let security = SMBNotifyFilter(rawValue: Bridge.NotifyChangeFilter.security.rawValue)
-
-    /// Alternate data stream name changes.
-    public static let streamName = SMBNotifyFilter(rawValue: Bridge.NotifyChangeFilter.streamName.rawValue)
-
-    /// Alternate data stream size changes.
-    public static let streamSize = SMBNotifyFilter(rawValue: Bridge.NotifyChangeFilter.streamSize.rawValue)
-
-    /// Alternate data stream write changes.
-    public static let streamWrite = SMBNotifyFilter(rawValue: Bridge.NotifyChangeFilter.streamWrite.rawValue)
-
-    /// All change kinds supported by this library.
-    public static let all = SMBNotifyFilter(rawValue: Bridge.NotifyChangeFilter.all.rawValue)
-
-    /// Creates a notification filter from a raw bitfield.
-    ///
-    /// - Parameter rawValue: The raw filter bitfield.
-    public init(rawValue: UInt32) {
-        self.rawValue = rawValue
-    }
-
-    /// The bridge representation for this filter.
-    var bridgeValue: Bridge.NotifyChangeFilter {
-        .init(rawValue: rawValue)
-    }
-}
-
-/// A single change reported by an SMB directory notification.
-public struct SMBNotifyChange: Equatable, Sendable {
-    /// The action reported for a changed path.
-    public enum Action: Equatable, Sendable {
-        /// A file or directory was added.
-        case added
-
-        /// A file or directory was removed.
-        case removed
-
-        /// A file or directory was modified.
-        case modified
-
-        /// The previous name of a renamed file or directory.
-        case renamedOldName
-
-        /// The new name of a renamed file or directory.
-        case renamedNewName
-
-        /// An alternate data stream was added.
-        case addedStream
-
-        /// An alternate data stream was removed.
-        case removedStream
-
-        /// An alternate data stream was modified.
-        case modifiedStream
-
-        /// An action value not recognized by this version of SwiftSMB.
-        case unknown(UInt32)
-
-        /// Creates a public action from a bridge value.
-        init(_ bridgeValue: Bridge.NotifyChangeAction) {
-            switch bridgeValue {
-            case .added:
-                self = .added
-            case .removed:
-                self = .removed
-            case .modified:
-                self = .modified
-            case .renamedOldName:
-                self = .renamedOldName
-            case .renamedNewName:
-                self = .renamedNewName
-            case .addedStream:
-                self = .addedStream
-            case .removedStream:
-                self = .removedStream
-            case .modifiedStream:
-                self = .modifiedStream
-            case let .unknown(rawValue):
-                self = .unknown(rawValue)
-            }
-        }
-    }
-
-    /// The change action.
-    public let action: Action
-
-    /// The changed path, relative to the watched directory.
-    ///
-    /// Nested paths reported by recursive watchers use `/` separators.
-    public let name: String
-
-    /// Creates a notification change.
-    ///
-    /// - Parameters:
-    ///   - action: The change action.
-    ///   - name: The changed path, relative to the watched directory.
-    public init(action: Action, name: String) {
-        self.action = action
-        self.name = name
-    }
-
-    /// Creates a public change from a bridge value.
-    init(_ bridgeValue: Bridge.NotifyChange) {
-        action = Action(bridgeValue.action)
-        name = bridgeValue.name
-    }
-}
-
 /// An armed directory watcher that reports change batches as an asynchronous sequence.
 ///
-/// Create a watcher with ``SMBClient/watchDirectory(path:options:filter:)`` and iterate it with `for try await`.
+/// Create a watcher with ``SMBClient/watchDirectory(path:recursive:filter:)`` and iterate it with `for try await`.
 /// The watcher is already armed when `watchDirectory` returns, so changes made after that point are reported:
 ///
 /// ```swift
@@ -189,17 +23,157 @@ public struct SMBNotifyChange: Equatable, Sendable {
 /// Iterate a watcher from one task at a time. Change batches that arrive while nobody is iterating are buffered
 /// until they are consumed.
 public final class SMBNotifyWatcher: AsyncSequence, Sendable {
+    /// The kinds of directory changes a watcher should report.
+    public struct Filter: OptionSet, Equatable, Hashable, Sendable {
+        /// The raw filter bitfield.
+        public let rawValue: UInt32
+
+        /// File name changes.
+        public static let fileName = Filter(rawValue: Bridge.NotifyChangeFilter.fileName.rawValue)
+
+        /// Directory name changes.
+        public static let directoryName = Filter(rawValue: Bridge.NotifyChangeFilter.directoryName.rawValue)
+
+        /// File or directory attribute changes.
+        public static let attributes = Filter(rawValue: Bridge.NotifyChangeFilter.attributes.rawValue)
+
+        /// File size changes.
+        public static let size = Filter(rawValue: Bridge.NotifyChangeFilter.size.rawValue)
+
+        /// Last-write timestamp changes.
+        public static let lastWrite = Filter(rawValue: Bridge.NotifyChangeFilter.lastWrite.rawValue)
+
+        /// Last-access timestamp changes.
+        public static let lastAccess = Filter(rawValue: Bridge.NotifyChangeFilter.lastAccess.rawValue)
+
+        /// Creation timestamp changes.
+        public static let creation = Filter(rawValue: Bridge.NotifyChangeFilter.creation.rawValue)
+
+        /// Extended attribute changes.
+        public static let extendedAttributes = Filter(
+            rawValue: Bridge.NotifyChangeFilter.extendedAttributes.rawValue
+        )
+
+        /// Security descriptor changes.
+        public static let security = Filter(rawValue: Bridge.NotifyChangeFilter.security.rawValue)
+
+        /// Alternate data stream name changes.
+        public static let streamName = Filter(rawValue: Bridge.NotifyChangeFilter.streamName.rawValue)
+
+        /// Alternate data stream size changes.
+        public static let streamSize = Filter(rawValue: Bridge.NotifyChangeFilter.streamSize.rawValue)
+
+        /// Alternate data stream write changes.
+        public static let streamWrite = Filter(rawValue: Bridge.NotifyChangeFilter.streamWrite.rawValue)
+
+        /// All change kinds supported by this library.
+        public static let all = Filter(rawValue: Bridge.NotifyChangeFilter.all.rawValue)
+
+        /// Creates a notification filter from a raw bitfield.
+        ///
+        /// - Parameter rawValue: The raw filter bitfield.
+        public init(rawValue: UInt32) {
+            self.rawValue = rawValue
+        }
+
+        /// The bridge representation for this filter.
+        var bridgeValue: Bridge.NotifyChangeFilter {
+            .init(rawValue: rawValue)
+        }
+    }
+
+    /// A single change reported by an SMB directory notification.
+    public struct Change: Equatable, Hashable, Sendable {
+        /// The action reported for a changed path.
+        public enum Action: Equatable, Hashable, Sendable {
+            /// A file or directory was added.
+            case added
+
+            /// A file or directory was removed.
+            case removed
+
+            /// A file or directory was modified.
+            case modified
+
+            /// The previous name of a renamed file or directory.
+            case renamedOldName
+
+            /// The new name of a renamed file or directory.
+            case renamedNewName
+
+            /// An alternate data stream was added.
+            case addedStream
+
+            /// An alternate data stream was removed.
+            case removedStream
+
+            /// An alternate data stream was modified.
+            case modifiedStream
+
+            /// An action value not recognized by this version of SwiftSMB.
+            case unknown(UInt32)
+
+            /// Creates a public action from a bridge value.
+            init(_ bridgeValue: Bridge.NotifyChangeAction) {
+                switch bridgeValue {
+                case .added:
+                    self = .added
+                case .removed:
+                    self = .removed
+                case .modified:
+                    self = .modified
+                case .renamedOldName:
+                    self = .renamedOldName
+                case .renamedNewName:
+                    self = .renamedNewName
+                case .addedStream:
+                    self = .addedStream
+                case .removedStream:
+                    self = .removedStream
+                case .modifiedStream:
+                    self = .modifiedStream
+                case let .unknown(rawValue):
+                    self = .unknown(rawValue)
+                }
+            }
+        }
+
+        /// The change action.
+        public let action: Action
+
+        /// The changed path, relative to the watched directory.
+        ///
+        /// Nested paths reported by recursive watchers use `/` separators.
+        public let name: String
+
+        /// Creates a notification change.
+        ///
+        /// - Parameters:
+        ///   - action: The change action.
+        ///   - name: The changed path, relative to the watched directory.
+        public init(action: Action, name: String) {
+            self.action = action
+            self.name = name
+        }
+
+        /// Creates a public change from a bridge value.
+        init(_ bridgeValue: Bridge.NotifyChange) {
+            action = Action(bridgeValue.action)
+            name = bridgeValue.name
+        }
+    }
+
     /// A batch of changes reported by a single SMB change notification.
-    public typealias Element = [SMBNotifyChange]
+    public typealias Element = [Change]
 
     /// An iterator over a watcher's change batches.
     ///
     /// The iterator keeps its watcher alive, so a watcher is not cancelled by deallocation while it is iterated.
     public struct AsyncIterator: AsyncIteratorProtocol {
         private let watcher: SMBNotifyWatcher
-        private var base: AsyncThrowingStream<[SMBNotifyChange], any Swift.Error>.Iterator
+        private var base: AsyncThrowingStream<[Change], any Swift.Error>.Iterator
 
-        init(watcher: SMBNotifyWatcher, base: AsyncThrowingStream<[SMBNotifyChange], any Swift.Error>.Iterator) {
+        init(watcher: SMBNotifyWatcher, base: AsyncThrowingStream<[Change], any Swift.Error>.Iterator) {
             self.watcher = watcher
             self.base = base
         }
@@ -207,7 +181,7 @@ public final class SMBNotifyWatcher: AsyncSequence, Sendable {
         /// Returns the next change batch, or `nil` once the watcher has stopped.
         ///
         /// - Throws: ``SMBError`` if the server or the network reports an error while watching.
-        public mutating func next() async throws -> [SMBNotifyChange]? {
+        public mutating func next() async throws -> [Change]? {
             try await base.next()
         }
     }
@@ -216,10 +190,10 @@ public final class SMBNotifyWatcher: AsyncSequence, Sendable {
     public let path: String
 
     private let state: SMBNotifyWatcherState
-    private let stream: AsyncThrowingStream<[SMBNotifyChange], any Swift.Error>
+    private let stream: AsyncThrowingStream<[Change], any Swift.Error>
 
     /// Creates a watcher around an already-armed notification state and the stream it feeds.
-    init(path: String, state: SMBNotifyWatcherState, stream: AsyncThrowingStream<[SMBNotifyChange], any Swift.Error>) {
+    init(path: String, state: SMBNotifyWatcherState, stream: AsyncThrowingStream<[Change], any Swift.Error>) {
         self.path = path
         self.state = state
         self.stream = stream
@@ -252,18 +226,18 @@ public extension SMBClient {
     ///
     /// - Parameters:
     ///   - path: The directory path, relative to the share root.
-    ///   - options: Watcher options, such as recursive subtree watching.
+    ///   - recursive: Whether to watch the entire subtree rooted at `path`.
     ///   - filter: The kinds of changes to report.
     /// - Returns: An armed directory watcher.
-    /// - Throws: ``SMBError`` if the connection is closed, `path` is invalid, or the directory cannot be opened or
-    /// armed for notifications.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError`` if `path` is
+    /// invalid or the directory cannot be opened or armed for notifications.
     func watchDirectory(
         path: String = "",
-        options: SMBNotifyOptions = [],
-        filter: SMBNotifyFilter = .all
+        recursive: Bool = false,
+        filter: SMBNotifyWatcher.Filter = .all
     ) async throws -> SMBNotifyWatcher {
         try await self.withOperation {
-            let path = try self.validatePath(path, operation: .smb2Open, allowRoot: true)
+            let path = try self.validatePath(path, operation: "SMBClient.watchDirectory", allowRoot: true)
             let context = try requireContext()
             let directory = try await Bridge.open(
                 context: context,
@@ -271,11 +245,12 @@ public extension SMBClient {
                 flags: Bridge.OpenFlags(.readOnly, options: [.directory])
             )
 
-            let (stream, continuation) = AsyncThrowingStream<[SMBNotifyChange], any Swift.Error>.makeStream()
+            let options: Bridge.NotifyChangeFlags = recursive ? [.watchTree] : []
+            let (stream, continuation) = AsyncThrowingStream<[SMBNotifyWatcher.Change], any Swift.Error>.makeStream()
             let state = SMBNotifyWatcherState(
                 context: context,
                 directory: directory,
-                options: options.bridgeValue,
+                options: options,
                 filter: filter.bridgeValue,
                 continuation: continuation,
                 onFinish: { [weak self] id in
@@ -315,7 +290,7 @@ extension SMBClient {
             return true
         }
         guard didRegister else {
-            throw SMBError.operationRequestedAfterConnectionClosed
+            try smbMisuse(.clientUsedAfterClosing)
         }
     }
 
@@ -366,7 +341,7 @@ final class SMBNotifyWatcherState: Sendable {
     private let filter: Bridge.NotifyChangeFilter
 
     /// Feeds change batches to the public watcher's stream.
-    private let continuation: AsyncThrowingStream<[SMBNotifyChange], any Swift.Error>.Continuation
+    private let continuation: AsyncThrowingStream<[SMBNotifyWatcher.Change], any Swift.Error>.Continuation
 
     /// Called after cleanup so the connection can unregister this watcher.
     private let onFinish: @Sendable (UUID) -> Void
@@ -380,7 +355,7 @@ final class SMBNotifyWatcherState: Sendable {
         directory: Bridge.FileHandle,
         options: Bridge.NotifyChangeFlags,
         filter: Bridge.NotifyChangeFilter,
-        continuation: AsyncThrowingStream<[SMBNotifyChange], any Swift.Error>.Continuation,
+        continuation: AsyncThrowingStream<[SMBNotifyWatcher.Change], any Swift.Error>.Continuation,
         onFinish: @escaping @Sendable (UUID) -> Void
     ) {
         self.context = context
@@ -458,37 +433,42 @@ final class SMBNotifyWatcherState: Sendable {
 
     /// Services the SMB context, delivering each completed notification and re-arming until cancelled.
     private func run() async {
-        var failure: any Swift.Error?
-        do {
-            while !isCancellationRequested {
-                if let result = takeCompletedResult() {
-                    try deliver(result)
-                    try await armRequest()
-                }
-                else {
-                    // Service without waiting on the context queue, then wait off the queue, so other operations on
-                    // this connection are not held up behind the watcher. `cancel()` ends the wait early.
-                    try await Bridge.serviceEvents(context: context)
-                    if !hasCompletedResult {
-                        try? await Task.sleep(nanoseconds: Self.serviceIntervalNanoseconds)
+        await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+            var failure: any Swift.Error?
+            do {
+                while !isCancellationRequested {
+                    if let result = takeCompletedResult() {
+                        try deliver(result)
+                        try await armRequest()
+                    }
+                    else {
+                        // Service without waiting on the context queue, then wait off the queue, so other operations on
+                        // this connection are not held up behind the watcher. `cancel()` ends the wait early.
+                        try await Bridge.serviceEvents(context: context)
+                        if !hasCompletedResult {
+                            try? await Task.sleep(nanoseconds: Self.serviceIntervalNanoseconds)
+                        }
                     }
                 }
             }
-        }
-        catch {
-            if !isCancellationRequested {
-                failure = error
+            catch SMBMisuseError.clientUsedAfterClosing, SMBError.connectionClosed {
+                // Closing the connection ends the watcher normally.
             }
-        }
+            catch {
+                if !isCancellationRequested {
+                    failure = error
+                }
+            }
 
-        await releaseResources()
-        if let failure {
-            continuation.finish(throwing: failure)
+            await releaseResources()
+            if let failure {
+                continuation.finish(throwing: failure)
+            }
+            else {
+                continuation.finish()
+            }
+            onFinish(id)
         }
-        else {
-            continuation.finish()
-        }
-        onFinish(id)
     }
 
     /// Whether the loop should stop.
@@ -524,7 +504,7 @@ final class SMBNotifyWatcherState: Sendable {
 
     /// Yields a successful change batch to the stream, or throws the reported failure.
     private func deliver(_ result: Result<[Bridge.NotifyChange], SMBError>) throws {
-        let changes = try result.get().map(SMBNotifyChange.init)
+        let changes = try result.get().map(SMBNotifyWatcher.Change.init)
         if !changes.isEmpty {
             continuation.yield(changes)
         }
@@ -553,9 +533,11 @@ final class SMBNotifyWatcherState: Sendable {
             return
         }
 
-        if let request = claim.pendingRequest {
-            try? await Bridge.cancel(context: context, request: request)
+        await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+            if let request = claim.pendingRequest {
+                try? await Bridge.cancel(context: context, request: request)
+            }
+            try? await Bridge.close(context: context, file: directory)
         }
-        try? await Bridge.close(context: context, file: directory)
     }
 }

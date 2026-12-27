@@ -31,7 +31,11 @@
         /// without an extension; `.movie` is used when the extension is missing or has no registered type.
         ///   - options: Options passed to `AVURLAsset.init(url:options:)`.
         /// - Returns: An asset backed by the SMB file.
-        func makeAsset(path: String, contentType: UTType? = nil, options: [String: Any]? = nil) -> AVURLAsset {
+        func makeAsset(
+            path: String,
+            contentType: UTType? = nil,
+            options: sending [String: Any]? = nil
+        ) -> sending AVURLAsset {
             let fileName = path.lastPathComponent ?? ""
             // `UTType(filenameExtension:)` returns a dynamic type, not `nil`, for an extension it doesn't know.
             let registeredType = fileName.separateExtension.ext
@@ -58,7 +62,7 @@
         ///   - path: The path to the media file, relative to the share root.
         ///   - contentType: The file's media type, or `nil` to infer it from the path's extension.
         /// - Returns: A player item backed by the SMB file.
-        func makePlayerItem(path: String, contentType: UTType? = nil) -> AVPlayerItem {
+        func makePlayerItem(path: String, contentType: UTType? = nil) -> sending AVPlayerItem {
             .init(asset: makeAsset(path: path, contentType: contentType))
         }
     }

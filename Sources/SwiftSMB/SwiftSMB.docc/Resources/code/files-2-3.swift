@@ -9,13 +9,16 @@ defer { try? await connection.close() }
 // Creates "Tutorial" and, inside it, "Notes". Without `makePath: true` a missing parent folder is an error.
 try await connection.createDirectory(path: "Tutorial/Notes", makePath: true)
 
-switch try await connection.itemExists(path: "Tutorial/Notes") {
-case .directory:
-    print("Notes is a folder")
-case .false:
+if let stat = try await connection.stat(path: "Tutorial/Notes") {
+    switch stat.type {
+    case .directory:
+        print("Notes is a folder")
+    default:
+        print("Notes is something else")
+    }
+}
+else {
     print("There is nothing at that path")
-default:
-    print("Notes is something else")
 }
 
 // Writes a whole value from memory to a path, creating the file or replacing its content.
@@ -35,7 +38,7 @@ print("The copy is identical: \(identical)")
 // Renames a file, or moves it to another folder, in one request.
 try await connection.rename(from: "Tutorial/Notes/todo-copy.txt", to: "Tutorial/todo.bak")
 
-// SMB servers list "." and ".." in every folder below the root of the share. Skip them.
-for entry in try await connection.listDirectory(path: "Tutorial") where entry.name != "." && entry.name != ".." {
+// `listDirectory` excludes "." and ".." automatically.
+for entry in try await connection.listDirectory(path: "Tutorial") {
     print(entry.name)
 }

@@ -10,7 +10,7 @@ try await connection.createDirectory(path: "Tutorial/Inbox/Archive", makePath: t
 
 let watcher = try await connection.watchDirectory(
     path: "Tutorial/Inbox",
-    options: .recursive,
+    recursive: true,
     filter: [.fileName, .directoryName, .size]
 )
 

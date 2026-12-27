@@ -196,12 +196,12 @@
         }
     }
 
-    /// A small transfer block size makes AVFoundation's requests span several positional reads.
+    /// A small block size makes AVFoundation's requests span several positional reads.
     private func mediaConnection() async throws -> SMBClient {
         try await SMBClient(
             SMBLocation(host: testServerHost),
             share: TestShare.public,
-            configuration: SMBConfiguration(transferBlockSize: 16 * 1024)
+            configuration: SMBConfiguration(blockSize: 16 * 1024)
         )
     }
 

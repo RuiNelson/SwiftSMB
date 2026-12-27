@@ -62,7 +62,7 @@ downloading the image.
 - ``SMBClient``
 - ``SMBClient/listShares(_:credentials:configuration:includeHidden:detail:)``
 - ``SMBClient/init(_:share:credentials:configuration:)``
-- ``SMBClient/parseURL(_:)``
+- ``SMBURL``
 - ``SMBClientProtocol``
 - ``SMBFileProtocol``
 - ``SMBClientWithCache``
@@ -73,9 +73,7 @@ downloading the image.
 - ``SMBCredentials``
 - ``SMBConfiguration``
 - ``SMBShare``
-- ``SMBParsedURL``
-- ``SMBKeepAliveConfiguration``
-- ``SMBKeepAliveProblem``
+- ``SMBKeepAlive``
 
 ### Files and directories
 
@@ -83,18 +81,18 @@ downloading the image.
 - ``SMBDirectory``
 - ``SMBDirectoryEntry``
 - ``SMBStat``
+- ``SMBTimestamp``
 - ``SMBFilesystemStat``
 - ``SMBFileAttributes``
 - ``SMBNodeType``
-- ``SMBItemExistence``
 - ``SMBFileCompareScan``
 - ``SMBOpenFlags``
 - ``SMBSeekOrigin``
 - ``SMBLockMode``
 - ``SMBOpLock``
-- ``SMBLeaseState``
-- ``SMBOpLockBreak``
-- ``SMBOpLockBreaks``
+- ``SMBOpLock/LeaseState``
+- ``SMBOpLock/Break``
+- ``SMBOpLock/BreakSequence``
 - ``FileOffset``
 - ``FileSize``
 
@@ -106,9 +104,8 @@ downloading the image.
 ### Watching for changes
 
 - ``SMBNotifyWatcher``
-- ``SMBNotifyChange``
-- ``SMBNotifyFilter``
-- ``SMBNotifyOptions``
+- ``SMBNotifyWatcher/Change``
+- ``SMBNotifyWatcher/Filter``
 
 ### Caching reads
 
@@ -123,21 +120,21 @@ downloading the image.
 
 ### Security and negotiation
 
-- ``SMBDialect``
+- ``SMBConfiguration/Dialect``
 - ``SMBNegotiatedDialect``
-- ``SMBAuthenticationMethod``
-- ``SMBSecurityMode``
+- ``SMBConfiguration/Authentication``
 - ``SMBSecurityDescriptor``
-- ``SMBSecurityIdentifier``
-- ``SMBAccessControlList``
-- ``SMBAccessControlEntry``
-- ``SMBAccessMask``
+- ``SMBSecurityDescriptor/SID``
+- ``SMBSecurityDescriptor/AccessControlList``
+- ``SMBSecurityDescriptor/AccessControlEntry``
+- ``SMBSecurityDescriptor/AccessMask``
 
 ### Errors
 
 - ``SMBError``
+- ``SMBMisuseError``
 - ``SMBStatus``
-- ``SMBStatusSeverity``
+- ``SMBStatus/Severity``
 
 ### Library information
 

@@ -9,13 +9,15 @@ struct SMBPublicAPIIntegrationTests {
         let connection = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
         defer { try? await connection.close() }
 
-        try await connection.setTimeout(45)
+        connection.timeout = 45
+        #expect(connection.timeout == 45)
         await #expect(try Bridge.timeout(context: connection.requireContext()) == 45)
 
-        try await connection.setTimeout(-1)
+        connection.timeout = .infinity
+        #expect(connection.timeout == .infinity)
         await #expect(try Bridge.timeout(context: connection.requireContext()) == 0)
 
-        try await connection.setTimeout(Int.max)
+        connection.timeout = TimeInterval(Int32.max) * 2
         await #expect(try Bridge.timeout(context: connection.requireContext()) == Int32.max)
     }
 
@@ -24,20 +26,22 @@ struct SMBPublicAPIIntegrationTests {
         let connection = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
         defer { try? await connection.close() }
 
-        let dialect = try await connection.negotiatedDialect
+        let dialect = connection.negotiatedDialect
 
         if case .unknown = dialect {
             Issue.record("Expected a known negotiated dialect, got raw value \(dialect.rawValue)")
         }
     }
 
-    @Test("connection timeout throws after disconnect")
-    func connectionTimeoutThrowsAfterDisconnect() async throws {
+    @Test("connection timeout reports misuse after disconnect")
+    func connectionTimeoutAfterDisconnect() async throws {
         let connection = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
         try await connection.close()
 
-        await #expect(throws: SMBError.operationRequestedAfterConnectionClosed) {
-            try await connection.setTimeout(30)
+        SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+            #expect(connection.timeout == 0)
+            connection.timeout = 30
+            #expect(connection.timeout == 0)
         }
     }
 
@@ -46,7 +50,7 @@ struct SMBPublicAPIIntegrationTests {
         let connection = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
         defer { try? await connection.close() }
 
-        await #expect(try connection.serverGUID != UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)))
+        #expect(connection.serverGUID != UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)))
     }
 
     @Test("default configuration keeps command timeouts disabled after connect")
@@ -73,8 +77,8 @@ struct SMBPublicAPIIntegrationTests {
 
         #expect(fork.server == connection.server)
         #expect(fork.share == connection.share)
-        let sessionID = try await connection.sessionID
-        let forkSessionID = try await fork.sessionID
+        let sessionID = connection.sessionID
+        let forkSessionID = fork.sessionID
         #expect(forkSessionID != sessionID)
 
         let path = uniquePath("fork")
@@ -92,23 +96,23 @@ struct SMBPublicAPIIntegrationTests {
         "fork prefers the block sizes the server accepted over the configured one",
         arguments: [nil, 4096, 1 << 30] as [FileSize?]
     )
-    func forkPrefersTheBlockSizesTheServerAccepted(transferBlockSize: FileSize?) async throws {
+    func forkPrefersTheBlockSizesTheServerAccepted(blockSize: FileSize?) async throws {
         let connection = try await SMBClient(
             SMBLocation(host: testServerHost),
             share: TestShare.public,
-            configuration: SMBConfiguration(transferBlockSize: transferBlockSize)
+            configuration: SMBConfiguration(blockSize: blockSize)
         )
         defer { try? await connection.close() }
 
         let fork = try await connection.fork()
         defer { try? await fork.close() }
 
-        let acceptedReadBlockSize = try await connection.acceptedReadBlockSize
-        let acceptedWriteBlockSize = try await connection.acceptedWriteBlockSize
+        let acceptedReadBlockSize = connection.acceptedReadBlockSize
+        let acceptedWriteBlockSize = connection.acceptedWriteBlockSize
         let expectedBlockSize = max(acceptedReadBlockSize, acceptedWriteBlockSize)
-        #expect(fork.configuration.transferBlockSize == expectedBlockSize)
-        #expect(try await fork.acceptedReadBlockSize == acceptedReadBlockSize)
-        #expect(try await fork.acceptedWriteBlockSize == acceptedWriteBlockSize)
+        #expect(fork.configuration.blockSize == expectedBlockSize)
+        #expect(fork.acceptedReadBlockSize == acceptedReadBlockSize)
+        #expect(fork.acceptedWriteBlockSize == acceptedWriteBlockSize)
     }
 
     @Test("fork inherits the command timeout in effect")
@@ -120,7 +124,7 @@ struct SMBPublicAPIIntegrationTests {
         )
         defer { try? await connection.close() }
 
-        try await connection.setTimeout(45)
+        connection.timeout = 45
         let fork = try await connection.fork()
         defer { try? await fork.close() }
 
@@ -142,9 +146,9 @@ struct SMBPublicAPIIntegrationTests {
         defer { try? await fork.close() }
 
         var expectedConfiguration = configuration
-        expectedConfiguration.transferBlockSize = try await connection.acceptedReadBlockSize
+        expectedConfiguration.blockSize = connection.acceptedReadBlockSize
         #expect(fork.configuration == expectedConfiguration)
-        #expect(try await fork.negotiatedDialect == connection.negotiatedDialect)
+        #expect(fork.negotiatedDialect == connection.negotiatedDialect)
     }
 
     @Test("fork throws after disconnect")
@@ -152,8 +156,10 @@ struct SMBPublicAPIIntegrationTests {
         let connection = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
         try await connection.close()
 
-        await #expect(throws: SMBError.operationRequestedAfterConnectionClosed) {
-            try await connection.fork()
+        await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+            await #expect(throws: SMBMisuseError.clientUsedAfterClosing) {
+                try await connection.fork()
+            }
         }
     }
 }

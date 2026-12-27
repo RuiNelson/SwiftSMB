@@ -1,1597 +1,1614 @@
-public enum SMBStatusSeverity: UInt32, Equatable, CaseIterable, Sendable {
-    case success = 0x0000_0000
-    case info = 0x4000_0000
-    case warning = 0x8000_0000
-    case error = 0xC000_0000
+/// An SMB2/NTSTATUS status code reported by an SMB server.
+///
+/// Known status codes are provided as static constants such as ``accessDenied`` and ``objectNameNotFound``.
+/// Unknown status codes preserve their raw value in ``rawValue``.
+public struct SMBStatus: RawRepresentable, Equatable, Hashable, CustomStringConvertible, Sendable {
+    /// The severity bits of an ``SMBStatus``.
+    public enum Severity: UInt32, Equatable, Hashable, CaseIterable, Sendable {
+        case success = 0x0000_0000
+        case info = 0x4000_0000
+        case warning = 0x8000_0000
+        case error = 0xC000_0000
 
-    static let mask: UInt32 = 0xC000_0000
-}
-
-public enum SMBStatus: UInt32, CaseIterable, CustomStringConvertible, Sendable {
-    case success = 0x0000_0000
-    case shutdown = 0xFFFF_FFFF
-    case pending = 0x0000_0103
-    case smbBadFid = 0x0006_0001
-    case noMoreFiles = 0x8000_0006
-    case unsuccessful = 0xC000_0001
-    case notImplemented = 0xC000_0002
-    case invalidInfoClass = 0xC000_0003
-    case infoLengthMismatch = 0xC000_0004
-    case accessViolation = 0xC000_0005
-    case inPageError = 0xC000_0006
-    case pagefileQuota = 0xC000_0007
-    case invalidHandle = 0xC000_0008
-    case badInitialStack = 0xC000_0009
-    case badInitialPc = 0xC000_000A
-    case invalidCid = 0xC000_000B
-    case timerNotCanceled = 0xC000_000C
-    case invalidParameter = 0xC000_000D
-    case noSuchDevice = 0xC000_000E
-    case noSuchFile = 0xC000_000F
-    case invalidDeviceRequest = 0xC000_0010
-    case endOfFile = 0xC000_0011
-    case wrongVolume = 0xC000_0012
-    case noMediaInDevice = 0xC000_0013
-    case unrecognizedMedia = 0xC000_0014
-    case nonexistentSector = 0xC000_0015
-    case moreProcessingRequired = 0xC000_0016
-    case noMemory = 0xC000_0017
-    case conflictingAddresses = 0xC000_0018
-    case notMappedView = 0xC000_0019
-    case unableToFreeVm = 0xC000_001A
-    case unableToDeleteSection = 0xC000_001B
-    case invalidSystemService = 0xC000_001C
-    case illegalInstruction = 0xC000_001D
-    case invalidLockSequence = 0xC000_001E
-    case invalidViewSize = 0xC000_001F
-    case invalidFileForSection = 0xC000_0020
-    case alreadyCommitted = 0xC000_0021
-    case accessDenied = 0xC000_0022
-    case bufferTooSmall = 0xC000_0023
-    case objectTypeMismatch = 0xC000_0024
-    case noncontinuableException = 0xC000_0025
-    case invalidDisposition = 0xC000_0026
-    case unwind = 0xC000_0027
-    case badStack = 0xC000_0028
-    case invalidUnwindTarget = 0xC000_0029
-    case notLocked = 0xC000_002A
-    case parityError = 0xC000_002B
-    case unableToDecommitVm = 0xC000_002C
-    case notCommitted = 0xC000_002D
-    case invalidPortAttributes = 0xC000_002E
-    case portMessageTooLong = 0xC000_002F
-    case invalidParameterMix = 0xC000_0030
-    case invalidQuotaLower = 0xC000_0031
-    case diskCorruptError = 0xC000_0032
-    case objectNameInvalid = 0xC000_0033
-    case objectNameNotFound = 0xC000_0034
-    case objectNameCollision = 0xC000_0035
-    case handleNotWaitable = 0xC000_0036
-    case portDisconnected = 0xC000_0037
-    case deviceAlreadyAttached = 0xC000_0038
-    case objectPathInvalid = 0xC000_0039
-    case objectPathNotFound = 0xC000_003A
-    case objectPathSyntaxBad = 0xC000_003B
-    case dataOverrun = 0xC000_003C
-    case dataLateError = 0xC000_003D
-    case dataError = 0xC000_003E
-    case crcError = 0xC000_003F
-    case sectionTooBig = 0xC000_0040
-    case portConnectionRefused = 0xC000_0041
-    case invalidPortHandle = 0xC000_0042
-    case sharingViolation = 0xC000_0043
-    case quotaExceeded = 0xC000_0044
-    case invalidPageProtection = 0xC000_0045
-    case mutantNotOwned = 0xC000_0046
-    case semaphoreLimitExceeded = 0xC000_0047
-    case portAlreadySet = 0xC000_0048
-    case sectionNotImage = 0xC000_0049
-    case suspendCountExceeded = 0xC000_004A
-    case threadIsTerminating = 0xC000_004B
-    case badWorkingSetLimit = 0xC000_004C
-    case incompatibleFileMap = 0xC000_004D
-    case sectionProtection = 0xC000_004E
-    case easNotSupported = 0xC000_004F
-    case eaTooLarge = 0xC000_0050
-    case nonexistentEaEntry = 0xC000_0051
-    case noEasOnFile = 0xC000_0052
-    case eaCorruptError = 0xC000_0053
-    case fileLockConflict = 0xC000_0054
-    case lockNotGranted = 0xC000_0055
-    case deletePending = 0xC000_0056
-    case ctlFileNotSupported = 0xC000_0057
-    case unknownRevision = 0xC000_0058
-    case revisionMismatch = 0xC000_0059
-    case invalidOwner = 0xC000_005A
-    case invalidPrimaryGroup = 0xC000_005B
-    case noImpersonationToken = 0xC000_005C
-    case cantDisableMandatory = 0xC000_005D
-    case noLogonServers = 0xC000_005E
-    case noSuchLogonSession = 0xC000_005F
-    case noSuchPrivilege = 0xC000_0060
-    case privilegeNotHeld = 0xC000_0061
-    case invalidAccountName = 0xC000_0062
-    case userExists = 0xC000_0063
-    case noSuchUser = 0xC000_0064
-    case groupExists = 0xC000_0065
-    case noSuchGroup = 0xC000_0066
-    case memberInGroup = 0xC000_0067
-    case memberNotInGroup = 0xC000_0068
-    case lastAdmin = 0xC000_0069
-    case wrongPassword = 0xC000_006A
-    case illFormedPassword = 0xC000_006B
-    case passwordRestriction = 0xC000_006C
-    case logonFailure = 0xC000_006D
-    case accountRestriction = 0xC000_006E
-    case invalidLogonHours = 0xC000_006F
-    case invalidWorkstation = 0xC000_0070
-    case passwordExpired = 0xC000_0071
-    case accountDisabled = 0xC000_0072
-    case noneMapped = 0xC000_0073
-    case tooManyLuidsRequested = 0xC000_0074
-    case luidsExhausted = 0xC000_0075
-    case invalidSubAuthority = 0xC000_0076
-    case invalidAcl = 0xC000_0077
-    case invalidSid = 0xC000_0078
-    case invalidSecurityDescr = 0xC000_0079
-    case procedureNotFound = 0xC000_007A
-    case invalidImageFormat = 0xC000_007B
-    case noToken = 0xC000_007C
-    case badInheritanceAcl = 0xC000_007D
-    case rangeNotLocked = 0xC000_007E
-    case diskFull = 0xC000_007F
-    case serverDisabled = 0xC000_0080
-    case serverNotDisabled = 0xC000_0081
-    case tooManyGuidsRequested = 0xC000_0082
-    case guidsExhausted = 0xC000_0083
-    case invalidIDAuthority = 0xC000_0084
-    case agentsExhausted = 0xC000_0085
-    case invalidVolumeLabel = 0xC000_0086
-    case sectionNotExtended = 0xC000_0087
-    case notMappedData = 0xC000_0088
-    case resourceDataNotFound = 0xC000_0089
-    case resourceTypeNotFound = 0xC000_008A
-    case resourceNameNotFound = 0xC000_008B
-    case arrayBoundsExceeded = 0xC000_008C
-    case floatDenormalOperand = 0xC000_008D
-    case floatDivideByZero = 0xC000_008E
-    case floatInexactResult = 0xC000_008F
-    case floatInvalidOperation = 0xC000_0090
-    case floatOverflow = 0xC000_0091
-    case floatStackCheck = 0xC000_0092
-    case floatUnderflow = 0xC000_0093
-    case integerDivideByZero = 0xC000_0094
-    case integerOverflow = 0xC000_0095
-    case privilegedInstruction = 0xC000_0096
-    case tooManyPagingFiles = 0xC000_0097
-    case fileInvalid = 0xC000_0098
-    case allottedSpaceExceeded = 0xC000_0099
-    case insufficientResources = 0xC000_009A
-    case dfsExitPathFound = 0xC000_009B
-    case deviceDataError = 0xC000_009C
-    case deviceNotConnected = 0xC000_009D
-    case devicePowerFailure = 0xC000_009E
-    case freeVmNotAtBase = 0xC000_009F
-    case memoryNotAllocated = 0xC000_00A0
-    case workingSetQuota = 0xC000_00A1
-    case mediaWriteProtected = 0xC000_00A2
-    case deviceNotReady = 0xC000_00A3
-    case invalidGroupAttributes = 0xC000_00A4
-    case badImpersonationLevel = 0xC000_00A5
-    case cantOpenAnonymous = 0xC000_00A6
-    case badValidationClass = 0xC000_00A7
-    case badTokenType = 0xC000_00A8
-    case badMasterBootRecord = 0xC000_00A9
-    case instructionMisalignment = 0xC000_00AA
-    case instanceNotAvailable = 0xC000_00AB
-    case pipeNotAvailable = 0xC000_00AC
-    case invalidPipeState = 0xC000_00AD
-    case pipeBusy = 0xC000_00AE
-    case illegalFunction = 0xC000_00AF
-    case pipeDisconnected = 0xC000_00B0
-    case pipeClosing = 0xC000_00B1
-    case pipeConnected = 0xC000_00B2
-    case pipeListening = 0xC000_00B3
-    case invalidReadMode = 0xC000_00B4
-    case ioTimeout = 0xC000_00B5
-    case fileForcedClosed = 0xC000_00B6
-    case profilingNotStarted = 0xC000_00B7
-    case profilingNotStopped = 0xC000_00B8
-    case couldNotInterpret = 0xC000_00B9
-    case fileIsADirectory = 0xC000_00BA
-    case notSupported = 0xC000_00BB
-    case remoteNotListening = 0xC000_00BC
-    case duplicateName = 0xC000_00BD
-    case badNetworkPath = 0xC000_00BE
-    case networkBusy = 0xC000_00BF
-    case deviceDoesNotExist = 0xC000_00C0
-    case tooManyCommands = 0xC000_00C1
-    case adapterHardwareError = 0xC000_00C2
-    case invalidNetworkResponse = 0xC000_00C3
-    case unexpectedNetworkError = 0xC000_00C4
-    case badRemoteAdapter = 0xC000_00C5
-    case printQueueFull = 0xC000_00C6
-    case noSpoolSpace = 0xC000_00C7
-    case printCancelled = 0xC000_00C8
-    case networkNameDeleted = 0xC000_00C9
-    case networkAccessDenied = 0xC000_00CA
-    case badDeviceType = 0xC000_00CB
-    case badNetworkName = 0xC000_00CC
-    case tooManyNames = 0xC000_00CD
-    case tooManySessions = 0xC000_00CE
-    case sharingPaused = 0xC000_00CF
-    case requestNotAccepted = 0xC000_00D0
-    case redirectorPaused = 0xC000_00D1
-    case netWriteFault = 0xC000_00D2
-    case profilingAtLimit = 0xC000_00D3
-    case notSameDevice = 0xC000_00D4
-    case fileRenamed = 0xC000_00D5
-    case virtualCircuitClosed = 0xC000_00D6
-    case noSecurityOnObject = 0xC000_00D7
-    case cantWait = 0xC000_00D8
-    case pipeEmpty = 0xC000_00D9
-    case cantAccessDomainInfo = 0xC000_00DA
-    case cantTerminateSelf = 0xC000_00DB
-    case invalidServerState = 0xC000_00DC
-    case invalidDomainState = 0xC000_00DD
-    case invalidDomainRole = 0xC000_00DE
-    case noSuchDomain = 0xC000_00DF
-    case domainExists = 0xC000_00E0
-    case domainLimitExceeded = 0xC000_00E1
-    case oplockNotGranted = 0xC000_00E2
-    case invalidOplockProtocol = 0xC000_00E3
-    case internalDbCorruption = 0xC000_00E4
-    case internalError = 0xC000_00E5
-    case genericNotMapped = 0xC000_00E6
-    case badDescriptorFormat = 0xC000_00E7
-    case invalidUserBuffer = 0xC000_00E8
-    case unexpectedIoError = 0xC000_00E9
-    case unexpectedMmCreateErr = 0xC000_00EA
-    case unexpectedMmMapError = 0xC000_00EB
-    case unexpectedMmExtendErr = 0xC000_00EC
-    case notLogonProcess = 0xC000_00ED
-    case logonSessionExists = 0xC000_00EE
-    case invalidParameter1 = 0xC000_00EF
-    case invalidParameter2 = 0xC000_00F0
-    case invalidParameter3 = 0xC000_00F1
-    case invalidParameter4 = 0xC000_00F2
-    case invalidParameter5 = 0xC000_00F3
-    case invalidParameter6 = 0xC000_00F4
-    case invalidParameter7 = 0xC000_00F5
-    case invalidParameter8 = 0xC000_00F6
-    case invalidParameter9 = 0xC000_00F7
-    case invalidParameter10 = 0xC000_00F8
-    case invalidParameter11 = 0xC000_00F9
-    case invalidParameter12 = 0xC000_00FA
-    case redirectorNotStarted = 0xC000_00FB
-    case redirectorStarted = 0xC000_00FC
-    case stackOverflow = 0xC000_00FD
-    case noSuchPackage = 0xC000_00FE
-    case badFunctionTable = 0xC000_00FF
-    case directoryNotEmpty = 0xC000_0101
-    case fileCorruptError = 0xC000_0102
-    case notADirectory = 0xC000_0103
-    case badLogonSessionState = 0xC000_0104
-    case logonSessionCollision = 0xC000_0105
-    case nameTooLong = 0xC000_0106
-    case filesOpen = 0xC000_0107
-    case connectionInUse = 0xC000_0108
-    case messageNotFound = 0xC000_0109
-    case processIsTerminating = 0xC000_010A
-    case invalidLogonType = 0xC000_010B
-    case noGuidTranslation = 0xC000_010C
-    case cannotImpersonate = 0xC000_010D
-    case imageAlreadyLoaded = 0xC000_010E
-    case abiosNotPresent = 0xC000_010F
-    case abiosLidNotExist = 0xC000_0110
-    case abiosLidAlreadyOwned = 0xC000_0111
-    case abiosNotLidOwner = 0xC000_0112
-    case abiosInvalidCommand = 0xC000_0113
-    case abiosInvalidLid = 0xC000_0114
-    case abiosSelectorNotAvailable = 0xC000_0115
-    case abiosInvalidSelector = 0xC000_0116
-    case noLdt = 0xC000_0117
-    case invalidLdtSize = 0xC000_0118
-    case invalidLdtOffset = 0xC000_0119
-    case invalidLdtDescriptor = 0xC000_011A
-    case invalidImageNeFormat = 0xC000_011B
-    case rxactInvalidState = 0xC000_011C
-    case rxactCommitFailure = 0xC000_011D
-    case mappedFileSizeZero = 0xC000_011E
-    case tooManyOpenedFiles = 0xC000_011F
-    case cancelled = 0xC000_0120
-    case cannotDelete = 0xC000_0121
-    case invalidComputerName = 0xC000_0122
-    case fileDeleted = 0xC000_0123
-    case specialAccount = 0xC000_0124
-    case specialGroup = 0xC000_0125
-    case specialUser = 0xC000_0126
-    case membersPrimaryGroup = 0xC000_0127
-    case fileClosed = 0xC000_0128
-    case tooManyThreads = 0xC000_0129
-    case threadNotInProcess = 0xC000_012A
-    case tokenAlreadyInUse = 0xC000_012B
-    case pagefileQuotaExceeded = 0xC000_012C
-    case commitmentLimit = 0xC000_012D
-    case invalidImageLeFormat = 0xC000_012E
-    case invalidImageNotMz = 0xC000_012F
-    case invalidImageProtect = 0xC000_0130
-    case invalidImageWin16 = 0xC000_0131
-    case logonServerConflict = 0xC000_0132
-    case timeDifferenceAtDc = 0xC000_0133
-    case synchronizationRequired = 0xC000_0134
-    case dllNotFound = 0xC000_0135
-    case openFailed = 0xC000_0136
-    case ioPrivilegeFailed = 0xC000_0137
-    case ordinalNotFound = 0xC000_0138
-    case entrypointNotFound = 0xC000_0139
-    case controlCExit = 0xC000_013A
-    case localDisconnect = 0xC000_013B
-    case remoteDisconnect = 0xC000_013C
-    case remoteResources = 0xC000_013D
-    case linkFailed = 0xC000_013E
-    case linkTimeout = 0xC000_013F
-    case invalidConnection = 0xC000_0140
-    case invalidAddress = 0xC000_0141
-    case dllInitFailed = 0xC000_0142
-    case missingSystemfile = 0xC000_0143
-    case unhandledException = 0xC000_0144
-    case appInitFailure = 0xC000_0145
-    case pagefileCreateFailed = 0xC000_0146
-    case noPagefile = 0xC000_0147
-    case invalidLevel = 0xC000_0148
-    case wrongPasswordCore = 0xC000_0149
-    case illegalFloatContext = 0xC000_014A
-    case pipeBroken = 0xC000_014B
-    case registryCorrupt = 0xC000_014C
-    case registryIoFailed = 0xC000_014D
-    case noEventPair = 0xC000_014E
-    case unrecognizedVolume = 0xC000_014F
-    case serialNoDeviceInited = 0xC000_0150
-    case noSuchAlias = 0xC000_0151
-    case memberNotInAlias = 0xC000_0152
-    case memberInAlias = 0xC000_0153
-    case aliasExists = 0xC000_0154
-    case logonNotGranted = 0xC000_0155
-    case tooManySecrets = 0xC000_0156
-    case secretTooLong = 0xC000_0157
-    case internalDbError = 0xC000_0158
-    case fullscreenMode = 0xC000_0159
-    case tooManyContextIDs = 0xC000_015A
-    case logonTypeNotGranted = 0xC000_015B
-    case notRegistryFile = 0xC000_015C
-    case ntCrossEncryptionRequired = 0xC000_015D
-    case domainCtrlrConfigError = 0xC000_015E
-    case ftMissingMember = 0xC000_015F
-    case illFormedServiceEntry = 0xC000_0160
-    case illegalCharacter = 0xC000_0161
-    case unmappableCharacter = 0xC000_0162
-    case undefinedCharacter = 0xC000_0163
-    case floppyVolume = 0xC000_0164
-    case floppyIDMarkNotFound = 0xC000_0165
-    case floppyWrongCylinder = 0xC000_0166
-    case floppyUnknownError = 0xC000_0167
-    case floppyBadRegisters = 0xC000_0168
-    case diskRecalibrateFailed = 0xC000_0169
-    case diskOperationFailed = 0xC000_016A
-    case diskResetFailed = 0xC000_016B
-    case sharedIrqBusy = 0xC000_016C
-    case ftOrphaning = 0xC000_016D
-    case partitionFailure = 0xC000_0172
-    case invalidBlockLength = 0xC000_0173
-    case deviceNotPartitioned = 0xC000_0174
-    case unableToLockMedia = 0xC000_0175
-    case unableToUnloadMedia = 0xC000_0176
-    case eomOverflow = 0xC000_0177
-    case noMedia = 0xC000_0178
-    case noSuchMember = 0xC000_017A
-    case invalidMember = 0xC000_017B
-    case keyDeleted = 0xC000_017C
-    case noLogSpace = 0xC000_017D
-    case tooManySids = 0xC000_017E
-    case lmCrossEncryptionRequired = 0xC000_017F
-    case keyHasChildren = 0xC000_0180
-    case childMustBeVolatile = 0xC000_0181
-    case deviceConfigurationError = 0xC000_0182
-    case driverInternalError = 0xC000_0183
-    case invalidDeviceState = 0xC000_0184
-    case ioDeviceError = 0xC000_0185
-    case deviceProtocolError = 0xC000_0186
-    case backupController = 0xC000_0187
-    case logFileFull = 0xC000_0188
-    case tooLate = 0xC000_0189
-    case noTrustLsaSecret = 0xC000_018A
-    case noTrustSamAccount = 0xC000_018B
-    case trustedDomainFailure = 0xC000_018C
-    case trustedRelationshipFailure = 0xC000_018D
-    case eventlogFileCorrupt = 0xC000_018E
-    case eventlogCantStart = 0xC000_018F
-    case trustFailure = 0xC000_0190
-    case mutantLimitExceeded = 0xC000_0191
-    case netlogonNotStarted = 0xC000_0192
-    case accountExpired = 0xC000_0193
-    case possibleDeadlock = 0xC000_0194
-    case networkCredentialConflict = 0xC000_0195
-    case remoteSessionLimit = 0xC000_0196
-    case eventlogFileChanged = 0xC000_0197
-    case nologonInterdomainTrustAccount = 0xC000_0198
-    case nologonWorkstationTrustAccount = 0xC000_0199
-    case nologonServerTrustAccount = 0xC000_019A
-    case domainTrustInconsistent = 0xC000_019B
-    case fsDriverRequired = 0xC000_019C
-    case noUserSessionKey = 0xC000_0202
-    case userSessionDeleted = 0xC000_0203
-    case resourceLangNotFound = 0xC000_0204
-    case insuffServerResources = 0xC000_0205
-    case invalidBufferSize = 0xC000_0206
-    case invalidAddressComponent = 0xC000_0207
-    case invalidAddressWildcard = 0xC000_0208
-    case tooManyAddresses = 0xC000_0209
-    case addressAlreadyExists = 0xC000_020A
-    case addressClosed = 0xC000_020B
-    case connectionDisconnected = 0xC000_020C
-    case connectionReset = 0xC000_020D
-    case tooManyNodes = 0xC000_020E
-    case transactionAborted = 0xC000_020F
-    case transactionTimedOut = 0xC000_0210
-    case transactionNoRelease = 0xC000_0211
-    case transactionNoMatch = 0xC000_0212
-    case transactionResponded = 0xC000_0213
-    case transactionInvalidID = 0xC000_0214
-    case transactionInvalidType = 0xC000_0215
-    case notServerSession = 0xC000_0216
-    case notClientSession = 0xC000_0217
-    case cannotLoadRegistryFile = 0xC000_0218
-    case debugAttachFailed = 0xC000_0219
-    case systemProcessTerminated = 0xC000_021A
-    case dataNotAccepted = 0xC000_021B
-    case noBrowserServersFound = 0xC000_021C
-    case vdmHardError = 0xC000_021D
-    case driverCancelTimeout = 0xC000_021E
-    case replyMessageMismatch = 0xC000_021F
-    case mappedAlignment = 0xC000_0220
-    case imageChecksumMismatch = 0xC000_0221
-    case lostWritebehindData = 0xC000_0222
-    case clientServerParametersInvalid = 0xC000_0223
-    case passwordMustChange = 0xC000_0224
-    case notFound = 0xC000_0225
-    case notTinyStream = 0xC000_0226
-    case recoveryFailure = 0xC000_0227
-    case stackOverflowRead = 0xC000_0228
-    case failCheck = 0xC000_0229
-    case duplicateObjectid = 0xC000_022A
-    case objectidExists = 0xC000_022B
-    case convertToLarge = 0xC000_022C
-    case retry = 0xC000_022D
-    case foundOutOfScope = 0xC000_022E
-    case allocateBucket = 0xC000_022F
-    case propsetNotFound = 0xC000_0230
-    case marshallOverflow = 0xC000_0231
-    case invalidVariant = 0xC000_0232
-    case domainControllerNotFound = 0xC000_0233
-    case accountLockedOut = 0xC000_0234
-    case handleNotClosable = 0xC000_0235
-    case connectionRefused = 0xC000_0236
-    case gracefulDisconnect = 0xC000_0237
-    case addressAlreadyAssociated = 0xC000_0238
-    case addressNotAssociated = 0xC000_0239
-    case connectionInvalid = 0xC000_023A
-    case connectionActive = 0xC000_023B
-    case networkUnreachable = 0xC000_023C
-    case hostUnreachable = 0xC000_023D
-    case protocolUnreachable = 0xC000_023E
-    case portUnreachable = 0xC000_023F
-    case requestAborted = 0xC000_0240
-    case connectionAborted = 0xC000_0241
-    case badCompressionBuffer = 0xC000_0242
-    case userMappedFile = 0xC000_0243
-    case auditFailed = 0xC000_0244
-    case timerResolutionNotSet = 0xC000_0245
-    case connectionCountLimit = 0xC000_0246
-    case loginTimeRestriction = 0xC000_0247
-    case loginWkstaRestriction = 0xC000_0248
-    case imageMpUpMismatch = 0xC000_0249
-    case insufficientLogonInfo = 0xC000_0250
-    case badDllEntrypoint = 0xC000_0251
-    case badServiceEntrypoint = 0xC000_0252
-    case lpcReplyLost = 0xC000_0253
-    case ipAddressConflict1 = 0xC000_0254
-    case ipAddressConflict2 = 0xC000_0255
-    case registryQuotaLimit = 0xC000_0256
-    case pathNotCovered = 0xC000_0257
-    case noCallbackActive = 0xC000_0258
-    case licenseQuotaExceeded = 0xC000_0259
-    case pwdTooShort = 0xC000_025A
-    case pwdTooRecent = 0xC000_025B
-    case pwdHistoryConflict = 0xC000_025C
-    case plugplayNoDevice = 0xC000_025E
-    case unsupportedCompression = 0xC000_025F
-    case invalidHwProfile = 0xC000_0260
-    case invalidPlugplayDevicePath = 0xC000_0261
-    case driverOrdinalNotFound = 0xC000_0262
-    case driverEntrypointNotFound = 0xC000_0263
-    case resourceNotOwned = 0xC000_0264
-    case tooManyLinks = 0xC000_0265
-    case quotaListInconsistent = 0xC000_0266
-    case fileIsOffline = 0xC000_0267
-    case volumeDismounted = 0xC000_026E
-    case notAReparsePoint = 0xC000_0275
-    case ioReparseTagInvalid = 0xC000_0276
-    case ioReparseTagMismatch = 0xC000_0277
-    case ioReparseDataInvalid = 0xC000_0278
-    case ioReparseTagNotHandled = 0xC000_0279
-    case reparsePointNotResolved = 0xC000_0280
-    case directoryIsAReparsePoint = 0xC000_0281
-    case serverUnavailable = 0xC000_0466
-    case bufferOverflow = 0x8000_0005
-    case stoppedOnSymlink = 0x8000_002D
-
-    /// The server could not list the changes for a directory watcher, typically because there were too many to fit
-    /// in its reply. The watcher ends with this status; re-read the directory and watch it again.
-    case notifyEnumDir = 0x0000_010C
-
-    public var name: String {
-        switch self {
-        case .success:
-            "SMB2_STATUS_SUCCESS"
-        case .shutdown:
-            "SMB2_STATUS_SHUTDOWN"
-        case .pending:
-            "SMB2_STATUS_PENDING"
-        case .smbBadFid:
-            "SMB2_STATUS_SMB_BAD_FID"
-        case .noMoreFiles:
-            "SMB2_STATUS_NO_MORE_FILES"
-        case .unsuccessful:
-            "SMB2_STATUS_UNSUCCESSFUL"
-        case .notImplemented:
-            "SMB2_STATUS_NOT_IMPLEMENTED"
-        case .invalidInfoClass:
-            "SMB2_STATUS_INVALID_INFO_CLASS"
-        case .infoLengthMismatch:
-            "SMB2_STATUS_INFO_LENGTH_MISMATCH"
-        case .accessViolation:
-            "SMB2_STATUS_ACCESS_VIOLATION"
-        case .inPageError:
-            "SMB2_STATUS_IN_PAGE_ERROR"
-        case .pagefileQuota:
-            "SMB2_STATUS_PAGEFILE_QUOTA"
-        case .invalidHandle:
-            "SMB2_STATUS_INVALID_HANDLE"
-        case .badInitialStack:
-            "SMB2_STATUS_BAD_INITIAL_STACK"
-        case .badInitialPc:
-            "SMB2_STATUS_BAD_INITIAL_PC"
-        case .invalidCid:
-            "SMB2_STATUS_INVALID_CID"
-        case .timerNotCanceled:
-            "SMB2_STATUS_TIMER_NOT_CANCELED"
-        case .invalidParameter:
-            "SMB2_STATUS_INVALID_PARAMETER"
-        case .noSuchDevice:
-            "SMB2_STATUS_NO_SUCH_DEVICE"
-        case .noSuchFile:
-            "SMB2_STATUS_NO_SUCH_FILE"
-        case .invalidDeviceRequest:
-            "SMB2_STATUS_INVALID_DEVICE_REQUEST"
-        case .endOfFile:
-            "SMB2_STATUS_END_OF_FILE"
-        case .wrongVolume:
-            "SMB2_STATUS_WRONG_VOLUME"
-        case .noMediaInDevice:
-            "SMB2_STATUS_NO_MEDIA_IN_DEVICE"
-        case .unrecognizedMedia:
-            "SMB2_STATUS_UNRECOGNIZED_MEDIA"
-        case .nonexistentSector:
-            "SMB2_STATUS_NONEXISTENT_SECTOR"
-        case .moreProcessingRequired:
-            "SMB2_STATUS_MORE_PROCESSING_REQUIRED"
-        case .noMemory:
-            "SMB2_STATUS_NO_MEMORY"
-        case .conflictingAddresses:
-            "SMB2_STATUS_CONFLICTING_ADDRESSES"
-        case .notMappedView:
-            "SMB2_STATUS_NOT_MAPPED_VIEW"
-        case .unableToFreeVm:
-            "SMB2_STATUS_UNABLE_TO_FREE_VM"
-        case .unableToDeleteSection:
-            "SMB2_STATUS_UNABLE_TO_DELETE_SECTION"
-        case .invalidSystemService:
-            "SMB2_STATUS_INVALID_SYSTEM_SERVICE"
-        case .illegalInstruction:
-            "SMB2_STATUS_ILLEGAL_INSTRUCTION"
-        case .invalidLockSequence:
-            "SMB2_STATUS_INVALID_LOCK_SEQUENCE"
-        case .invalidViewSize:
-            "SMB2_STATUS_INVALID_VIEW_SIZE"
-        case .invalidFileForSection:
-            "SMB2_STATUS_INVALID_FILE_FOR_SECTION"
-        case .alreadyCommitted:
-            "SMB2_STATUS_ALREADY_COMMITTED"
-        case .accessDenied:
-            "SMB2_STATUS_ACCESS_DENIED"
-        case .bufferTooSmall:
-            "SMB2_STATUS_BUFFER_TOO_SMALL"
-        case .objectTypeMismatch:
-            "SMB2_STATUS_OBJECT_TYPE_MISMATCH"
-        case .noncontinuableException:
-            "SMB2_STATUS_NONCONTINUABLE_EXCEPTION"
-        case .invalidDisposition:
-            "SMB2_STATUS_INVALID_DISPOSITION"
-        case .unwind:
-            "SMB2_STATUS_UNWIND"
-        case .badStack:
-            "SMB2_STATUS_BAD_STACK"
-        case .invalidUnwindTarget:
-            "SMB2_STATUS_INVALID_UNWIND_TARGET"
-        case .notLocked:
-            "SMB2_STATUS_NOT_LOCKED"
-        case .parityError:
-            "SMB2_STATUS_PARITY_ERROR"
-        case .unableToDecommitVm:
-            "SMB2_STATUS_UNABLE_TO_DECOMMIT_VM"
-        case .notCommitted:
-            "SMB2_STATUS_NOT_COMMITTED"
-        case .invalidPortAttributes:
-            "SMB2_STATUS_INVALID_PORT_ATTRIBUTES"
-        case .portMessageTooLong:
-            "SMB2_STATUS_PORT_MESSAGE_TOO_LONG"
-        case .invalidParameterMix:
-            "SMB2_STATUS_INVALID_PARAMETER_MIX"
-        case .invalidQuotaLower:
-            "SMB2_STATUS_INVALID_QUOTA_LOWER"
-        case .diskCorruptError:
-            "SMB2_STATUS_DISK_CORRUPT_ERROR"
-        case .objectNameInvalid:
-            "SMB2_STATUS_OBJECT_NAME_INVALID"
-        case .objectNameNotFound:
-            "SMB2_STATUS_OBJECT_NAME_NOT_FOUND"
-        case .objectNameCollision:
-            "SMB2_STATUS_OBJECT_NAME_COLLISION"
-        case .handleNotWaitable:
-            "SMB2_STATUS_HANDLE_NOT_WAITABLE"
-        case .portDisconnected:
-            "SMB2_STATUS_PORT_DISCONNECTED"
-        case .deviceAlreadyAttached:
-            "SMB2_STATUS_DEVICE_ALREADY_ATTACHED"
-        case .objectPathInvalid:
-            "SMB2_STATUS_OBJECT_PATH_INVALID"
-        case .objectPathNotFound:
-            "SMB2_STATUS_OBJECT_PATH_NOT_FOUND"
-        case .objectPathSyntaxBad:
-            "SMB2_STATUS_OBJECT_PATH_SYNTAX_BAD"
-        case .dataOverrun:
-            "SMB2_STATUS_DATA_OVERRUN"
-        case .dataLateError:
-            "SMB2_STATUS_DATA_LATE_ERROR"
-        case .dataError:
-            "SMB2_STATUS_DATA_ERROR"
-        case .crcError:
-            "SMB2_STATUS_CRC_ERROR"
-        case .sectionTooBig:
-            "SMB2_STATUS_SECTION_TOO_BIG"
-        case .portConnectionRefused:
-            "SMB2_STATUS_PORT_CONNECTION_REFUSED"
-        case .invalidPortHandle:
-            "SMB2_STATUS_INVALID_PORT_HANDLE"
-        case .sharingViolation:
-            "SMB2_STATUS_SHARING_VIOLATION"
-        case .quotaExceeded:
-            "SMB2_STATUS_QUOTA_EXCEEDED"
-        case .invalidPageProtection:
-            "SMB2_STATUS_INVALID_PAGE_PROTECTION"
-        case .mutantNotOwned:
-            "SMB2_STATUS_MUTANT_NOT_OWNED"
-        case .semaphoreLimitExceeded:
-            "SMB2_STATUS_SEMAPHORE_LIMIT_EXCEEDED"
-        case .portAlreadySet:
-            "SMB2_STATUS_PORT_ALREADY_SET"
-        case .sectionNotImage:
-            "SMB2_STATUS_SECTION_NOT_IMAGE"
-        case .suspendCountExceeded:
-            "SMB2_STATUS_SUSPEND_COUNT_EXCEEDED"
-        case .threadIsTerminating:
-            "SMB2_STATUS_THREAD_IS_TERMINATING"
-        case .badWorkingSetLimit:
-            "SMB2_STATUS_BAD_WORKING_SET_LIMIT"
-        case .incompatibleFileMap:
-            "SMB2_STATUS_INCOMPATIBLE_FILE_MAP"
-        case .sectionProtection:
-            "SMB2_STATUS_SECTION_PROTECTION"
-        case .easNotSupported:
-            "SMB2_STATUS_EAS_NOT_SUPPORTED"
-        case .eaTooLarge:
-            "SMB2_STATUS_EA_TOO_LARGE"
-        case .nonexistentEaEntry:
-            "SMB2_STATUS_NONEXISTENT_EA_ENTRY"
-        case .noEasOnFile:
-            "SMB2_STATUS_NO_EAS_ON_FILE"
-        case .eaCorruptError:
-            "SMB2_STATUS_EA_CORRUPT_ERROR"
-        case .fileLockConflict:
-            "SMB2_STATUS_FILE_LOCK_CONFLICT"
-        case .lockNotGranted:
-            "SMB2_STATUS_LOCK_NOT_GRANTED"
-        case .deletePending:
-            "SMB2_STATUS_DELETE_PENDING"
-        case .ctlFileNotSupported:
-            "SMB2_STATUS_CTL_FILE_NOT_SUPPORTED"
-        case .unknownRevision:
-            "SMB2_STATUS_UNKNOWN_REVISION"
-        case .revisionMismatch:
-            "SMB2_STATUS_REVISION_MISMATCH"
-        case .invalidOwner:
-            "SMB2_STATUS_INVALID_OWNER"
-        case .invalidPrimaryGroup:
-            "SMB2_STATUS_INVALID_PRIMARY_GROUP"
-        case .noImpersonationToken:
-            "SMB2_STATUS_NO_IMPERSONATION_TOKEN"
-        case .cantDisableMandatory:
-            "SMB2_STATUS_CANT_DISABLE_MANDATORY"
-        case .noLogonServers:
-            "SMB2_STATUS_NO_LOGON_SERVERS"
-        case .noSuchLogonSession:
-            "SMB2_STATUS_NO_SUCH_LOGON_SESSION"
-        case .noSuchPrivilege:
-            "SMB2_STATUS_NO_SUCH_PRIVILEGE"
-        case .privilegeNotHeld:
-            "SMB2_STATUS_PRIVILEGE_NOT_HELD"
-        case .invalidAccountName:
-            "SMB2_STATUS_INVALID_ACCOUNT_NAME"
-        case .userExists:
-            "SMB2_STATUS_USER_EXISTS"
-        case .noSuchUser:
-            "SMB2_STATUS_NO_SUCH_USER"
-        case .groupExists:
-            "SMB2_STATUS_GROUP_EXISTS"
-        case .noSuchGroup:
-            "SMB2_STATUS_NO_SUCH_GROUP"
-        case .memberInGroup:
-            "SMB2_STATUS_MEMBER_IN_GROUP"
-        case .memberNotInGroup:
-            "SMB2_STATUS_MEMBER_NOT_IN_GROUP"
-        case .lastAdmin:
-            "SMB2_STATUS_LAST_ADMIN"
-        case .wrongPassword:
-            "SMB2_STATUS_WRONG_PASSWORD"
-        case .illFormedPassword:
-            "SMB2_STATUS_ILL_FORMED_PASSWORD"
-        case .passwordRestriction:
-            "SMB2_STATUS_PASSWORD_RESTRICTION"
-        case .logonFailure:
-            "SMB2_STATUS_LOGON_FAILURE"
-        case .accountRestriction:
-            "SMB2_STATUS_ACCOUNT_RESTRICTION"
-        case .invalidLogonHours:
-            "SMB2_STATUS_INVALID_LOGON_HOURS"
-        case .invalidWorkstation:
-            "SMB2_STATUS_INVALID_WORKSTATION"
-        case .passwordExpired:
-            "SMB2_STATUS_PASSWORD_EXPIRED"
-        case .accountDisabled:
-            "SMB2_STATUS_ACCOUNT_DISABLED"
-        case .noneMapped:
-            "SMB2_STATUS_NONE_MAPPED"
-        case .tooManyLuidsRequested:
-            "SMB2_STATUS_TOO_MANY_LUIDS_REQUESTED"
-        case .luidsExhausted:
-            "SMB2_STATUS_LUIDS_EXHAUSTED"
-        case .invalidSubAuthority:
-            "SMB2_STATUS_INVALID_SUB_AUTHORITY"
-        case .invalidAcl:
-            "SMB2_STATUS_INVALID_ACL"
-        case .invalidSid:
-            "SMB2_STATUS_INVALID_SID"
-        case .invalidSecurityDescr:
-            "SMB2_STATUS_INVALID_SECURITY_DESCR"
-        case .procedureNotFound:
-            "SMB2_STATUS_PROCEDURE_NOT_FOUND"
-        case .invalidImageFormat:
-            "SMB2_STATUS_INVALID_IMAGE_FORMAT"
-        case .noToken:
-            "SMB2_STATUS_NO_TOKEN"
-        case .badInheritanceAcl:
-            "SMB2_STATUS_BAD_INHERITANCE_ACL"
-        case .rangeNotLocked:
-            "SMB2_STATUS_RANGE_NOT_LOCKED"
-        case .diskFull:
-            "SMB2_STATUS_DISK_FULL"
-        case .serverDisabled:
-            "SMB2_STATUS_SERVER_DISABLED"
-        case .serverNotDisabled:
-            "SMB2_STATUS_SERVER_NOT_DISABLED"
-        case .tooManyGuidsRequested:
-            "SMB2_STATUS_TOO_MANY_GUIDS_REQUESTED"
-        case .guidsExhausted:
-            "SMB2_STATUS_GUIDS_EXHAUSTED"
-        case .invalidIDAuthority:
-            "SMB2_STATUS_INVALID_ID_AUTHORITY"
-        case .agentsExhausted:
-            "SMB2_STATUS_AGENTS_EXHAUSTED"
-        case .invalidVolumeLabel:
-            "SMB2_STATUS_INVALID_VOLUME_LABEL"
-        case .sectionNotExtended:
-            "SMB2_STATUS_SECTION_NOT_EXTENDED"
-        case .notMappedData:
-            "SMB2_STATUS_NOT_MAPPED_DATA"
-        case .resourceDataNotFound:
-            "SMB2_STATUS_RESOURCE_DATA_NOT_FOUND"
-        case .resourceTypeNotFound:
-            "SMB2_STATUS_RESOURCE_TYPE_NOT_FOUND"
-        case .resourceNameNotFound:
-            "SMB2_STATUS_RESOURCE_NAME_NOT_FOUND"
-        case .arrayBoundsExceeded:
-            "SMB2_STATUS_ARRAY_BOUNDS_EXCEEDED"
-        case .floatDenormalOperand:
-            "SMB2_STATUS_FLOAT_DENORMAL_OPERAND"
-        case .floatDivideByZero:
-            "SMB2_STATUS_FLOAT_DIVIDE_BY_ZERO"
-        case .floatInexactResult:
-            "SMB2_STATUS_FLOAT_INEXACT_RESULT"
-        case .floatInvalidOperation:
-            "SMB2_STATUS_FLOAT_INVALID_OPERATION"
-        case .floatOverflow:
-            "SMB2_STATUS_FLOAT_OVERFLOW"
-        case .floatStackCheck:
-            "SMB2_STATUS_FLOAT_STACK_CHECK"
-        case .floatUnderflow:
-            "SMB2_STATUS_FLOAT_UNDERFLOW"
-        case .integerDivideByZero:
-            "SMB2_STATUS_INTEGER_DIVIDE_BY_ZERO"
-        case .integerOverflow:
-            "SMB2_STATUS_INTEGER_OVERFLOW"
-        case .privilegedInstruction:
-            "SMB2_STATUS_PRIVILEGED_INSTRUCTION"
-        case .tooManyPagingFiles:
-            "SMB2_STATUS_TOO_MANY_PAGING_FILES"
-        case .fileInvalid:
-            "SMB2_STATUS_FILE_INVALID"
-        case .allottedSpaceExceeded:
-            "SMB2_STATUS_ALLOTTED_SPACE_EXCEEDED"
-        case .insufficientResources:
-            "SMB2_STATUS_INSUFFICIENT_RESOURCES"
-        case .dfsExitPathFound:
-            "SMB2_STATUS_DFS_EXIT_PATH_FOUND"
-        case .deviceDataError:
-            "SMB2_STATUS_DEVICE_DATA_ERROR"
-        case .deviceNotConnected:
-            "SMB2_STATUS_DEVICE_NOT_CONNECTED"
-        case .devicePowerFailure:
-            "SMB2_STATUS_DEVICE_POWER_FAILURE"
-        case .freeVmNotAtBase:
-            "SMB2_STATUS_FREE_VM_NOT_AT_BASE"
-        case .memoryNotAllocated:
-            "SMB2_STATUS_MEMORY_NOT_ALLOCATED"
-        case .workingSetQuota:
-            "SMB2_STATUS_WORKING_SET_QUOTA"
-        case .mediaWriteProtected:
-            "SMB2_STATUS_MEDIA_WRITE_PROTECTED"
-        case .deviceNotReady:
-            "SMB2_STATUS_DEVICE_NOT_READY"
-        case .invalidGroupAttributes:
-            "SMB2_STATUS_INVALID_GROUP_ATTRIBUTES"
-        case .badImpersonationLevel:
-            "SMB2_STATUS_BAD_IMPERSONATION_LEVEL"
-        case .cantOpenAnonymous:
-            "SMB2_STATUS_CANT_OPEN_ANONYMOUS"
-        case .badValidationClass:
-            "SMB2_STATUS_BAD_VALIDATION_CLASS"
-        case .badTokenType:
-            "SMB2_STATUS_BAD_TOKEN_TYPE"
-        case .badMasterBootRecord:
-            "SMB2_STATUS_BAD_MASTER_BOOT_RECORD"
-        case .instructionMisalignment:
-            "SMB2_STATUS_INSTRUCTION_MISALIGNMENT"
-        case .instanceNotAvailable:
-            "SMB2_STATUS_INSTANCE_NOT_AVAILABLE"
-        case .pipeNotAvailable:
-            "SMB2_STATUS_PIPE_NOT_AVAILABLE"
-        case .invalidPipeState:
-            "SMB2_STATUS_INVALID_PIPE_STATE"
-        case .pipeBusy:
-            "SMB2_STATUS_PIPE_BUSY"
-        case .illegalFunction:
-            "SMB2_STATUS_ILLEGAL_FUNCTION"
-        case .pipeDisconnected:
-            "SMB2_STATUS_PIPE_DISCONNECTED"
-        case .pipeClosing:
-            "SMB2_STATUS_PIPE_CLOSING"
-        case .pipeConnected:
-            "SMB2_STATUS_PIPE_CONNECTED"
-        case .pipeListening:
-            "SMB2_STATUS_PIPE_LISTENING"
-        case .invalidReadMode:
-            "SMB2_STATUS_INVALID_READ_MODE"
-        case .ioTimeout:
-            "SMB2_STATUS_IO_TIMEOUT"
-        case .fileForcedClosed:
-            "SMB2_STATUS_FILE_FORCED_CLOSED"
-        case .profilingNotStarted:
-            "SMB2_STATUS_PROFILING_NOT_STARTED"
-        case .profilingNotStopped:
-            "SMB2_STATUS_PROFILING_NOT_STOPPED"
-        case .couldNotInterpret:
-            "SMB2_STATUS_COULD_NOT_INTERPRET"
-        case .fileIsADirectory:
-            "SMB2_STATUS_FILE_IS_A_DIRECTORY"
-        case .notSupported:
-            "SMB2_STATUS_NOT_SUPPORTED"
-        case .remoteNotListening:
-            "SMB2_STATUS_REMOTE_NOT_LISTENING"
-        case .duplicateName:
-            "SMB2_STATUS_DUPLICATE_NAME"
-        case .badNetworkPath:
-            "SMB2_STATUS_BAD_NETWORK_PATH"
-        case .networkBusy:
-            "SMB2_STATUS_NETWORK_BUSY"
-        case .deviceDoesNotExist:
-            "SMB2_STATUS_DEVICE_DOES_NOT_EXIST"
-        case .tooManyCommands:
-            "SMB2_STATUS_TOO_MANY_COMMANDS"
-        case .adapterHardwareError:
-            "SMB2_STATUS_ADAPTER_HARDWARE_ERROR"
-        case .invalidNetworkResponse:
-            "SMB2_STATUS_INVALID_NETWORK_RESPONSE"
-        case .unexpectedNetworkError:
-            "SMB2_STATUS_UNEXPECTED_NETWORK_ERROR"
-        case .badRemoteAdapter:
-            "SMB2_STATUS_BAD_REMOTE_ADAPTER"
-        case .printQueueFull:
-            "SMB2_STATUS_PRINT_QUEUE_FULL"
-        case .noSpoolSpace:
-            "SMB2_STATUS_NO_SPOOL_SPACE"
-        case .printCancelled:
-            "SMB2_STATUS_PRINT_CANCELLED"
-        case .networkNameDeleted:
-            "SMB2_STATUS_NETWORK_NAME_DELETED"
-        case .networkAccessDenied:
-            "SMB2_STATUS_NETWORK_ACCESS_DENIED"
-        case .badDeviceType:
-            "SMB2_STATUS_BAD_DEVICE_TYPE"
-        case .badNetworkName:
-            "SMB2_STATUS_BAD_NETWORK_NAME"
-        case .tooManyNames:
-            "SMB2_STATUS_TOO_MANY_NAMES"
-        case .tooManySessions:
-            "SMB2_STATUS_TOO_MANY_SESSIONS"
-        case .sharingPaused:
-            "SMB2_STATUS_SHARING_PAUSED"
-        case .requestNotAccepted:
-            "SMB2_STATUS_REQUEST_NOT_ACCEPTED"
-        case .redirectorPaused:
-            "SMB2_STATUS_REDIRECTOR_PAUSED"
-        case .netWriteFault:
-            "SMB2_STATUS_NET_WRITE_FAULT"
-        case .profilingAtLimit:
-            "SMB2_STATUS_PROFILING_AT_LIMIT"
-        case .notSameDevice:
-            "SMB2_STATUS_NOT_SAME_DEVICE"
-        case .fileRenamed:
-            "SMB2_STATUS_FILE_RENAMED"
-        case .virtualCircuitClosed:
-            "SMB2_STATUS_VIRTUAL_CIRCUIT_CLOSED"
-        case .noSecurityOnObject:
-            "SMB2_STATUS_NO_SECURITY_ON_OBJECT"
-        case .cantWait:
-            "SMB2_STATUS_CANT_WAIT"
-        case .pipeEmpty:
-            "SMB2_STATUS_PIPE_EMPTY"
-        case .cantAccessDomainInfo:
-            "SMB2_STATUS_CANT_ACCESS_DOMAIN_INFO"
-        case .cantTerminateSelf:
-            "SMB2_STATUS_CANT_TERMINATE_SELF"
-        case .invalidServerState:
-            "SMB2_STATUS_INVALID_SERVER_STATE"
-        case .invalidDomainState:
-            "SMB2_STATUS_INVALID_DOMAIN_STATE"
-        case .invalidDomainRole:
-            "SMB2_STATUS_INVALID_DOMAIN_ROLE"
-        case .noSuchDomain:
-            "SMB2_STATUS_NO_SUCH_DOMAIN"
-        case .domainExists:
-            "SMB2_STATUS_DOMAIN_EXISTS"
-        case .domainLimitExceeded:
-            "SMB2_STATUS_DOMAIN_LIMIT_EXCEEDED"
-        case .oplockNotGranted:
-            "SMB2_STATUS_OPLOCK_NOT_GRANTED"
-        case .invalidOplockProtocol:
-            "SMB2_STATUS_INVALID_OPLOCK_PROTOCOL"
-        case .internalDbCorruption:
-            "SMB2_STATUS_INTERNAL_DB_CORRUPTION"
-        case .internalError:
-            "SMB2_STATUS_INTERNAL_ERROR"
-        case .genericNotMapped:
-            "SMB2_STATUS_GENERIC_NOT_MAPPED"
-        case .badDescriptorFormat:
-            "SMB2_STATUS_BAD_DESCRIPTOR_FORMAT"
-        case .invalidUserBuffer:
-            "SMB2_STATUS_INVALID_USER_BUFFER"
-        case .unexpectedIoError:
-            "SMB2_STATUS_UNEXPECTED_IO_ERROR"
-        case .unexpectedMmCreateErr:
-            "SMB2_STATUS_UNEXPECTED_MM_CREATE_ERR"
-        case .unexpectedMmMapError:
-            "SMB2_STATUS_UNEXPECTED_MM_MAP_ERROR"
-        case .unexpectedMmExtendErr:
-            "SMB2_STATUS_UNEXPECTED_MM_EXTEND_ERR"
-        case .notLogonProcess:
-            "SMB2_STATUS_NOT_LOGON_PROCESS"
-        case .logonSessionExists:
-            "SMB2_STATUS_LOGON_SESSION_EXISTS"
-        case .invalidParameter1:
-            "SMB2_STATUS_INVALID_PARAMETER_1"
-        case .invalidParameter2:
-            "SMB2_STATUS_INVALID_PARAMETER_2"
-        case .invalidParameter3:
-            "SMB2_STATUS_INVALID_PARAMETER_3"
-        case .invalidParameter4:
-            "SMB2_STATUS_INVALID_PARAMETER_4"
-        case .invalidParameter5:
-            "SMB2_STATUS_INVALID_PARAMETER_5"
-        case .invalidParameter6:
-            "SMB2_STATUS_INVALID_PARAMETER_6"
-        case .invalidParameter7:
-            "SMB2_STATUS_INVALID_PARAMETER_7"
-        case .invalidParameter8:
-            "SMB2_STATUS_INVALID_PARAMETER_8"
-        case .invalidParameter9:
-            "SMB2_STATUS_INVALID_PARAMETER_9"
-        case .invalidParameter10:
-            "SMB2_STATUS_INVALID_PARAMETER_10"
-        case .invalidParameter11:
-            "SMB2_STATUS_INVALID_PARAMETER_11"
-        case .invalidParameter12:
-            "SMB2_STATUS_INVALID_PARAMETER_12"
-        case .redirectorNotStarted:
-            "SMB2_STATUS_REDIRECTOR_NOT_STARTED"
-        case .redirectorStarted:
-            "SMB2_STATUS_REDIRECTOR_STARTED"
-        case .stackOverflow:
-            "SMB2_STATUS_STACK_OVERFLOW"
-        case .noSuchPackage:
-            "SMB2_STATUS_NO_SUCH_PACKAGE"
-        case .badFunctionTable:
-            "SMB2_STATUS_BAD_FUNCTION_TABLE"
-        case .directoryNotEmpty:
-            "SMB2_STATUS_DIRECTORY_NOT_EMPTY"
-        case .fileCorruptError:
-            "SMB2_STATUS_FILE_CORRUPT_ERROR"
-        case .notADirectory:
-            "SMB2_STATUS_NOT_A_DIRECTORY"
-        case .badLogonSessionState:
-            "SMB2_STATUS_BAD_LOGON_SESSION_STATE"
-        case .logonSessionCollision:
-            "SMB2_STATUS_LOGON_SESSION_COLLISION"
-        case .nameTooLong:
-            "SMB2_STATUS_NAME_TOO_LONG"
-        case .filesOpen:
-            "SMB2_STATUS_FILES_OPEN"
-        case .connectionInUse:
-            "SMB2_STATUS_CONNECTION_IN_USE"
-        case .messageNotFound:
-            "SMB2_STATUS_MESSAGE_NOT_FOUND"
-        case .processIsTerminating:
-            "SMB2_STATUS_PROCESS_IS_TERMINATING"
-        case .invalidLogonType:
-            "SMB2_STATUS_INVALID_LOGON_TYPE"
-        case .noGuidTranslation:
-            "SMB2_STATUS_NO_GUID_TRANSLATION"
-        case .cannotImpersonate:
-            "SMB2_STATUS_CANNOT_IMPERSONATE"
-        case .imageAlreadyLoaded:
-            "SMB2_STATUS_IMAGE_ALREADY_LOADED"
-        case .abiosNotPresent:
-            "SMB2_STATUS_ABIOS_NOT_PRESENT"
-        case .abiosLidNotExist:
-            "SMB2_STATUS_ABIOS_LID_NOT_EXIST"
-        case .abiosLidAlreadyOwned:
-            "SMB2_STATUS_ABIOS_LID_ALREADY_OWNED"
-        case .abiosNotLidOwner:
-            "SMB2_STATUS_ABIOS_NOT_LID_OWNER"
-        case .abiosInvalidCommand:
-            "SMB2_STATUS_ABIOS_INVALID_COMMAND"
-        case .abiosInvalidLid:
-            "SMB2_STATUS_ABIOS_INVALID_LID"
-        case .abiosSelectorNotAvailable:
-            "SMB2_STATUS_ABIOS_SELECTOR_NOT_AVAILABLE"
-        case .abiosInvalidSelector:
-            "SMB2_STATUS_ABIOS_INVALID_SELECTOR"
-        case .noLdt:
-            "SMB2_STATUS_NO_LDT"
-        case .invalidLdtSize:
-            "SMB2_STATUS_INVALID_LDT_SIZE"
-        case .invalidLdtOffset:
-            "SMB2_STATUS_INVALID_LDT_OFFSET"
-        case .invalidLdtDescriptor:
-            "SMB2_STATUS_INVALID_LDT_DESCRIPTOR"
-        case .invalidImageNeFormat:
-            "SMB2_STATUS_INVALID_IMAGE_NE_FORMAT"
-        case .rxactInvalidState:
-            "SMB2_STATUS_RXACT_INVALID_STATE"
-        case .rxactCommitFailure:
-            "SMB2_STATUS_RXACT_COMMIT_FAILURE"
-        case .mappedFileSizeZero:
-            "SMB2_STATUS_MAPPED_FILE_SIZE_ZERO"
-        case .tooManyOpenedFiles:
-            "SMB2_STATUS_TOO_MANY_OPENED_FILES"
-        case .cancelled:
-            "SMB2_STATUS_CANCELLED"
-        case .cannotDelete:
-            "SMB2_STATUS_CANNOT_DELETE"
-        case .invalidComputerName:
-            "SMB2_STATUS_INVALID_COMPUTER_NAME"
-        case .fileDeleted:
-            "SMB2_STATUS_FILE_DELETED"
-        case .specialAccount:
-            "SMB2_STATUS_SPECIAL_ACCOUNT"
-        case .specialGroup:
-            "SMB2_STATUS_SPECIAL_GROUP"
-        case .specialUser:
-            "SMB2_STATUS_SPECIAL_USER"
-        case .membersPrimaryGroup:
-            "SMB2_STATUS_MEMBERS_PRIMARY_GROUP"
-        case .fileClosed:
-            "SMB2_STATUS_FILE_CLOSED"
-        case .tooManyThreads:
-            "SMB2_STATUS_TOO_MANY_THREADS"
-        case .threadNotInProcess:
-            "SMB2_STATUS_THREAD_NOT_IN_PROCESS"
-        case .tokenAlreadyInUse:
-            "SMB2_STATUS_TOKEN_ALREADY_IN_USE"
-        case .pagefileQuotaExceeded:
-            "SMB2_STATUS_PAGEFILE_QUOTA_EXCEEDED"
-        case .commitmentLimit:
-            "SMB2_STATUS_COMMITMENT_LIMIT"
-        case .invalidImageLeFormat:
-            "SMB2_STATUS_INVALID_IMAGE_LE_FORMAT"
-        case .invalidImageNotMz:
-            "SMB2_STATUS_INVALID_IMAGE_NOT_MZ"
-        case .invalidImageProtect:
-            "SMB2_STATUS_INVALID_IMAGE_PROTECT"
-        case .invalidImageWin16:
-            "SMB2_STATUS_INVALID_IMAGE_WIN_16"
-        case .logonServerConflict:
-            "SMB2_STATUS_LOGON_SERVER_CONFLICT"
-        case .timeDifferenceAtDc:
-            "SMB2_STATUS_TIME_DIFFERENCE_AT_DC"
-        case .synchronizationRequired:
-            "SMB2_STATUS_SYNCHRONIZATION_REQUIRED"
-        case .dllNotFound:
-            "SMB2_STATUS_DLL_NOT_FOUND"
-        case .openFailed:
-            "SMB2_STATUS_OPEN_FAILED"
-        case .ioPrivilegeFailed:
-            "SMB2_STATUS_IO_PRIVILEGE_FAILED"
-        case .ordinalNotFound:
-            "SMB2_STATUS_ORDINAL_NOT_FOUND"
-        case .entrypointNotFound:
-            "SMB2_STATUS_ENTRYPOINT_NOT_FOUND"
-        case .controlCExit:
-            "SMB2_STATUS_CONTROL_C_EXIT"
-        case .localDisconnect:
-            "SMB2_STATUS_LOCAL_DISCONNECT"
-        case .remoteDisconnect:
-            "SMB2_STATUS_REMOTE_DISCONNECT"
-        case .remoteResources:
-            "SMB2_STATUS_REMOTE_RESOURCES"
-        case .linkFailed:
-            "SMB2_STATUS_LINK_FAILED"
-        case .linkTimeout:
-            "SMB2_STATUS_LINK_TIMEOUT"
-        case .invalidConnection:
-            "SMB2_STATUS_INVALID_CONNECTION"
-        case .invalidAddress:
-            "SMB2_STATUS_INVALID_ADDRESS"
-        case .dllInitFailed:
-            "SMB2_STATUS_DLL_INIT_FAILED"
-        case .missingSystemfile:
-            "SMB2_STATUS_MISSING_SYSTEMFILE"
-        case .unhandledException:
-            "SMB2_STATUS_UNHANDLED_EXCEPTION"
-        case .appInitFailure:
-            "SMB2_STATUS_APP_INIT_FAILURE"
-        case .pagefileCreateFailed:
-            "SMB2_STATUS_PAGEFILE_CREATE_FAILED"
-        case .noPagefile:
-            "SMB2_STATUS_NO_PAGEFILE"
-        case .invalidLevel:
-            "SMB2_STATUS_INVALID_LEVEL"
-        case .wrongPasswordCore:
-            "SMB2_STATUS_WRONG_PASSWORD_CORE"
-        case .illegalFloatContext:
-            "SMB2_STATUS_ILLEGAL_FLOAT_CONTEXT"
-        case .pipeBroken:
-            "SMB2_STATUS_PIPE_BROKEN"
-        case .registryCorrupt:
-            "SMB2_STATUS_REGISTRY_CORRUPT"
-        case .registryIoFailed:
-            "SMB2_STATUS_REGISTRY_IO_FAILED"
-        case .noEventPair:
-            "SMB2_STATUS_NO_EVENT_PAIR"
-        case .unrecognizedVolume:
-            "SMB2_STATUS_UNRECOGNIZED_VOLUME"
-        case .serialNoDeviceInited:
-            "SMB2_STATUS_SERIAL_NO_DEVICE_INITED"
-        case .noSuchAlias:
-            "SMB2_STATUS_NO_SUCH_ALIAS"
-        case .memberNotInAlias:
-            "SMB2_STATUS_MEMBER_NOT_IN_ALIAS"
-        case .memberInAlias:
-            "SMB2_STATUS_MEMBER_IN_ALIAS"
-        case .aliasExists:
-            "SMB2_STATUS_ALIAS_EXISTS"
-        case .logonNotGranted:
-            "SMB2_STATUS_LOGON_NOT_GRANTED"
-        case .tooManySecrets:
-            "SMB2_STATUS_TOO_MANY_SECRETS"
-        case .secretTooLong:
-            "SMB2_STATUS_SECRET_TOO_LONG"
-        case .internalDbError:
-            "SMB2_STATUS_INTERNAL_DB_ERROR"
-        case .fullscreenMode:
-            "SMB2_STATUS_FULLSCREEN_MODE"
-        case .tooManyContextIDs:
-            "SMB2_STATUS_TOO_MANY_CONTEXT_IDS"
-        case .logonTypeNotGranted:
-            "SMB2_STATUS_LOGON_TYPE_NOT_GRANTED"
-        case .notRegistryFile:
-            "SMB2_STATUS_NOT_REGISTRY_FILE"
-        case .ntCrossEncryptionRequired:
-            "SMB2_STATUS_NT_CROSS_ENCRYPTION_REQUIRED"
-        case .domainCtrlrConfigError:
-            "SMB2_STATUS_DOMAIN_CTRLR_CONFIG_ERROR"
-        case .ftMissingMember:
-            "SMB2_STATUS_FT_MISSING_MEMBER"
-        case .illFormedServiceEntry:
-            "SMB2_STATUS_ILL_FORMED_SERVICE_ENTRY"
-        case .illegalCharacter:
-            "SMB2_STATUS_ILLEGAL_CHARACTER"
-        case .unmappableCharacter:
-            "SMB2_STATUS_UNMAPPABLE_CHARACTER"
-        case .undefinedCharacter:
-            "SMB2_STATUS_UNDEFINED_CHARACTER"
-        case .floppyVolume:
-            "SMB2_STATUS_FLOPPY_VOLUME"
-        case .floppyIDMarkNotFound:
-            "SMB2_STATUS_FLOPPY_ID_MARK_NOT_FOUND"
-        case .floppyWrongCylinder:
-            "SMB2_STATUS_FLOPPY_WRONG_CYLINDER"
-        case .floppyUnknownError:
-            "SMB2_STATUS_FLOPPY_UNKNOWN_ERROR"
-        case .floppyBadRegisters:
-            "SMB2_STATUS_FLOPPY_BAD_REGISTERS"
-        case .diskRecalibrateFailed:
-            "SMB2_STATUS_DISK_RECALIBRATE_FAILED"
-        case .diskOperationFailed:
-            "SMB2_STATUS_DISK_OPERATION_FAILED"
-        case .diskResetFailed:
-            "SMB2_STATUS_DISK_RESET_FAILED"
-        case .sharedIrqBusy:
-            "SMB2_STATUS_SHARED_IRQ_BUSY"
-        case .ftOrphaning:
-            "SMB2_STATUS_FT_ORPHANING"
-        case .partitionFailure:
-            "SMB2_STATUS_PARTITION_FAILURE"
-        case .invalidBlockLength:
-            "SMB2_STATUS_INVALID_BLOCK_LENGTH"
-        case .deviceNotPartitioned:
-            "SMB2_STATUS_DEVICE_NOT_PARTITIONED"
-        case .unableToLockMedia:
-            "SMB2_STATUS_UNABLE_TO_LOCK_MEDIA"
-        case .unableToUnloadMedia:
-            "SMB2_STATUS_UNABLE_TO_UNLOAD_MEDIA"
-        case .eomOverflow:
-            "SMB2_STATUS_EOM_OVERFLOW"
-        case .noMedia:
-            "SMB2_STATUS_NO_MEDIA"
-        case .noSuchMember:
-            "SMB2_STATUS_NO_SUCH_MEMBER"
-        case .invalidMember:
-            "SMB2_STATUS_INVALID_MEMBER"
-        case .keyDeleted:
-            "SMB2_STATUS_KEY_DELETED"
-        case .noLogSpace:
-            "SMB2_STATUS_NO_LOG_SPACE"
-        case .tooManySids:
-            "SMB2_STATUS_TOO_MANY_SIDS"
-        case .lmCrossEncryptionRequired:
-            "SMB2_STATUS_LM_CROSS_ENCRYPTION_REQUIRED"
-        case .keyHasChildren:
-            "SMB2_STATUS_KEY_HAS_CHILDREN"
-        case .childMustBeVolatile:
-            "SMB2_STATUS_CHILD_MUST_BE_VOLATILE"
-        case .deviceConfigurationError:
-            "SMB2_STATUS_DEVICE_CONFIGURATION_ERROR"
-        case .driverInternalError:
-            "SMB2_STATUS_DRIVER_INTERNAL_ERROR"
-        case .invalidDeviceState:
-            "SMB2_STATUS_INVALID_DEVICE_STATE"
-        case .ioDeviceError:
-            "SMB2_STATUS_IO_DEVICE_ERROR"
-        case .deviceProtocolError:
-            "SMB2_STATUS_DEVICE_PROTOCOL_ERROR"
-        case .backupController:
-            "SMB2_STATUS_BACKUP_CONTROLLER"
-        case .logFileFull:
-            "SMB2_STATUS_LOG_FILE_FULL"
-        case .tooLate:
-            "SMB2_STATUS_TOO_LATE"
-        case .noTrustLsaSecret:
-            "SMB2_STATUS_NO_TRUST_LSA_SECRET"
-        case .noTrustSamAccount:
-            "SMB2_STATUS_NO_TRUST_SAM_ACCOUNT"
-        case .trustedDomainFailure:
-            "SMB2_STATUS_TRUSTED_DOMAIN_FAILURE"
-        case .trustedRelationshipFailure:
-            "SMB2_STATUS_TRUSTED_RELATIONSHIP_FAILURE"
-        case .eventlogFileCorrupt:
-            "SMB2_STATUS_EVENTLOG_FILE_CORRUPT"
-        case .eventlogCantStart:
-            "SMB2_STATUS_EVENTLOG_CANT_START"
-        case .trustFailure:
-            "SMB2_STATUS_TRUST_FAILURE"
-        case .mutantLimitExceeded:
-            "SMB2_STATUS_MUTANT_LIMIT_EXCEEDED"
-        case .netlogonNotStarted:
-            "SMB2_STATUS_NETLOGON_NOT_STARTED"
-        case .accountExpired:
-            "SMB2_STATUS_ACCOUNT_EXPIRED"
-        case .possibleDeadlock:
-            "SMB2_STATUS_POSSIBLE_DEADLOCK"
-        case .networkCredentialConflict:
-            "SMB2_STATUS_NETWORK_CREDENTIAL_CONFLICT"
-        case .remoteSessionLimit:
-            "SMB2_STATUS_REMOTE_SESSION_LIMIT"
-        case .eventlogFileChanged:
-            "SMB2_STATUS_EVENTLOG_FILE_CHANGED"
-        case .nologonInterdomainTrustAccount:
-            "SMB2_STATUS_NOLOGON_INTERDOMAIN_TRUST_ACCOUNT"
-        case .nologonWorkstationTrustAccount:
-            "SMB2_STATUS_NOLOGON_WORKSTATION_TRUST_ACCOUNT"
-        case .nologonServerTrustAccount:
-            "SMB2_STATUS_NOLOGON_SERVER_TRUST_ACCOUNT"
-        case .domainTrustInconsistent:
-            "SMB2_STATUS_DOMAIN_TRUST_INCONSISTENT"
-        case .fsDriverRequired:
-            "SMB2_STATUS_FS_DRIVER_REQUIRED"
-        case .noUserSessionKey:
-            "SMB2_STATUS_NO_USER_SESSION_KEY"
-        case .userSessionDeleted:
-            "SMB2_STATUS_USER_SESSION_DELETED"
-        case .resourceLangNotFound:
-            "SMB2_STATUS_RESOURCE_LANG_NOT_FOUND"
-        case .insuffServerResources:
-            "SMB2_STATUS_INSUFF_SERVER_RESOURCES"
-        case .invalidBufferSize:
-            "SMB2_STATUS_INVALID_BUFFER_SIZE"
-        case .invalidAddressComponent:
-            "SMB2_STATUS_INVALID_ADDRESS_COMPONENT"
-        case .invalidAddressWildcard:
-            "SMB2_STATUS_INVALID_ADDRESS_WILDCARD"
-        case .tooManyAddresses:
-            "SMB2_STATUS_TOO_MANY_ADDRESSES"
-        case .addressAlreadyExists:
-            "SMB2_STATUS_ADDRESS_ALREADY_EXISTS"
-        case .addressClosed:
-            "SMB2_STATUS_ADDRESS_CLOSED"
-        case .connectionDisconnected:
-            "SMB2_STATUS_CONNECTION_DISCONNECTED"
-        case .connectionReset:
-            "SMB2_STATUS_CONNECTION_RESET"
-        case .tooManyNodes:
-            "SMB2_STATUS_TOO_MANY_NODES"
-        case .transactionAborted:
-            "SMB2_STATUS_TRANSACTION_ABORTED"
-        case .transactionTimedOut:
-            "SMB2_STATUS_TRANSACTION_TIMED_OUT"
-        case .transactionNoRelease:
-            "SMB2_STATUS_TRANSACTION_NO_RELEASE"
-        case .transactionNoMatch:
-            "SMB2_STATUS_TRANSACTION_NO_MATCH"
-        case .transactionResponded:
-            "SMB2_STATUS_TRANSACTION_RESPONDED"
-        case .transactionInvalidID:
-            "SMB2_STATUS_TRANSACTION_INVALID_ID"
-        case .transactionInvalidType:
-            "SMB2_STATUS_TRANSACTION_INVALID_TYPE"
-        case .notServerSession:
-            "SMB2_STATUS_NOT_SERVER_SESSION"
-        case .notClientSession:
-            "SMB2_STATUS_NOT_CLIENT_SESSION"
-        case .cannotLoadRegistryFile:
-            "SMB2_STATUS_CANNOT_LOAD_REGISTRY_FILE"
-        case .debugAttachFailed:
-            "SMB2_STATUS_DEBUG_ATTACH_FAILED"
-        case .systemProcessTerminated:
-            "SMB2_STATUS_SYSTEM_PROCESS_TERMINATED"
-        case .dataNotAccepted:
-            "SMB2_STATUS_DATA_NOT_ACCEPTED"
-        case .noBrowserServersFound:
-            "SMB2_STATUS_NO_BROWSER_SERVERS_FOUND"
-        case .vdmHardError:
-            "SMB2_STATUS_VDM_HARD_ERROR"
-        case .driverCancelTimeout:
-            "SMB2_STATUS_DRIVER_CANCEL_TIMEOUT"
-        case .replyMessageMismatch:
-            "SMB2_STATUS_REPLY_MESSAGE_MISMATCH"
-        case .mappedAlignment:
-            "SMB2_STATUS_MAPPED_ALIGNMENT"
-        case .imageChecksumMismatch:
-            "SMB2_STATUS_IMAGE_CHECKSUM_MISMATCH"
-        case .lostWritebehindData:
-            "SMB2_STATUS_LOST_WRITEBEHIND_DATA"
-        case .clientServerParametersInvalid:
-            "SMB2_STATUS_CLIENT_SERVER_PARAMETERS_INVALID"
-        case .passwordMustChange:
-            "SMB2_STATUS_PASSWORD_MUST_CHANGE"
-        case .notFound:
-            "SMB2_STATUS_NOT_FOUND"
-        case .notTinyStream:
-            "SMB2_STATUS_NOT_TINY_STREAM"
-        case .recoveryFailure:
-            "SMB2_STATUS_RECOVERY_FAILURE"
-        case .stackOverflowRead:
-            "SMB2_STATUS_STACK_OVERFLOW_READ"
-        case .failCheck:
-            "SMB2_STATUS_FAIL_CHECK"
-        case .duplicateObjectid:
-            "SMB2_STATUS_DUPLICATE_OBJECTID"
-        case .objectidExists:
-            "SMB2_STATUS_OBJECTID_EXISTS"
-        case .convertToLarge:
-            "SMB2_STATUS_CONVERT_TO_LARGE"
-        case .retry:
-            "SMB2_STATUS_RETRY"
-        case .foundOutOfScope:
-            "SMB2_STATUS_FOUND_OUT_OF_SCOPE"
-        case .allocateBucket:
-            "SMB2_STATUS_ALLOCATE_BUCKET"
-        case .propsetNotFound:
-            "SMB2_STATUS_PROPSET_NOT_FOUND"
-        case .marshallOverflow:
-            "SMB2_STATUS_MARSHALL_OVERFLOW"
-        case .invalidVariant:
-            "SMB2_STATUS_INVALID_VARIANT"
-        case .domainControllerNotFound:
-            "SMB2_STATUS_DOMAIN_CONTROLLER_NOT_FOUND"
-        case .accountLockedOut:
-            "SMB2_STATUS_ACCOUNT_LOCKED_OUT"
-        case .handleNotClosable:
-            "SMB2_STATUS_HANDLE_NOT_CLOSABLE"
-        case .connectionRefused:
-            "SMB2_STATUS_CONNECTION_REFUSED"
-        case .gracefulDisconnect:
-            "SMB2_STATUS_GRACEFUL_DISCONNECT"
-        case .addressAlreadyAssociated:
-            "SMB2_STATUS_ADDRESS_ALREADY_ASSOCIATED"
-        case .addressNotAssociated:
-            "SMB2_STATUS_ADDRESS_NOT_ASSOCIATED"
-        case .connectionInvalid:
-            "SMB2_STATUS_CONNECTION_INVALID"
-        case .connectionActive:
-            "SMB2_STATUS_CONNECTION_ACTIVE"
-        case .networkUnreachable:
-            "SMB2_STATUS_NETWORK_UNREACHABLE"
-        case .hostUnreachable:
-            "SMB2_STATUS_HOST_UNREACHABLE"
-        case .protocolUnreachable:
-            "SMB2_STATUS_PROTOCOL_UNREACHABLE"
-        case .portUnreachable:
-            "SMB2_STATUS_PORT_UNREACHABLE"
-        case .requestAborted:
-            "SMB2_STATUS_REQUEST_ABORTED"
-        case .connectionAborted:
-            "SMB2_STATUS_CONNECTION_ABORTED"
-        case .badCompressionBuffer:
-            "SMB2_STATUS_BAD_COMPRESSION_BUFFER"
-        case .userMappedFile:
-            "SMB2_STATUS_USER_MAPPED_FILE"
-        case .auditFailed:
-            "SMB2_STATUS_AUDIT_FAILED"
-        case .timerResolutionNotSet:
-            "SMB2_STATUS_TIMER_RESOLUTION_NOT_SET"
-        case .connectionCountLimit:
-            "SMB2_STATUS_CONNECTION_COUNT_LIMIT"
-        case .loginTimeRestriction:
-            "SMB2_STATUS_LOGIN_TIME_RESTRICTION"
-        case .loginWkstaRestriction:
-            "SMB2_STATUS_LOGIN_WKSTA_RESTRICTION"
-        case .imageMpUpMismatch:
-            "SMB2_STATUS_IMAGE_MP_UP_MISMATCH"
-        case .insufficientLogonInfo:
-            "SMB2_STATUS_INSUFFICIENT_LOGON_INFO"
-        case .badDllEntrypoint:
-            "SMB2_STATUS_BAD_DLL_ENTRYPOINT"
-        case .badServiceEntrypoint:
-            "SMB2_STATUS_BAD_SERVICE_ENTRYPOINT"
-        case .lpcReplyLost:
-            "SMB2_STATUS_LPC_REPLY_LOST"
-        case .ipAddressConflict1:
-            "SMB2_STATUS_IP_ADDRESS_CONFLICT1"
-        case .ipAddressConflict2:
-            "SMB2_STATUS_IP_ADDRESS_CONFLICT2"
-        case .registryQuotaLimit:
-            "SMB2_STATUS_REGISTRY_QUOTA_LIMIT"
-        case .pathNotCovered:
-            "SMB2_STATUS_PATH_NOT_COVERED"
-        case .noCallbackActive:
-            "SMB2_STATUS_NO_CALLBACK_ACTIVE"
-        case .licenseQuotaExceeded:
-            "SMB2_STATUS_LICENSE_QUOTA_EXCEEDED"
-        case .pwdTooShort:
-            "SMB2_STATUS_PWD_TOO_SHORT"
-        case .pwdTooRecent:
-            "SMB2_STATUS_PWD_TOO_RECENT"
-        case .pwdHistoryConflict:
-            "SMB2_STATUS_PWD_HISTORY_CONFLICT"
-        case .plugplayNoDevice:
-            "SMB2_STATUS_PLUGPLAY_NO_DEVICE"
-        case .unsupportedCompression:
-            "SMB2_STATUS_UNSUPPORTED_COMPRESSION"
-        case .invalidHwProfile:
-            "SMB2_STATUS_INVALID_HW_PROFILE"
-        case .invalidPlugplayDevicePath:
-            "SMB2_STATUS_INVALID_PLUGPLAY_DEVICE_PATH"
-        case .driverOrdinalNotFound:
-            "SMB2_STATUS_DRIVER_ORDINAL_NOT_FOUND"
-        case .driverEntrypointNotFound:
-            "SMB2_STATUS_DRIVER_ENTRYPOINT_NOT_FOUND"
-        case .resourceNotOwned:
-            "SMB2_STATUS_RESOURCE_NOT_OWNED"
-        case .tooManyLinks:
-            "SMB2_STATUS_TOO_MANY_LINKS"
-        case .quotaListInconsistent:
-            "SMB2_STATUS_QUOTA_LIST_INCONSISTENT"
-        case .fileIsOffline:
-            "SMB2_STATUS_FILE_IS_OFFLINE"
-        case .volumeDismounted:
-            "SMB2_STATUS_VOLUME_DISMOUNTED"
-        case .notAReparsePoint:
-            "SMB2_STATUS_NOT_A_REPARSE_POINT"
-        case .ioReparseTagInvalid:
-            "SMB2_STATUS_IO_REPARSE_TAG_INVALID"
-        case .ioReparseTagMismatch:
-            "SMB2_STATUS_IO_REPARSE_TAG_MISMATCH"
-        case .ioReparseDataInvalid:
-            "SMB2_STATUS_IO_REPARSE_DATA_INVALID"
-        case .ioReparseTagNotHandled:
-            "SMB2_STATUS_IO_REPARSE_TAG_NOT_HANDLED"
-        case .reparsePointNotResolved:
-            "SMB2_STATUS_REPARSE_POINT_NOT_RESOLVED"
-        case .directoryIsAReparsePoint:
-            "SMB2_STATUS_DIRECTORY_IS_A_REPARSE_POINT"
-        case .serverUnavailable:
-            "SMB2_STATUS_SERVER_UNAVAILABLE"
-        case .bufferOverflow:
-            "SMB2_STATUS_BUFFER_OVERFLOW"
-        case .stoppedOnSymlink:
-            "SMB2_STATUS_STOPPED_ON_SYMLINK"
-        case .notifyEnumDir:
-            "SMB2_STATUS_NOTIFY_ENUM_DIR"
-        }
+        static let mask: UInt32 = 0xC000_0000
     }
-    
+
+    /// The raw 32-bit NTSTATUS value.
+    public let rawValue: UInt32
+
+    /// Creates a status from its raw 32-bit NTSTATUS value.
+    public init(rawValue: UInt32) {
+        self.rawValue = rawValue
+    }
+
+    public static let success = SMBStatus(rawValue: 0x0000_0000)
+    public static let shutdown = SMBStatus(rawValue: 0xFFFF_FFFF)
+    public static let pending = SMBStatus(rawValue: 0x0000_0103)
+    public static let smbBadFid = SMBStatus(rawValue: 0x0006_0001)
+    public static let noMoreFiles = SMBStatus(rawValue: 0x8000_0006)
+    public static let unsuccessful = SMBStatus(rawValue: 0xC000_0001)
+    public static let notImplemented = SMBStatus(rawValue: 0xC000_0002)
+    public static let invalidInfoClass = SMBStatus(rawValue: 0xC000_0003)
+    public static let infoLengthMismatch = SMBStatus(rawValue: 0xC000_0004)
+    public static let accessViolation = SMBStatus(rawValue: 0xC000_0005)
+    public static let inPageError = SMBStatus(rawValue: 0xC000_0006)
+    public static let pagefileQuota = SMBStatus(rawValue: 0xC000_0007)
+    public static let invalidHandle = SMBStatus(rawValue: 0xC000_0008)
+    public static let badInitialStack = SMBStatus(rawValue: 0xC000_0009)
+    public static let badInitialPc = SMBStatus(rawValue: 0xC000_000A)
+    public static let invalidCid = SMBStatus(rawValue: 0xC000_000B)
+    public static let timerNotCanceled = SMBStatus(rawValue: 0xC000_000C)
+    public static let invalidParameter = SMBStatus(rawValue: 0xC000_000D)
+    public static let noSuchDevice = SMBStatus(rawValue: 0xC000_000E)
+    public static let noSuchFile = SMBStatus(rawValue: 0xC000_000F)
+    public static let invalidDeviceRequest = SMBStatus(rawValue: 0xC000_0010)
+    public static let endOfFile = SMBStatus(rawValue: 0xC000_0011)
+    public static let wrongVolume = SMBStatus(rawValue: 0xC000_0012)
+    public static let noMediaInDevice = SMBStatus(rawValue: 0xC000_0013)
+    public static let unrecognizedMedia = SMBStatus(rawValue: 0xC000_0014)
+    public static let nonexistentSector = SMBStatus(rawValue: 0xC000_0015)
+    public static let moreProcessingRequired = SMBStatus(rawValue: 0xC000_0016)
+    public static let noMemory = SMBStatus(rawValue: 0xC000_0017)
+    public static let conflictingAddresses = SMBStatus(rawValue: 0xC000_0018)
+    public static let notMappedView = SMBStatus(rawValue: 0xC000_0019)
+    public static let unableToFreeVm = SMBStatus(rawValue: 0xC000_001A)
+    public static let unableToDeleteSection = SMBStatus(rawValue: 0xC000_001B)
+    public static let invalidSystemService = SMBStatus(rawValue: 0xC000_001C)
+    public static let illegalInstruction = SMBStatus(rawValue: 0xC000_001D)
+    public static let invalidLockSequence = SMBStatus(rawValue: 0xC000_001E)
+    public static let invalidViewSize = SMBStatus(rawValue: 0xC000_001F)
+    public static let invalidFileForSection = SMBStatus(rawValue: 0xC000_0020)
+    public static let alreadyCommitted = SMBStatus(rawValue: 0xC000_0021)
+    public static let accessDenied = SMBStatus(rawValue: 0xC000_0022)
+    public static let bufferTooSmall = SMBStatus(rawValue: 0xC000_0023)
+    public static let objectTypeMismatch = SMBStatus(rawValue: 0xC000_0024)
+    public static let noncontinuableException = SMBStatus(rawValue: 0xC000_0025)
+    public static let invalidDisposition = SMBStatus(rawValue: 0xC000_0026)
+    public static let unwind = SMBStatus(rawValue: 0xC000_0027)
+    public static let badStack = SMBStatus(rawValue: 0xC000_0028)
+    public static let invalidUnwindTarget = SMBStatus(rawValue: 0xC000_0029)
+    public static let notLocked = SMBStatus(rawValue: 0xC000_002A)
+    public static let parityError = SMBStatus(rawValue: 0xC000_002B)
+    public static let unableToDecommitVm = SMBStatus(rawValue: 0xC000_002C)
+    public static let notCommitted = SMBStatus(rawValue: 0xC000_002D)
+    public static let invalidPortAttributes = SMBStatus(rawValue: 0xC000_002E)
+    public static let portMessageTooLong = SMBStatus(rawValue: 0xC000_002F)
+    public static let invalidParameterMix = SMBStatus(rawValue: 0xC000_0030)
+    public static let invalidQuotaLower = SMBStatus(rawValue: 0xC000_0031)
+    public static let diskCorruptError = SMBStatus(rawValue: 0xC000_0032)
+    public static let objectNameInvalid = SMBStatus(rawValue: 0xC000_0033)
+    public static let objectNameNotFound = SMBStatus(rawValue: 0xC000_0034)
+    public static let objectNameCollision = SMBStatus(rawValue: 0xC000_0035)
+    public static let handleNotWaitable = SMBStatus(rawValue: 0xC000_0036)
+    public static let portDisconnected = SMBStatus(rawValue: 0xC000_0037)
+    public static let deviceAlreadyAttached = SMBStatus(rawValue: 0xC000_0038)
+    public static let objectPathInvalid = SMBStatus(rawValue: 0xC000_0039)
+    public static let objectPathNotFound = SMBStatus(rawValue: 0xC000_003A)
+    public static let objectPathSyntaxBad = SMBStatus(rawValue: 0xC000_003B)
+    public static let dataOverrun = SMBStatus(rawValue: 0xC000_003C)
+    public static let dataLateError = SMBStatus(rawValue: 0xC000_003D)
+    public static let dataError = SMBStatus(rawValue: 0xC000_003E)
+    public static let crcError = SMBStatus(rawValue: 0xC000_003F)
+    public static let sectionTooBig = SMBStatus(rawValue: 0xC000_0040)
+    public static let portConnectionRefused = SMBStatus(rawValue: 0xC000_0041)
+    public static let invalidPortHandle = SMBStatus(rawValue: 0xC000_0042)
+    public static let sharingViolation = SMBStatus(rawValue: 0xC000_0043)
+    public static let quotaExceeded = SMBStatus(rawValue: 0xC000_0044)
+    public static let invalidPageProtection = SMBStatus(rawValue: 0xC000_0045)
+    public static let mutantNotOwned = SMBStatus(rawValue: 0xC000_0046)
+    public static let semaphoreLimitExceeded = SMBStatus(rawValue: 0xC000_0047)
+    public static let portAlreadySet = SMBStatus(rawValue: 0xC000_0048)
+    public static let sectionNotImage = SMBStatus(rawValue: 0xC000_0049)
+    public static let suspendCountExceeded = SMBStatus(rawValue: 0xC000_004A)
+    public static let threadIsTerminating = SMBStatus(rawValue: 0xC000_004B)
+    public static let badWorkingSetLimit = SMBStatus(rawValue: 0xC000_004C)
+    public static let incompatibleFileMap = SMBStatus(rawValue: 0xC000_004D)
+    public static let sectionProtection = SMBStatus(rawValue: 0xC000_004E)
+    public static let easNotSupported = SMBStatus(rawValue: 0xC000_004F)
+    public static let eaTooLarge = SMBStatus(rawValue: 0xC000_0050)
+    public static let nonexistentEaEntry = SMBStatus(rawValue: 0xC000_0051)
+    public static let noEasOnFile = SMBStatus(rawValue: 0xC000_0052)
+    public static let eaCorruptError = SMBStatus(rawValue: 0xC000_0053)
+    public static let fileLockConflict = SMBStatus(rawValue: 0xC000_0054)
+    public static let lockNotGranted = SMBStatus(rawValue: 0xC000_0055)
+    public static let deletePending = SMBStatus(rawValue: 0xC000_0056)
+    public static let ctlFileNotSupported = SMBStatus(rawValue: 0xC000_0057)
+    public static let unknownRevision = SMBStatus(rawValue: 0xC000_0058)
+    public static let revisionMismatch = SMBStatus(rawValue: 0xC000_0059)
+    public static let invalidOwner = SMBStatus(rawValue: 0xC000_005A)
+    public static let invalidPrimaryGroup = SMBStatus(rawValue: 0xC000_005B)
+    public static let noImpersonationToken = SMBStatus(rawValue: 0xC000_005C)
+    public static let cantDisableMandatory = SMBStatus(rawValue: 0xC000_005D)
+    public static let noLogonServers = SMBStatus(rawValue: 0xC000_005E)
+    public static let noSuchLogonSession = SMBStatus(rawValue: 0xC000_005F)
+    public static let noSuchPrivilege = SMBStatus(rawValue: 0xC000_0060)
+    public static let privilegeNotHeld = SMBStatus(rawValue: 0xC000_0061)
+    public static let invalidAccountName = SMBStatus(rawValue: 0xC000_0062)
+    public static let userExists = SMBStatus(rawValue: 0xC000_0063)
+    public static let noSuchUser = SMBStatus(rawValue: 0xC000_0064)
+    public static let groupExists = SMBStatus(rawValue: 0xC000_0065)
+    public static let noSuchGroup = SMBStatus(rawValue: 0xC000_0066)
+    public static let memberInGroup = SMBStatus(rawValue: 0xC000_0067)
+    public static let memberNotInGroup = SMBStatus(rawValue: 0xC000_0068)
+    public static let lastAdmin = SMBStatus(rawValue: 0xC000_0069)
+    public static let wrongPassword = SMBStatus(rawValue: 0xC000_006A)
+    public static let illFormedPassword = SMBStatus(rawValue: 0xC000_006B)
+    public static let passwordRestriction = SMBStatus(rawValue: 0xC000_006C)
+    public static let logonFailure = SMBStatus(rawValue: 0xC000_006D)
+    public static let accountRestriction = SMBStatus(rawValue: 0xC000_006E)
+    public static let invalidLogonHours = SMBStatus(rawValue: 0xC000_006F)
+    public static let invalidWorkstation = SMBStatus(rawValue: 0xC000_0070)
+    public static let passwordExpired = SMBStatus(rawValue: 0xC000_0071)
+    public static let accountDisabled = SMBStatus(rawValue: 0xC000_0072)
+    public static let noneMapped = SMBStatus(rawValue: 0xC000_0073)
+    public static let tooManyLuidsRequested = SMBStatus(rawValue: 0xC000_0074)
+    public static let luidsExhausted = SMBStatus(rawValue: 0xC000_0075)
+    public static let invalidSubAuthority = SMBStatus(rawValue: 0xC000_0076)
+    public static let invalidAcl = SMBStatus(rawValue: 0xC000_0077)
+    public static let invalidSid = SMBStatus(rawValue: 0xC000_0078)
+    public static let invalidSecurityDescr = SMBStatus(rawValue: 0xC000_0079)
+    public static let procedureNotFound = SMBStatus(rawValue: 0xC000_007A)
+    public static let invalidImageFormat = SMBStatus(rawValue: 0xC000_007B)
+    public static let noToken = SMBStatus(rawValue: 0xC000_007C)
+    public static let badInheritanceAcl = SMBStatus(rawValue: 0xC000_007D)
+    public static let rangeNotLocked = SMBStatus(rawValue: 0xC000_007E)
+    public static let diskFull = SMBStatus(rawValue: 0xC000_007F)
+    public static let serverDisabled = SMBStatus(rawValue: 0xC000_0080)
+    public static let serverNotDisabled = SMBStatus(rawValue: 0xC000_0081)
+    public static let tooManyGuidsRequested = SMBStatus(rawValue: 0xC000_0082)
+    public static let guidsExhausted = SMBStatus(rawValue: 0xC000_0083)
+    public static let invalidIDAuthority = SMBStatus(rawValue: 0xC000_0084)
+    public static let agentsExhausted = SMBStatus(rawValue: 0xC000_0085)
+    public static let invalidVolumeLabel = SMBStatus(rawValue: 0xC000_0086)
+    public static let sectionNotExtended = SMBStatus(rawValue: 0xC000_0087)
+    public static let notMappedData = SMBStatus(rawValue: 0xC000_0088)
+    public static let resourceDataNotFound = SMBStatus(rawValue: 0xC000_0089)
+    public static let resourceTypeNotFound = SMBStatus(rawValue: 0xC000_008A)
+    public static let resourceNameNotFound = SMBStatus(rawValue: 0xC000_008B)
+    public static let arrayBoundsExceeded = SMBStatus(rawValue: 0xC000_008C)
+    public static let floatDenormalOperand = SMBStatus(rawValue: 0xC000_008D)
+    public static let floatDivideByZero = SMBStatus(rawValue: 0xC000_008E)
+    public static let floatInexactResult = SMBStatus(rawValue: 0xC000_008F)
+    public static let floatInvalidOperation = SMBStatus(rawValue: 0xC000_0090)
+    public static let floatOverflow = SMBStatus(rawValue: 0xC000_0091)
+    public static let floatStackCheck = SMBStatus(rawValue: 0xC000_0092)
+    public static let floatUnderflow = SMBStatus(rawValue: 0xC000_0093)
+    public static let integerDivideByZero = SMBStatus(rawValue: 0xC000_0094)
+    public static let integerOverflow = SMBStatus(rawValue: 0xC000_0095)
+    public static let privilegedInstruction = SMBStatus(rawValue: 0xC000_0096)
+    public static let tooManyPagingFiles = SMBStatus(rawValue: 0xC000_0097)
+    public static let fileInvalid = SMBStatus(rawValue: 0xC000_0098)
+    public static let allottedSpaceExceeded = SMBStatus(rawValue: 0xC000_0099)
+    public static let insufficientResources = SMBStatus(rawValue: 0xC000_009A)
+    public static let dfsExitPathFound = SMBStatus(rawValue: 0xC000_009B)
+    public static let deviceDataError = SMBStatus(rawValue: 0xC000_009C)
+    public static let deviceNotConnected = SMBStatus(rawValue: 0xC000_009D)
+    public static let devicePowerFailure = SMBStatus(rawValue: 0xC000_009E)
+    public static let freeVmNotAtBase = SMBStatus(rawValue: 0xC000_009F)
+    public static let memoryNotAllocated = SMBStatus(rawValue: 0xC000_00A0)
+    public static let workingSetQuota = SMBStatus(rawValue: 0xC000_00A1)
+    public static let mediaWriteProtected = SMBStatus(rawValue: 0xC000_00A2)
+    public static let deviceNotReady = SMBStatus(rawValue: 0xC000_00A3)
+    public static let invalidGroupAttributes = SMBStatus(rawValue: 0xC000_00A4)
+    public static let badImpersonationLevel = SMBStatus(rawValue: 0xC000_00A5)
+    public static let cantOpenAnonymous = SMBStatus(rawValue: 0xC000_00A6)
+    public static let badValidationClass = SMBStatus(rawValue: 0xC000_00A7)
+    public static let badTokenType = SMBStatus(rawValue: 0xC000_00A8)
+    public static let badMasterBootRecord = SMBStatus(rawValue: 0xC000_00A9)
+    public static let instructionMisalignment = SMBStatus(rawValue: 0xC000_00AA)
+    public static let instanceNotAvailable = SMBStatus(rawValue: 0xC000_00AB)
+    public static let pipeNotAvailable = SMBStatus(rawValue: 0xC000_00AC)
+    public static let invalidPipeState = SMBStatus(rawValue: 0xC000_00AD)
+    public static let pipeBusy = SMBStatus(rawValue: 0xC000_00AE)
+    public static let illegalFunction = SMBStatus(rawValue: 0xC000_00AF)
+    public static let pipeDisconnected = SMBStatus(rawValue: 0xC000_00B0)
+    public static let pipeClosing = SMBStatus(rawValue: 0xC000_00B1)
+    public static let pipeConnected = SMBStatus(rawValue: 0xC000_00B2)
+    public static let pipeListening = SMBStatus(rawValue: 0xC000_00B3)
+    public static let invalidReadMode = SMBStatus(rawValue: 0xC000_00B4)
+    public static let ioTimeout = SMBStatus(rawValue: 0xC000_00B5)
+    public static let fileForcedClosed = SMBStatus(rawValue: 0xC000_00B6)
+    public static let profilingNotStarted = SMBStatus(rawValue: 0xC000_00B7)
+    public static let profilingNotStopped = SMBStatus(rawValue: 0xC000_00B8)
+    public static let couldNotInterpret = SMBStatus(rawValue: 0xC000_00B9)
+    public static let fileIsADirectory = SMBStatus(rawValue: 0xC000_00BA)
+    public static let notSupported = SMBStatus(rawValue: 0xC000_00BB)
+    public static let remoteNotListening = SMBStatus(rawValue: 0xC000_00BC)
+    public static let duplicateName = SMBStatus(rawValue: 0xC000_00BD)
+    public static let badNetworkPath = SMBStatus(rawValue: 0xC000_00BE)
+    public static let networkBusy = SMBStatus(rawValue: 0xC000_00BF)
+    public static let deviceDoesNotExist = SMBStatus(rawValue: 0xC000_00C0)
+    public static let tooManyCommands = SMBStatus(rawValue: 0xC000_00C1)
+    public static let adapterHardwareError = SMBStatus(rawValue: 0xC000_00C2)
+    public static let invalidNetworkResponse = SMBStatus(rawValue: 0xC000_00C3)
+    public static let unexpectedNetworkError = SMBStatus(rawValue: 0xC000_00C4)
+    public static let badRemoteAdapter = SMBStatus(rawValue: 0xC000_00C5)
+    public static let printQueueFull = SMBStatus(rawValue: 0xC000_00C6)
+    public static let noSpoolSpace = SMBStatus(rawValue: 0xC000_00C7)
+    public static let printCancelled = SMBStatus(rawValue: 0xC000_00C8)
+    public static let networkNameDeleted = SMBStatus(rawValue: 0xC000_00C9)
+    public static let networkAccessDenied = SMBStatus(rawValue: 0xC000_00CA)
+    public static let badDeviceType = SMBStatus(rawValue: 0xC000_00CB)
+    public static let badNetworkName = SMBStatus(rawValue: 0xC000_00CC)
+    public static let tooManyNames = SMBStatus(rawValue: 0xC000_00CD)
+    public static let tooManySessions = SMBStatus(rawValue: 0xC000_00CE)
+    public static let sharingPaused = SMBStatus(rawValue: 0xC000_00CF)
+    public static let requestNotAccepted = SMBStatus(rawValue: 0xC000_00D0)
+    public static let redirectorPaused = SMBStatus(rawValue: 0xC000_00D1)
+    public static let netWriteFault = SMBStatus(rawValue: 0xC000_00D2)
+    public static let profilingAtLimit = SMBStatus(rawValue: 0xC000_00D3)
+    public static let notSameDevice = SMBStatus(rawValue: 0xC000_00D4)
+    public static let fileRenamed = SMBStatus(rawValue: 0xC000_00D5)
+    public static let virtualCircuitClosed = SMBStatus(rawValue: 0xC000_00D6)
+    public static let noSecurityOnObject = SMBStatus(rawValue: 0xC000_00D7)
+    public static let cantWait = SMBStatus(rawValue: 0xC000_00D8)
+    public static let pipeEmpty = SMBStatus(rawValue: 0xC000_00D9)
+    public static let cantAccessDomainInfo = SMBStatus(rawValue: 0xC000_00DA)
+    public static let cantTerminateSelf = SMBStatus(rawValue: 0xC000_00DB)
+    public static let invalidServerState = SMBStatus(rawValue: 0xC000_00DC)
+    public static let invalidDomainState = SMBStatus(rawValue: 0xC000_00DD)
+    public static let invalidDomainRole = SMBStatus(rawValue: 0xC000_00DE)
+    public static let noSuchDomain = SMBStatus(rawValue: 0xC000_00DF)
+    public static let domainExists = SMBStatus(rawValue: 0xC000_00E0)
+    public static let domainLimitExceeded = SMBStatus(rawValue: 0xC000_00E1)
+    public static let oplockNotGranted = SMBStatus(rawValue: 0xC000_00E2)
+    public static let invalidOplockProtocol = SMBStatus(rawValue: 0xC000_00E3)
+    public static let internalDbCorruption = SMBStatus(rawValue: 0xC000_00E4)
+    public static let internalError = SMBStatus(rawValue: 0xC000_00E5)
+    public static let genericNotMapped = SMBStatus(rawValue: 0xC000_00E6)
+    public static let badDescriptorFormat = SMBStatus(rawValue: 0xC000_00E7)
+    public static let invalidUserBuffer = SMBStatus(rawValue: 0xC000_00E8)
+    public static let unexpectedIoError = SMBStatus(rawValue: 0xC000_00E9)
+    public static let unexpectedMmCreateErr = SMBStatus(rawValue: 0xC000_00EA)
+    public static let unexpectedMmMapError = SMBStatus(rawValue: 0xC000_00EB)
+    public static let unexpectedMmExtendErr = SMBStatus(rawValue: 0xC000_00EC)
+    public static let notLogonProcess = SMBStatus(rawValue: 0xC000_00ED)
+    public static let logonSessionExists = SMBStatus(rawValue: 0xC000_00EE)
+    public static let invalidParameter1 = SMBStatus(rawValue: 0xC000_00EF)
+    public static let invalidParameter2 = SMBStatus(rawValue: 0xC000_00F0)
+    public static let invalidParameter3 = SMBStatus(rawValue: 0xC000_00F1)
+    public static let invalidParameter4 = SMBStatus(rawValue: 0xC000_00F2)
+    public static let invalidParameter5 = SMBStatus(rawValue: 0xC000_00F3)
+    public static let invalidParameter6 = SMBStatus(rawValue: 0xC000_00F4)
+    public static let invalidParameter7 = SMBStatus(rawValue: 0xC000_00F5)
+    public static let invalidParameter8 = SMBStatus(rawValue: 0xC000_00F6)
+    public static let invalidParameter9 = SMBStatus(rawValue: 0xC000_00F7)
+    public static let invalidParameter10 = SMBStatus(rawValue: 0xC000_00F8)
+    public static let invalidParameter11 = SMBStatus(rawValue: 0xC000_00F9)
+    public static let invalidParameter12 = SMBStatus(rawValue: 0xC000_00FA)
+    public static let redirectorNotStarted = SMBStatus(rawValue: 0xC000_00FB)
+    public static let redirectorStarted = SMBStatus(rawValue: 0xC000_00FC)
+    public static let stackOverflow = SMBStatus(rawValue: 0xC000_00FD)
+    public static let noSuchPackage = SMBStatus(rawValue: 0xC000_00FE)
+    public static let badFunctionTable = SMBStatus(rawValue: 0xC000_00FF)
+    public static let directoryNotEmpty = SMBStatus(rawValue: 0xC000_0101)
+    public static let fileCorruptError = SMBStatus(rawValue: 0xC000_0102)
+    public static let notADirectory = SMBStatus(rawValue: 0xC000_0103)
+    public static let badLogonSessionState = SMBStatus(rawValue: 0xC000_0104)
+    public static let logonSessionCollision = SMBStatus(rawValue: 0xC000_0105)
+    public static let nameTooLong = SMBStatus(rawValue: 0xC000_0106)
+    public static let filesOpen = SMBStatus(rawValue: 0xC000_0107)
+    public static let connectionInUse = SMBStatus(rawValue: 0xC000_0108)
+    public static let messageNotFound = SMBStatus(rawValue: 0xC000_0109)
+    public static let processIsTerminating = SMBStatus(rawValue: 0xC000_010A)
+    public static let invalidLogonType = SMBStatus(rawValue: 0xC000_010B)
+    public static let noGuidTranslation = SMBStatus(rawValue: 0xC000_010C)
+    public static let cannotImpersonate = SMBStatus(rawValue: 0xC000_010D)
+    public static let imageAlreadyLoaded = SMBStatus(rawValue: 0xC000_010E)
+    public static let abiosNotPresent = SMBStatus(rawValue: 0xC000_010F)
+    public static let abiosLidNotExist = SMBStatus(rawValue: 0xC000_0110)
+    public static let abiosLidAlreadyOwned = SMBStatus(rawValue: 0xC000_0111)
+    public static let abiosNotLidOwner = SMBStatus(rawValue: 0xC000_0112)
+    public static let abiosInvalidCommand = SMBStatus(rawValue: 0xC000_0113)
+    public static let abiosInvalidLid = SMBStatus(rawValue: 0xC000_0114)
+    public static let abiosSelectorNotAvailable = SMBStatus(rawValue: 0xC000_0115)
+    public static let abiosInvalidSelector = SMBStatus(rawValue: 0xC000_0116)
+    public static let noLdt = SMBStatus(rawValue: 0xC000_0117)
+    public static let invalidLdtSize = SMBStatus(rawValue: 0xC000_0118)
+    public static let invalidLdtOffset = SMBStatus(rawValue: 0xC000_0119)
+    public static let invalidLdtDescriptor = SMBStatus(rawValue: 0xC000_011A)
+    public static let invalidImageNeFormat = SMBStatus(rawValue: 0xC000_011B)
+    public static let rxactInvalidState = SMBStatus(rawValue: 0xC000_011C)
+    public static let rxactCommitFailure = SMBStatus(rawValue: 0xC000_011D)
+    public static let mappedFileSizeZero = SMBStatus(rawValue: 0xC000_011E)
+    public static let tooManyOpenedFiles = SMBStatus(rawValue: 0xC000_011F)
+    public static let cancelled = SMBStatus(rawValue: 0xC000_0120)
+    public static let cannotDelete = SMBStatus(rawValue: 0xC000_0121)
+    public static let invalidComputerName = SMBStatus(rawValue: 0xC000_0122)
+    public static let fileDeleted = SMBStatus(rawValue: 0xC000_0123)
+    public static let specialAccount = SMBStatus(rawValue: 0xC000_0124)
+    public static let specialGroup = SMBStatus(rawValue: 0xC000_0125)
+    public static let specialUser = SMBStatus(rawValue: 0xC000_0126)
+    public static let membersPrimaryGroup = SMBStatus(rawValue: 0xC000_0127)
+    public static let fileClosed = SMBStatus(rawValue: 0xC000_0128)
+    public static let tooManyThreads = SMBStatus(rawValue: 0xC000_0129)
+    public static let threadNotInProcess = SMBStatus(rawValue: 0xC000_012A)
+    public static let tokenAlreadyInUse = SMBStatus(rawValue: 0xC000_012B)
+    public static let pagefileQuotaExceeded = SMBStatus(rawValue: 0xC000_012C)
+    public static let commitmentLimit = SMBStatus(rawValue: 0xC000_012D)
+    public static let invalidImageLeFormat = SMBStatus(rawValue: 0xC000_012E)
+    public static let invalidImageNotMz = SMBStatus(rawValue: 0xC000_012F)
+    public static let invalidImageProtect = SMBStatus(rawValue: 0xC000_0130)
+    public static let invalidImageWin16 = SMBStatus(rawValue: 0xC000_0131)
+    public static let logonServerConflict = SMBStatus(rawValue: 0xC000_0132)
+    public static let timeDifferenceAtDc = SMBStatus(rawValue: 0xC000_0133)
+    public static let synchronizationRequired = SMBStatus(rawValue: 0xC000_0134)
+    public static let dllNotFound = SMBStatus(rawValue: 0xC000_0135)
+    public static let openFailed = SMBStatus(rawValue: 0xC000_0136)
+    public static let ioPrivilegeFailed = SMBStatus(rawValue: 0xC000_0137)
+    public static let ordinalNotFound = SMBStatus(rawValue: 0xC000_0138)
+    public static let entrypointNotFound = SMBStatus(rawValue: 0xC000_0139)
+    public static let controlCExit = SMBStatus(rawValue: 0xC000_013A)
+    public static let localDisconnect = SMBStatus(rawValue: 0xC000_013B)
+    public static let remoteDisconnect = SMBStatus(rawValue: 0xC000_013C)
+    public static let remoteResources = SMBStatus(rawValue: 0xC000_013D)
+    public static let linkFailed = SMBStatus(rawValue: 0xC000_013E)
+    public static let linkTimeout = SMBStatus(rawValue: 0xC000_013F)
+    public static let invalidConnection = SMBStatus(rawValue: 0xC000_0140)
+    public static let invalidAddress = SMBStatus(rawValue: 0xC000_0141)
+    public static let dllInitFailed = SMBStatus(rawValue: 0xC000_0142)
+    public static let missingSystemfile = SMBStatus(rawValue: 0xC000_0143)
+    public static let unhandledException = SMBStatus(rawValue: 0xC000_0144)
+    public static let appInitFailure = SMBStatus(rawValue: 0xC000_0145)
+    public static let pagefileCreateFailed = SMBStatus(rawValue: 0xC000_0146)
+    public static let noPagefile = SMBStatus(rawValue: 0xC000_0147)
+    public static let invalidLevel = SMBStatus(rawValue: 0xC000_0148)
+    public static let wrongPasswordCore = SMBStatus(rawValue: 0xC000_0149)
+    public static let illegalFloatContext = SMBStatus(rawValue: 0xC000_014A)
+    public static let pipeBroken = SMBStatus(rawValue: 0xC000_014B)
+    public static let registryCorrupt = SMBStatus(rawValue: 0xC000_014C)
+    public static let registryIoFailed = SMBStatus(rawValue: 0xC000_014D)
+    public static let noEventPair = SMBStatus(rawValue: 0xC000_014E)
+    public static let unrecognizedVolume = SMBStatus(rawValue: 0xC000_014F)
+    public static let serialNoDeviceInited = SMBStatus(rawValue: 0xC000_0150)
+    public static let noSuchAlias = SMBStatus(rawValue: 0xC000_0151)
+    public static let memberNotInAlias = SMBStatus(rawValue: 0xC000_0152)
+    public static let memberInAlias = SMBStatus(rawValue: 0xC000_0153)
+    public static let aliasExists = SMBStatus(rawValue: 0xC000_0154)
+    public static let logonNotGranted = SMBStatus(rawValue: 0xC000_0155)
+    public static let tooManySecrets = SMBStatus(rawValue: 0xC000_0156)
+    public static let secretTooLong = SMBStatus(rawValue: 0xC000_0157)
+    public static let internalDbError = SMBStatus(rawValue: 0xC000_0158)
+    public static let fullscreenMode = SMBStatus(rawValue: 0xC000_0159)
+    public static let tooManyContextIDs = SMBStatus(rawValue: 0xC000_015A)
+    public static let logonTypeNotGranted = SMBStatus(rawValue: 0xC000_015B)
+    public static let notRegistryFile = SMBStatus(rawValue: 0xC000_015C)
+    public static let ntCrossEncryptionRequired = SMBStatus(rawValue: 0xC000_015D)
+    public static let domainCtrlrConfigError = SMBStatus(rawValue: 0xC000_015E)
+    public static let ftMissingMember = SMBStatus(rawValue: 0xC000_015F)
+    public static let illFormedServiceEntry = SMBStatus(rawValue: 0xC000_0160)
+    public static let illegalCharacter = SMBStatus(rawValue: 0xC000_0161)
+    public static let unmappableCharacter = SMBStatus(rawValue: 0xC000_0162)
+    public static let undefinedCharacter = SMBStatus(rawValue: 0xC000_0163)
+    public static let floppyVolume = SMBStatus(rawValue: 0xC000_0164)
+    public static let floppyIDMarkNotFound = SMBStatus(rawValue: 0xC000_0165)
+    public static let floppyWrongCylinder = SMBStatus(rawValue: 0xC000_0166)
+    public static let floppyUnknownError = SMBStatus(rawValue: 0xC000_0167)
+    public static let floppyBadRegisters = SMBStatus(rawValue: 0xC000_0168)
+    public static let diskRecalibrateFailed = SMBStatus(rawValue: 0xC000_0169)
+    public static let diskOperationFailed = SMBStatus(rawValue: 0xC000_016A)
+    public static let diskResetFailed = SMBStatus(rawValue: 0xC000_016B)
+    public static let sharedIrqBusy = SMBStatus(rawValue: 0xC000_016C)
+    public static let ftOrphaning = SMBStatus(rawValue: 0xC000_016D)
+    public static let partitionFailure = SMBStatus(rawValue: 0xC000_0172)
+    public static let invalidBlockLength = SMBStatus(rawValue: 0xC000_0173)
+    public static let deviceNotPartitioned = SMBStatus(rawValue: 0xC000_0174)
+    public static let unableToLockMedia = SMBStatus(rawValue: 0xC000_0175)
+    public static let unableToUnloadMedia = SMBStatus(rawValue: 0xC000_0176)
+    public static let eomOverflow = SMBStatus(rawValue: 0xC000_0177)
+    public static let noMedia = SMBStatus(rawValue: 0xC000_0178)
+    public static let noSuchMember = SMBStatus(rawValue: 0xC000_017A)
+    public static let invalidMember = SMBStatus(rawValue: 0xC000_017B)
+    public static let keyDeleted = SMBStatus(rawValue: 0xC000_017C)
+    public static let noLogSpace = SMBStatus(rawValue: 0xC000_017D)
+    public static let tooManySids = SMBStatus(rawValue: 0xC000_017E)
+    public static let lmCrossEncryptionRequired = SMBStatus(rawValue: 0xC000_017F)
+    public static let keyHasChildren = SMBStatus(rawValue: 0xC000_0180)
+    public static let childMustBeVolatile = SMBStatus(rawValue: 0xC000_0181)
+    public static let deviceConfigurationError = SMBStatus(rawValue: 0xC000_0182)
+    public static let driverInternalError = SMBStatus(rawValue: 0xC000_0183)
+    public static let invalidDeviceState = SMBStatus(rawValue: 0xC000_0184)
+    public static let ioDeviceError = SMBStatus(rawValue: 0xC000_0185)
+    public static let deviceProtocolError = SMBStatus(rawValue: 0xC000_0186)
+    public static let backupController = SMBStatus(rawValue: 0xC000_0187)
+    public static let logFileFull = SMBStatus(rawValue: 0xC000_0188)
+    public static let tooLate = SMBStatus(rawValue: 0xC000_0189)
+    public static let noTrustLsaSecret = SMBStatus(rawValue: 0xC000_018A)
+    public static let noTrustSamAccount = SMBStatus(rawValue: 0xC000_018B)
+    public static let trustedDomainFailure = SMBStatus(rawValue: 0xC000_018C)
+    public static let trustedRelationshipFailure = SMBStatus(rawValue: 0xC000_018D)
+    public static let eventlogFileCorrupt = SMBStatus(rawValue: 0xC000_018E)
+    public static let eventlogCantStart = SMBStatus(rawValue: 0xC000_018F)
+    public static let trustFailure = SMBStatus(rawValue: 0xC000_0190)
+    public static let mutantLimitExceeded = SMBStatus(rawValue: 0xC000_0191)
+    public static let netlogonNotStarted = SMBStatus(rawValue: 0xC000_0192)
+    public static let accountExpired = SMBStatus(rawValue: 0xC000_0193)
+    public static let possibleDeadlock = SMBStatus(rawValue: 0xC000_0194)
+    public static let networkCredentialConflict = SMBStatus(rawValue: 0xC000_0195)
+    public static let remoteSessionLimit = SMBStatus(rawValue: 0xC000_0196)
+    public static let eventlogFileChanged = SMBStatus(rawValue: 0xC000_0197)
+    public static let nologonInterdomainTrustAccount = SMBStatus(rawValue: 0xC000_0198)
+    public static let nologonWorkstationTrustAccount = SMBStatus(rawValue: 0xC000_0199)
+    public static let nologonServerTrustAccount = SMBStatus(rawValue: 0xC000_019A)
+    public static let domainTrustInconsistent = SMBStatus(rawValue: 0xC000_019B)
+    public static let fsDriverRequired = SMBStatus(rawValue: 0xC000_019C)
+    public static let noUserSessionKey = SMBStatus(rawValue: 0xC000_0202)
+    public static let userSessionDeleted = SMBStatus(rawValue: 0xC000_0203)
+    public static let resourceLangNotFound = SMBStatus(rawValue: 0xC000_0204)
+    public static let insuffServerResources = SMBStatus(rawValue: 0xC000_0205)
+    public static let invalidBufferSize = SMBStatus(rawValue: 0xC000_0206)
+    public static let invalidAddressComponent = SMBStatus(rawValue: 0xC000_0207)
+    public static let invalidAddressWildcard = SMBStatus(rawValue: 0xC000_0208)
+    public static let tooManyAddresses = SMBStatus(rawValue: 0xC000_0209)
+    public static let addressAlreadyExists = SMBStatus(rawValue: 0xC000_020A)
+    public static let addressClosed = SMBStatus(rawValue: 0xC000_020B)
+    public static let connectionDisconnected = SMBStatus(rawValue: 0xC000_020C)
+    public static let connectionReset = SMBStatus(rawValue: 0xC000_020D)
+    public static let tooManyNodes = SMBStatus(rawValue: 0xC000_020E)
+    public static let transactionAborted = SMBStatus(rawValue: 0xC000_020F)
+    public static let transactionTimedOut = SMBStatus(rawValue: 0xC000_0210)
+    public static let transactionNoRelease = SMBStatus(rawValue: 0xC000_0211)
+    public static let transactionNoMatch = SMBStatus(rawValue: 0xC000_0212)
+    public static let transactionResponded = SMBStatus(rawValue: 0xC000_0213)
+    public static let transactionInvalidID = SMBStatus(rawValue: 0xC000_0214)
+    public static let transactionInvalidType = SMBStatus(rawValue: 0xC000_0215)
+    public static let notServerSession = SMBStatus(rawValue: 0xC000_0216)
+    public static let notClientSession = SMBStatus(rawValue: 0xC000_0217)
+    public static let cannotLoadRegistryFile = SMBStatus(rawValue: 0xC000_0218)
+    public static let debugAttachFailed = SMBStatus(rawValue: 0xC000_0219)
+    public static let systemProcessTerminated = SMBStatus(rawValue: 0xC000_021A)
+    public static let dataNotAccepted = SMBStatus(rawValue: 0xC000_021B)
+    public static let noBrowserServersFound = SMBStatus(rawValue: 0xC000_021C)
+    public static let vdmHardError = SMBStatus(rawValue: 0xC000_021D)
+    public static let driverCancelTimeout = SMBStatus(rawValue: 0xC000_021E)
+    public static let replyMessageMismatch = SMBStatus(rawValue: 0xC000_021F)
+    public static let mappedAlignment = SMBStatus(rawValue: 0xC000_0220)
+    public static let imageChecksumMismatch = SMBStatus(rawValue: 0xC000_0221)
+    public static let lostWritebehindData = SMBStatus(rawValue: 0xC000_0222)
+    public static let clientServerParametersInvalid = SMBStatus(rawValue: 0xC000_0223)
+    public static let passwordMustChange = SMBStatus(rawValue: 0xC000_0224)
+    public static let notFound = SMBStatus(rawValue: 0xC000_0225)
+    public static let notTinyStream = SMBStatus(rawValue: 0xC000_0226)
+    public static let recoveryFailure = SMBStatus(rawValue: 0xC000_0227)
+    public static let stackOverflowRead = SMBStatus(rawValue: 0xC000_0228)
+    public static let failCheck = SMBStatus(rawValue: 0xC000_0229)
+    public static let duplicateObjectid = SMBStatus(rawValue: 0xC000_022A)
+    public static let objectidExists = SMBStatus(rawValue: 0xC000_022B)
+    public static let convertToLarge = SMBStatus(rawValue: 0xC000_022C)
+    public static let retry = SMBStatus(rawValue: 0xC000_022D)
+    public static let foundOutOfScope = SMBStatus(rawValue: 0xC000_022E)
+    public static let allocateBucket = SMBStatus(rawValue: 0xC000_022F)
+    public static let propsetNotFound = SMBStatus(rawValue: 0xC000_0230)
+    public static let marshallOverflow = SMBStatus(rawValue: 0xC000_0231)
+    public static let invalidVariant = SMBStatus(rawValue: 0xC000_0232)
+    public static let domainControllerNotFound = SMBStatus(rawValue: 0xC000_0233)
+    public static let accountLockedOut = SMBStatus(rawValue: 0xC000_0234)
+    public static let handleNotClosable = SMBStatus(rawValue: 0xC000_0235)
+    public static let connectionRefused = SMBStatus(rawValue: 0xC000_0236)
+    public static let gracefulDisconnect = SMBStatus(rawValue: 0xC000_0237)
+    public static let addressAlreadyAssociated = SMBStatus(rawValue: 0xC000_0238)
+    public static let addressNotAssociated = SMBStatus(rawValue: 0xC000_0239)
+    public static let connectionInvalid = SMBStatus(rawValue: 0xC000_023A)
+    public static let connectionActive = SMBStatus(rawValue: 0xC000_023B)
+    public static let networkUnreachable = SMBStatus(rawValue: 0xC000_023C)
+    public static let hostUnreachable = SMBStatus(rawValue: 0xC000_023D)
+    public static let protocolUnreachable = SMBStatus(rawValue: 0xC000_023E)
+    public static let portUnreachable = SMBStatus(rawValue: 0xC000_023F)
+    public static let requestAborted = SMBStatus(rawValue: 0xC000_0240)
+    public static let connectionAborted = SMBStatus(rawValue: 0xC000_0241)
+    public static let badCompressionBuffer = SMBStatus(rawValue: 0xC000_0242)
+    public static let userMappedFile = SMBStatus(rawValue: 0xC000_0243)
+    public static let auditFailed = SMBStatus(rawValue: 0xC000_0244)
+    public static let timerResolutionNotSet = SMBStatus(rawValue: 0xC000_0245)
+    public static let connectionCountLimit = SMBStatus(rawValue: 0xC000_0246)
+    public static let loginTimeRestriction = SMBStatus(rawValue: 0xC000_0247)
+    public static let loginWkstaRestriction = SMBStatus(rawValue: 0xC000_0248)
+    public static let imageMpUpMismatch = SMBStatus(rawValue: 0xC000_0249)
+    public static let insufficientLogonInfo = SMBStatus(rawValue: 0xC000_0250)
+    public static let badDllEntrypoint = SMBStatus(rawValue: 0xC000_0251)
+    public static let badServiceEntrypoint = SMBStatus(rawValue: 0xC000_0252)
+    public static let lpcReplyLost = SMBStatus(rawValue: 0xC000_0253)
+    public static let ipAddressConflict1 = SMBStatus(rawValue: 0xC000_0254)
+    public static let ipAddressConflict2 = SMBStatus(rawValue: 0xC000_0255)
+    public static let registryQuotaLimit = SMBStatus(rawValue: 0xC000_0256)
+    public static let pathNotCovered = SMBStatus(rawValue: 0xC000_0257)
+    public static let noCallbackActive = SMBStatus(rawValue: 0xC000_0258)
+    public static let licenseQuotaExceeded = SMBStatus(rawValue: 0xC000_0259)
+    public static let pwdTooShort = SMBStatus(rawValue: 0xC000_025A)
+    public static let pwdTooRecent = SMBStatus(rawValue: 0xC000_025B)
+    public static let pwdHistoryConflict = SMBStatus(rawValue: 0xC000_025C)
+    public static let plugplayNoDevice = SMBStatus(rawValue: 0xC000_025E)
+    public static let unsupportedCompression = SMBStatus(rawValue: 0xC000_025F)
+    public static let invalidHwProfile = SMBStatus(rawValue: 0xC000_0260)
+    public static let invalidPlugplayDevicePath = SMBStatus(rawValue: 0xC000_0261)
+    public static let driverOrdinalNotFound = SMBStatus(rawValue: 0xC000_0262)
+    public static let driverEntrypointNotFound = SMBStatus(rawValue: 0xC000_0263)
+    public static let resourceNotOwned = SMBStatus(rawValue: 0xC000_0264)
+    public static let tooManyLinks = SMBStatus(rawValue: 0xC000_0265)
+    public static let quotaListInconsistent = SMBStatus(rawValue: 0xC000_0266)
+    public static let fileIsOffline = SMBStatus(rawValue: 0xC000_0267)
+    public static let volumeDismounted = SMBStatus(rawValue: 0xC000_026E)
+    public static let notAReparsePoint = SMBStatus(rawValue: 0xC000_0275)
+    public static let ioReparseTagInvalid = SMBStatus(rawValue: 0xC000_0276)
+    public static let ioReparseTagMismatch = SMBStatus(rawValue: 0xC000_0277)
+    public static let ioReparseDataInvalid = SMBStatus(rawValue: 0xC000_0278)
+    public static let ioReparseTagNotHandled = SMBStatus(rawValue: 0xC000_0279)
+    public static let reparsePointNotResolved = SMBStatus(rawValue: 0xC000_0280)
+    public static let directoryIsAReparsePoint = SMBStatus(rawValue: 0xC000_0281)
+    public static let serverUnavailable = SMBStatus(rawValue: 0xC000_0466)
+    public static let bufferOverflow = SMBStatus(rawValue: 0x8000_0005)
+    public static let stoppedOnSymlink = SMBStatus(rawValue: 0x8000_002D)
+    public static let notifyEnumDir = SMBStatus(rawValue: 0x0000_010C)
+
+    /// All NTSTATUS values known to this version of SwiftSMB.
+    public static let allKnown: [SMBStatus] = [
+        .success,
+        .shutdown,
+        .pending,
+        .smbBadFid,
+        .noMoreFiles,
+        .unsuccessful,
+        .notImplemented,
+        .invalidInfoClass,
+        .infoLengthMismatch,
+        .accessViolation,
+        .inPageError,
+        .pagefileQuota,
+        .invalidHandle,
+        .badInitialStack,
+        .badInitialPc,
+        .invalidCid,
+        .timerNotCanceled,
+        .invalidParameter,
+        .noSuchDevice,
+        .noSuchFile,
+        .invalidDeviceRequest,
+        .endOfFile,
+        .wrongVolume,
+        .noMediaInDevice,
+        .unrecognizedMedia,
+        .nonexistentSector,
+        .moreProcessingRequired,
+        .noMemory,
+        .conflictingAddresses,
+        .notMappedView,
+        .unableToFreeVm,
+        .unableToDeleteSection,
+        .invalidSystemService,
+        .illegalInstruction,
+        .invalidLockSequence,
+        .invalidViewSize,
+        .invalidFileForSection,
+        .alreadyCommitted,
+        .accessDenied,
+        .bufferTooSmall,
+        .objectTypeMismatch,
+        .noncontinuableException,
+        .invalidDisposition,
+        .unwind,
+        .badStack,
+        .invalidUnwindTarget,
+        .notLocked,
+        .parityError,
+        .unableToDecommitVm,
+        .notCommitted,
+        .invalidPortAttributes,
+        .portMessageTooLong,
+        .invalidParameterMix,
+        .invalidQuotaLower,
+        .diskCorruptError,
+        .objectNameInvalid,
+        .objectNameNotFound,
+        .objectNameCollision,
+        .handleNotWaitable,
+        .portDisconnected,
+        .deviceAlreadyAttached,
+        .objectPathInvalid,
+        .objectPathNotFound,
+        .objectPathSyntaxBad,
+        .dataOverrun,
+        .dataLateError,
+        .dataError,
+        .crcError,
+        .sectionTooBig,
+        .portConnectionRefused,
+        .invalidPortHandle,
+        .sharingViolation,
+        .quotaExceeded,
+        .invalidPageProtection,
+        .mutantNotOwned,
+        .semaphoreLimitExceeded,
+        .portAlreadySet,
+        .sectionNotImage,
+        .suspendCountExceeded,
+        .threadIsTerminating,
+        .badWorkingSetLimit,
+        .incompatibleFileMap,
+        .sectionProtection,
+        .easNotSupported,
+        .eaTooLarge,
+        .nonexistentEaEntry,
+        .noEasOnFile,
+        .eaCorruptError,
+        .fileLockConflict,
+        .lockNotGranted,
+        .deletePending,
+        .ctlFileNotSupported,
+        .unknownRevision,
+        .revisionMismatch,
+        .invalidOwner,
+        .invalidPrimaryGroup,
+        .noImpersonationToken,
+        .cantDisableMandatory,
+        .noLogonServers,
+        .noSuchLogonSession,
+        .noSuchPrivilege,
+        .privilegeNotHeld,
+        .invalidAccountName,
+        .userExists,
+        .noSuchUser,
+        .groupExists,
+        .noSuchGroup,
+        .memberInGroup,
+        .memberNotInGroup,
+        .lastAdmin,
+        .wrongPassword,
+        .illFormedPassword,
+        .passwordRestriction,
+        .logonFailure,
+        .accountRestriction,
+        .invalidLogonHours,
+        .invalidWorkstation,
+        .passwordExpired,
+        .accountDisabled,
+        .noneMapped,
+        .tooManyLuidsRequested,
+        .luidsExhausted,
+        .invalidSubAuthority,
+        .invalidAcl,
+        .invalidSid,
+        .invalidSecurityDescr,
+        .procedureNotFound,
+        .invalidImageFormat,
+        .noToken,
+        .badInheritanceAcl,
+        .rangeNotLocked,
+        .diskFull,
+        .serverDisabled,
+        .serverNotDisabled,
+        .tooManyGuidsRequested,
+        .guidsExhausted,
+        .invalidIDAuthority,
+        .agentsExhausted,
+        .invalidVolumeLabel,
+        .sectionNotExtended,
+        .notMappedData,
+        .resourceDataNotFound,
+        .resourceTypeNotFound,
+        .resourceNameNotFound,
+        .arrayBoundsExceeded,
+        .floatDenormalOperand,
+        .floatDivideByZero,
+        .floatInexactResult,
+        .floatInvalidOperation,
+        .floatOverflow,
+        .floatStackCheck,
+        .floatUnderflow,
+        .integerDivideByZero,
+        .integerOverflow,
+        .privilegedInstruction,
+        .tooManyPagingFiles,
+        .fileInvalid,
+        .allottedSpaceExceeded,
+        .insufficientResources,
+        .dfsExitPathFound,
+        .deviceDataError,
+        .deviceNotConnected,
+        .devicePowerFailure,
+        .freeVmNotAtBase,
+        .memoryNotAllocated,
+        .workingSetQuota,
+        .mediaWriteProtected,
+        .deviceNotReady,
+        .invalidGroupAttributes,
+        .badImpersonationLevel,
+        .cantOpenAnonymous,
+        .badValidationClass,
+        .badTokenType,
+        .badMasterBootRecord,
+        .instructionMisalignment,
+        .instanceNotAvailable,
+        .pipeNotAvailable,
+        .invalidPipeState,
+        .pipeBusy,
+        .illegalFunction,
+        .pipeDisconnected,
+        .pipeClosing,
+        .pipeConnected,
+        .pipeListening,
+        .invalidReadMode,
+        .ioTimeout,
+        .fileForcedClosed,
+        .profilingNotStarted,
+        .profilingNotStopped,
+        .couldNotInterpret,
+        .fileIsADirectory,
+        .notSupported,
+        .remoteNotListening,
+        .duplicateName,
+        .badNetworkPath,
+        .networkBusy,
+        .deviceDoesNotExist,
+        .tooManyCommands,
+        .adapterHardwareError,
+        .invalidNetworkResponse,
+        .unexpectedNetworkError,
+        .badRemoteAdapter,
+        .printQueueFull,
+        .noSpoolSpace,
+        .printCancelled,
+        .networkNameDeleted,
+        .networkAccessDenied,
+        .badDeviceType,
+        .badNetworkName,
+        .tooManyNames,
+        .tooManySessions,
+        .sharingPaused,
+        .requestNotAccepted,
+        .redirectorPaused,
+        .netWriteFault,
+        .profilingAtLimit,
+        .notSameDevice,
+        .fileRenamed,
+        .virtualCircuitClosed,
+        .noSecurityOnObject,
+        .cantWait,
+        .pipeEmpty,
+        .cantAccessDomainInfo,
+        .cantTerminateSelf,
+        .invalidServerState,
+        .invalidDomainState,
+        .invalidDomainRole,
+        .noSuchDomain,
+        .domainExists,
+        .domainLimitExceeded,
+        .oplockNotGranted,
+        .invalidOplockProtocol,
+        .internalDbCorruption,
+        .internalError,
+        .genericNotMapped,
+        .badDescriptorFormat,
+        .invalidUserBuffer,
+        .unexpectedIoError,
+        .unexpectedMmCreateErr,
+        .unexpectedMmMapError,
+        .unexpectedMmExtendErr,
+        .notLogonProcess,
+        .logonSessionExists,
+        .invalidParameter1,
+        .invalidParameter2,
+        .invalidParameter3,
+        .invalidParameter4,
+        .invalidParameter5,
+        .invalidParameter6,
+        .invalidParameter7,
+        .invalidParameter8,
+        .invalidParameter9,
+        .invalidParameter10,
+        .invalidParameter11,
+        .invalidParameter12,
+        .redirectorNotStarted,
+        .redirectorStarted,
+        .stackOverflow,
+        .noSuchPackage,
+        .badFunctionTable,
+        .directoryNotEmpty,
+        .fileCorruptError,
+        .notADirectory,
+        .badLogonSessionState,
+        .logonSessionCollision,
+        .nameTooLong,
+        .filesOpen,
+        .connectionInUse,
+        .messageNotFound,
+        .processIsTerminating,
+        .invalidLogonType,
+        .noGuidTranslation,
+        .cannotImpersonate,
+        .imageAlreadyLoaded,
+        .abiosNotPresent,
+        .abiosLidNotExist,
+        .abiosLidAlreadyOwned,
+        .abiosNotLidOwner,
+        .abiosInvalidCommand,
+        .abiosInvalidLid,
+        .abiosSelectorNotAvailable,
+        .abiosInvalidSelector,
+        .noLdt,
+        .invalidLdtSize,
+        .invalidLdtOffset,
+        .invalidLdtDescriptor,
+        .invalidImageNeFormat,
+        .rxactInvalidState,
+        .rxactCommitFailure,
+        .mappedFileSizeZero,
+        .tooManyOpenedFiles,
+        .cancelled,
+        .cannotDelete,
+        .invalidComputerName,
+        .fileDeleted,
+        .specialAccount,
+        .specialGroup,
+        .specialUser,
+        .membersPrimaryGroup,
+        .fileClosed,
+        .tooManyThreads,
+        .threadNotInProcess,
+        .tokenAlreadyInUse,
+        .pagefileQuotaExceeded,
+        .commitmentLimit,
+        .invalidImageLeFormat,
+        .invalidImageNotMz,
+        .invalidImageProtect,
+        .invalidImageWin16,
+        .logonServerConflict,
+        .timeDifferenceAtDc,
+        .synchronizationRequired,
+        .dllNotFound,
+        .openFailed,
+        .ioPrivilegeFailed,
+        .ordinalNotFound,
+        .entrypointNotFound,
+        .controlCExit,
+        .localDisconnect,
+        .remoteDisconnect,
+        .remoteResources,
+        .linkFailed,
+        .linkTimeout,
+        .invalidConnection,
+        .invalidAddress,
+        .dllInitFailed,
+        .missingSystemfile,
+        .unhandledException,
+        .appInitFailure,
+        .pagefileCreateFailed,
+        .noPagefile,
+        .invalidLevel,
+        .wrongPasswordCore,
+        .illegalFloatContext,
+        .pipeBroken,
+        .registryCorrupt,
+        .registryIoFailed,
+        .noEventPair,
+        .unrecognizedVolume,
+        .serialNoDeviceInited,
+        .noSuchAlias,
+        .memberNotInAlias,
+        .memberInAlias,
+        .aliasExists,
+        .logonNotGranted,
+        .tooManySecrets,
+        .secretTooLong,
+        .internalDbError,
+        .fullscreenMode,
+        .tooManyContextIDs,
+        .logonTypeNotGranted,
+        .notRegistryFile,
+        .ntCrossEncryptionRequired,
+        .domainCtrlrConfigError,
+        .ftMissingMember,
+        .illFormedServiceEntry,
+        .illegalCharacter,
+        .unmappableCharacter,
+        .undefinedCharacter,
+        .floppyVolume,
+        .floppyIDMarkNotFound,
+        .floppyWrongCylinder,
+        .floppyUnknownError,
+        .floppyBadRegisters,
+        .diskRecalibrateFailed,
+        .diskOperationFailed,
+        .diskResetFailed,
+        .sharedIrqBusy,
+        .ftOrphaning,
+        .partitionFailure,
+        .invalidBlockLength,
+        .deviceNotPartitioned,
+        .unableToLockMedia,
+        .unableToUnloadMedia,
+        .eomOverflow,
+        .noMedia,
+        .noSuchMember,
+        .invalidMember,
+        .keyDeleted,
+        .noLogSpace,
+        .tooManySids,
+        .lmCrossEncryptionRequired,
+        .keyHasChildren,
+        .childMustBeVolatile,
+        .deviceConfigurationError,
+        .driverInternalError,
+        .invalidDeviceState,
+        .ioDeviceError,
+        .deviceProtocolError,
+        .backupController,
+        .logFileFull,
+        .tooLate,
+        .noTrustLsaSecret,
+        .noTrustSamAccount,
+        .trustedDomainFailure,
+        .trustedRelationshipFailure,
+        .eventlogFileCorrupt,
+        .eventlogCantStart,
+        .trustFailure,
+        .mutantLimitExceeded,
+        .netlogonNotStarted,
+        .accountExpired,
+        .possibleDeadlock,
+        .networkCredentialConflict,
+        .remoteSessionLimit,
+        .eventlogFileChanged,
+        .nologonInterdomainTrustAccount,
+        .nologonWorkstationTrustAccount,
+        .nologonServerTrustAccount,
+        .domainTrustInconsistent,
+        .fsDriverRequired,
+        .noUserSessionKey,
+        .userSessionDeleted,
+        .resourceLangNotFound,
+        .insuffServerResources,
+        .invalidBufferSize,
+        .invalidAddressComponent,
+        .invalidAddressWildcard,
+        .tooManyAddresses,
+        .addressAlreadyExists,
+        .addressClosed,
+        .connectionDisconnected,
+        .connectionReset,
+        .tooManyNodes,
+        .transactionAborted,
+        .transactionTimedOut,
+        .transactionNoRelease,
+        .transactionNoMatch,
+        .transactionResponded,
+        .transactionInvalidID,
+        .transactionInvalidType,
+        .notServerSession,
+        .notClientSession,
+        .cannotLoadRegistryFile,
+        .debugAttachFailed,
+        .systemProcessTerminated,
+        .dataNotAccepted,
+        .noBrowserServersFound,
+        .vdmHardError,
+        .driverCancelTimeout,
+        .replyMessageMismatch,
+        .mappedAlignment,
+        .imageChecksumMismatch,
+        .lostWritebehindData,
+        .clientServerParametersInvalid,
+        .passwordMustChange,
+        .notFound,
+        .notTinyStream,
+        .recoveryFailure,
+        .stackOverflowRead,
+        .failCheck,
+        .duplicateObjectid,
+        .objectidExists,
+        .convertToLarge,
+        .retry,
+        .foundOutOfScope,
+        .allocateBucket,
+        .propsetNotFound,
+        .marshallOverflow,
+        .invalidVariant,
+        .domainControllerNotFound,
+        .accountLockedOut,
+        .handleNotClosable,
+        .connectionRefused,
+        .gracefulDisconnect,
+        .addressAlreadyAssociated,
+        .addressNotAssociated,
+        .connectionInvalid,
+        .connectionActive,
+        .networkUnreachable,
+        .hostUnreachable,
+        .protocolUnreachable,
+        .portUnreachable,
+        .requestAborted,
+        .connectionAborted,
+        .badCompressionBuffer,
+        .userMappedFile,
+        .auditFailed,
+        .timerResolutionNotSet,
+        .connectionCountLimit,
+        .loginTimeRestriction,
+        .loginWkstaRestriction,
+        .imageMpUpMismatch,
+        .insufficientLogonInfo,
+        .badDllEntrypoint,
+        .badServiceEntrypoint,
+        .lpcReplyLost,
+        .ipAddressConflict1,
+        .ipAddressConflict2,
+        .registryQuotaLimit,
+        .pathNotCovered,
+        .noCallbackActive,
+        .licenseQuotaExceeded,
+        .pwdTooShort,
+        .pwdTooRecent,
+        .pwdHistoryConflict,
+        .plugplayNoDevice,
+        .unsupportedCompression,
+        .invalidHwProfile,
+        .invalidPlugplayDevicePath,
+        .driverOrdinalNotFound,
+        .driverEntrypointNotFound,
+        .resourceNotOwned,
+        .tooManyLinks,
+        .quotaListInconsistent,
+        .fileIsOffline,
+        .volumeDismounted,
+        .notAReparsePoint,
+        .ioReparseTagInvalid,
+        .ioReparseTagMismatch,
+        .ioReparseDataInvalid,
+        .ioReparseTagNotHandled,
+        .reparsePointNotResolved,
+        .directoryIsAReparsePoint,
+        .serverUnavailable,
+        .bufferOverflow,
+        .stoppedOnSymlink,
+        .notifyEnumDir,
+    ]
+
+    /// Lookup table from raw NTSTATUS value to symbolic name.
+    private static let knownNames: [UInt32: String] = [
+        0x0000_0000: "SMB2_STATUS_SUCCESS",
+        0xFFFF_FFFF: "SMB2_STATUS_SHUTDOWN",
+        0x0000_0103: "SMB2_STATUS_PENDING",
+        0x0006_0001: "SMB2_STATUS_SMB_BAD_FID",
+        0x8000_0006: "SMB2_STATUS_NO_MORE_FILES",
+        0xC000_0001: "SMB2_STATUS_UNSUCCESSFUL",
+        0xC000_0002: "SMB2_STATUS_NOT_IMPLEMENTED",
+        0xC000_0003: "SMB2_STATUS_INVALID_INFO_CLASS",
+        0xC000_0004: "SMB2_STATUS_INFO_LENGTH_MISMATCH",
+        0xC000_0005: "SMB2_STATUS_ACCESS_VIOLATION",
+        0xC000_0006: "SMB2_STATUS_IN_PAGE_ERROR",
+        0xC000_0007: "SMB2_STATUS_PAGEFILE_QUOTA",
+        0xC000_0008: "SMB2_STATUS_INVALID_HANDLE",
+        0xC000_0009: "SMB2_STATUS_BAD_INITIAL_STACK",
+        0xC000_000A: "SMB2_STATUS_BAD_INITIAL_PC",
+        0xC000_000B: "SMB2_STATUS_INVALID_CID",
+        0xC000_000C: "SMB2_STATUS_TIMER_NOT_CANCELED",
+        0xC000_000D: "SMB2_STATUS_INVALID_PARAMETER",
+        0xC000_000E: "SMB2_STATUS_NO_SUCH_DEVICE",
+        0xC000_000F: "SMB2_STATUS_NO_SUCH_FILE",
+        0xC000_0010: "SMB2_STATUS_INVALID_DEVICE_REQUEST",
+        0xC000_0011: "SMB2_STATUS_END_OF_FILE",
+        0xC000_0012: "SMB2_STATUS_WRONG_VOLUME",
+        0xC000_0013: "SMB2_STATUS_NO_MEDIA_IN_DEVICE",
+        0xC000_0014: "SMB2_STATUS_UNRECOGNIZED_MEDIA",
+        0xC000_0015: "SMB2_STATUS_NONEXISTENT_SECTOR",
+        0xC000_0016: "SMB2_STATUS_MORE_PROCESSING_REQUIRED",
+        0xC000_0017: "SMB2_STATUS_NO_MEMORY",
+        0xC000_0018: "SMB2_STATUS_CONFLICTING_ADDRESSES",
+        0xC000_0019: "SMB2_STATUS_NOT_MAPPED_VIEW",
+        0xC000_001A: "SMB2_STATUS_UNABLE_TO_FREE_VM",
+        0xC000_001B: "SMB2_STATUS_UNABLE_TO_DELETE_SECTION",
+        0xC000_001C: "SMB2_STATUS_INVALID_SYSTEM_SERVICE",
+        0xC000_001D: "SMB2_STATUS_ILLEGAL_INSTRUCTION",
+        0xC000_001E: "SMB2_STATUS_INVALID_LOCK_SEQUENCE",
+        0xC000_001F: "SMB2_STATUS_INVALID_VIEW_SIZE",
+        0xC000_0020: "SMB2_STATUS_INVALID_FILE_FOR_SECTION",
+        0xC000_0021: "SMB2_STATUS_ALREADY_COMMITTED",
+        0xC000_0022: "SMB2_STATUS_ACCESS_DENIED",
+        0xC000_0023: "SMB2_STATUS_BUFFER_TOO_SMALL",
+        0xC000_0024: "SMB2_STATUS_OBJECT_TYPE_MISMATCH",
+        0xC000_0025: "SMB2_STATUS_NONCONTINUABLE_EXCEPTION",
+        0xC000_0026: "SMB2_STATUS_INVALID_DISPOSITION",
+        0xC000_0027: "SMB2_STATUS_UNWIND",
+        0xC000_0028: "SMB2_STATUS_BAD_STACK",
+        0xC000_0029: "SMB2_STATUS_INVALID_UNWIND_TARGET",
+        0xC000_002A: "SMB2_STATUS_NOT_LOCKED",
+        0xC000_002B: "SMB2_STATUS_PARITY_ERROR",
+        0xC000_002C: "SMB2_STATUS_UNABLE_TO_DECOMMIT_VM",
+        0xC000_002D: "SMB2_STATUS_NOT_COMMITTED",
+        0xC000_002E: "SMB2_STATUS_INVALID_PORT_ATTRIBUTES",
+        0xC000_002F: "SMB2_STATUS_PORT_MESSAGE_TOO_LONG",
+        0xC000_0030: "SMB2_STATUS_INVALID_PARAMETER_MIX",
+        0xC000_0031: "SMB2_STATUS_INVALID_QUOTA_LOWER",
+        0xC000_0032: "SMB2_STATUS_DISK_CORRUPT_ERROR",
+        0xC000_0033: "SMB2_STATUS_OBJECT_NAME_INVALID",
+        0xC000_0034: "SMB2_STATUS_OBJECT_NAME_NOT_FOUND",
+        0xC000_0035: "SMB2_STATUS_OBJECT_NAME_COLLISION",
+        0xC000_0036: "SMB2_STATUS_HANDLE_NOT_WAITABLE",
+        0xC000_0037: "SMB2_STATUS_PORT_DISCONNECTED",
+        0xC000_0038: "SMB2_STATUS_DEVICE_ALREADY_ATTACHED",
+        0xC000_0039: "SMB2_STATUS_OBJECT_PATH_INVALID",
+        0xC000_003A: "SMB2_STATUS_OBJECT_PATH_NOT_FOUND",
+        0xC000_003B: "SMB2_STATUS_OBJECT_PATH_SYNTAX_BAD",
+        0xC000_003C: "SMB2_STATUS_DATA_OVERRUN",
+        0xC000_003D: "SMB2_STATUS_DATA_LATE_ERROR",
+        0xC000_003E: "SMB2_STATUS_DATA_ERROR",
+        0xC000_003F: "SMB2_STATUS_CRC_ERROR",
+        0xC000_0040: "SMB2_STATUS_SECTION_TOO_BIG",
+        0xC000_0041: "SMB2_STATUS_PORT_CONNECTION_REFUSED",
+        0xC000_0042: "SMB2_STATUS_INVALID_PORT_HANDLE",
+        0xC000_0043: "SMB2_STATUS_SHARING_VIOLATION",
+        0xC000_0044: "SMB2_STATUS_QUOTA_EXCEEDED",
+        0xC000_0045: "SMB2_STATUS_INVALID_PAGE_PROTECTION",
+        0xC000_0046: "SMB2_STATUS_MUTANT_NOT_OWNED",
+        0xC000_0047: "SMB2_STATUS_SEMAPHORE_LIMIT_EXCEEDED",
+        0xC000_0048: "SMB2_STATUS_PORT_ALREADY_SET",
+        0xC000_0049: "SMB2_STATUS_SECTION_NOT_IMAGE",
+        0xC000_004A: "SMB2_STATUS_SUSPEND_COUNT_EXCEEDED",
+        0xC000_004B: "SMB2_STATUS_THREAD_IS_TERMINATING",
+        0xC000_004C: "SMB2_STATUS_BAD_WORKING_SET_LIMIT",
+        0xC000_004D: "SMB2_STATUS_INCOMPATIBLE_FILE_MAP",
+        0xC000_004E: "SMB2_STATUS_SECTION_PROTECTION",
+        0xC000_004F: "SMB2_STATUS_EAS_NOT_SUPPORTED",
+        0xC000_0050: "SMB2_STATUS_EA_TOO_LARGE",
+        0xC000_0051: "SMB2_STATUS_NONEXISTENT_EA_ENTRY",
+        0xC000_0052: "SMB2_STATUS_NO_EAS_ON_FILE",
+        0xC000_0053: "SMB2_STATUS_EA_CORRUPT_ERROR",
+        0xC000_0054: "SMB2_STATUS_FILE_LOCK_CONFLICT",
+        0xC000_0055: "SMB2_STATUS_LOCK_NOT_GRANTED",
+        0xC000_0056: "SMB2_STATUS_DELETE_PENDING",
+        0xC000_0057: "SMB2_STATUS_CTL_FILE_NOT_SUPPORTED",
+        0xC000_0058: "SMB2_STATUS_UNKNOWN_REVISION",
+        0xC000_0059: "SMB2_STATUS_REVISION_MISMATCH",
+        0xC000_005A: "SMB2_STATUS_INVALID_OWNER",
+        0xC000_005B: "SMB2_STATUS_INVALID_PRIMARY_GROUP",
+        0xC000_005C: "SMB2_STATUS_NO_IMPERSONATION_TOKEN",
+        0xC000_005D: "SMB2_STATUS_CANT_DISABLE_MANDATORY",
+        0xC000_005E: "SMB2_STATUS_NO_LOGON_SERVERS",
+        0xC000_005F: "SMB2_STATUS_NO_SUCH_LOGON_SESSION",
+        0xC000_0060: "SMB2_STATUS_NO_SUCH_PRIVILEGE",
+        0xC000_0061: "SMB2_STATUS_PRIVILEGE_NOT_HELD",
+        0xC000_0062: "SMB2_STATUS_INVALID_ACCOUNT_NAME",
+        0xC000_0063: "SMB2_STATUS_USER_EXISTS",
+        0xC000_0064: "SMB2_STATUS_NO_SUCH_USER",
+        0xC000_0065: "SMB2_STATUS_GROUP_EXISTS",
+        0xC000_0066: "SMB2_STATUS_NO_SUCH_GROUP",
+        0xC000_0067: "SMB2_STATUS_MEMBER_IN_GROUP",
+        0xC000_0068: "SMB2_STATUS_MEMBER_NOT_IN_GROUP",
+        0xC000_0069: "SMB2_STATUS_LAST_ADMIN",
+        0xC000_006A: "SMB2_STATUS_WRONG_PASSWORD",
+        0xC000_006B: "SMB2_STATUS_ILL_FORMED_PASSWORD",
+        0xC000_006C: "SMB2_STATUS_PASSWORD_RESTRICTION",
+        0xC000_006D: "SMB2_STATUS_LOGON_FAILURE",
+        0xC000_006E: "SMB2_STATUS_ACCOUNT_RESTRICTION",
+        0xC000_006F: "SMB2_STATUS_INVALID_LOGON_HOURS",
+        0xC000_0070: "SMB2_STATUS_INVALID_WORKSTATION",
+        0xC000_0071: "SMB2_STATUS_PASSWORD_EXPIRED",
+        0xC000_0072: "SMB2_STATUS_ACCOUNT_DISABLED",
+        0xC000_0073: "SMB2_STATUS_NONE_MAPPED",
+        0xC000_0074: "SMB2_STATUS_TOO_MANY_LUIDS_REQUESTED",
+        0xC000_0075: "SMB2_STATUS_LUIDS_EXHAUSTED",
+        0xC000_0076: "SMB2_STATUS_INVALID_SUB_AUTHORITY",
+        0xC000_0077: "SMB2_STATUS_INVALID_ACL",
+        0xC000_0078: "SMB2_STATUS_INVALID_SID",
+        0xC000_0079: "SMB2_STATUS_INVALID_SECURITY_DESCR",
+        0xC000_007A: "SMB2_STATUS_PROCEDURE_NOT_FOUND",
+        0xC000_007B: "SMB2_STATUS_INVALID_IMAGE_FORMAT",
+        0xC000_007C: "SMB2_STATUS_NO_TOKEN",
+        0xC000_007D: "SMB2_STATUS_BAD_INHERITANCE_ACL",
+        0xC000_007E: "SMB2_STATUS_RANGE_NOT_LOCKED",
+        0xC000_007F: "SMB2_STATUS_DISK_FULL",
+        0xC000_0080: "SMB2_STATUS_SERVER_DISABLED",
+        0xC000_0081: "SMB2_STATUS_SERVER_NOT_DISABLED",
+        0xC000_0082: "SMB2_STATUS_TOO_MANY_GUIDS_REQUESTED",
+        0xC000_0083: "SMB2_STATUS_GUIDS_EXHAUSTED",
+        0xC000_0084: "SMB2_STATUS_INVALID_ID_AUTHORITY",
+        0xC000_0085: "SMB2_STATUS_AGENTS_EXHAUSTED",
+        0xC000_0086: "SMB2_STATUS_INVALID_VOLUME_LABEL",
+        0xC000_0087: "SMB2_STATUS_SECTION_NOT_EXTENDED",
+        0xC000_0088: "SMB2_STATUS_NOT_MAPPED_DATA",
+        0xC000_0089: "SMB2_STATUS_RESOURCE_DATA_NOT_FOUND",
+        0xC000_008A: "SMB2_STATUS_RESOURCE_TYPE_NOT_FOUND",
+        0xC000_008B: "SMB2_STATUS_RESOURCE_NAME_NOT_FOUND",
+        0xC000_008C: "SMB2_STATUS_ARRAY_BOUNDS_EXCEEDED",
+        0xC000_008D: "SMB2_STATUS_FLOAT_DENORMAL_OPERAND",
+        0xC000_008E: "SMB2_STATUS_FLOAT_DIVIDE_BY_ZERO",
+        0xC000_008F: "SMB2_STATUS_FLOAT_INEXACT_RESULT",
+        0xC000_0090: "SMB2_STATUS_FLOAT_INVALID_OPERATION",
+        0xC000_0091: "SMB2_STATUS_FLOAT_OVERFLOW",
+        0xC000_0092: "SMB2_STATUS_FLOAT_STACK_CHECK",
+        0xC000_0093: "SMB2_STATUS_FLOAT_UNDERFLOW",
+        0xC000_0094: "SMB2_STATUS_INTEGER_DIVIDE_BY_ZERO",
+        0xC000_0095: "SMB2_STATUS_INTEGER_OVERFLOW",
+        0xC000_0096: "SMB2_STATUS_PRIVILEGED_INSTRUCTION",
+        0xC000_0097: "SMB2_STATUS_TOO_MANY_PAGING_FILES",
+        0xC000_0098: "SMB2_STATUS_FILE_INVALID",
+        0xC000_0099: "SMB2_STATUS_ALLOTTED_SPACE_EXCEEDED",
+        0xC000_009A: "SMB2_STATUS_INSUFFICIENT_RESOURCES",
+        0xC000_009B: "SMB2_STATUS_DFS_EXIT_PATH_FOUND",
+        0xC000_009C: "SMB2_STATUS_DEVICE_DATA_ERROR",
+        0xC000_009D: "SMB2_STATUS_DEVICE_NOT_CONNECTED",
+        0xC000_009E: "SMB2_STATUS_DEVICE_POWER_FAILURE",
+        0xC000_009F: "SMB2_STATUS_FREE_VM_NOT_AT_BASE",
+        0xC000_00A0: "SMB2_STATUS_MEMORY_NOT_ALLOCATED",
+        0xC000_00A1: "SMB2_STATUS_WORKING_SET_QUOTA",
+        0xC000_00A2: "SMB2_STATUS_MEDIA_WRITE_PROTECTED",
+        0xC000_00A3: "SMB2_STATUS_DEVICE_NOT_READY",
+        0xC000_00A4: "SMB2_STATUS_INVALID_GROUP_ATTRIBUTES",
+        0xC000_00A5: "SMB2_STATUS_BAD_IMPERSONATION_LEVEL",
+        0xC000_00A6: "SMB2_STATUS_CANT_OPEN_ANONYMOUS",
+        0xC000_00A7: "SMB2_STATUS_BAD_VALIDATION_CLASS",
+        0xC000_00A8: "SMB2_STATUS_BAD_TOKEN_TYPE",
+        0xC000_00A9: "SMB2_STATUS_BAD_MASTER_BOOT_RECORD",
+        0xC000_00AA: "SMB2_STATUS_INSTRUCTION_MISALIGNMENT",
+        0xC000_00AB: "SMB2_STATUS_INSTANCE_NOT_AVAILABLE",
+        0xC000_00AC: "SMB2_STATUS_PIPE_NOT_AVAILABLE",
+        0xC000_00AD: "SMB2_STATUS_INVALID_PIPE_STATE",
+        0xC000_00AE: "SMB2_STATUS_PIPE_BUSY",
+        0xC000_00AF: "SMB2_STATUS_ILLEGAL_FUNCTION",
+        0xC000_00B0: "SMB2_STATUS_PIPE_DISCONNECTED",
+        0xC000_00B1: "SMB2_STATUS_PIPE_CLOSING",
+        0xC000_00B2: "SMB2_STATUS_PIPE_CONNECTED",
+        0xC000_00B3: "SMB2_STATUS_PIPE_LISTENING",
+        0xC000_00B4: "SMB2_STATUS_INVALID_READ_MODE",
+        0xC000_00B5: "SMB2_STATUS_IO_TIMEOUT",
+        0xC000_00B6: "SMB2_STATUS_FILE_FORCED_CLOSED",
+        0xC000_00B7: "SMB2_STATUS_PROFILING_NOT_STARTED",
+        0xC000_00B8: "SMB2_STATUS_PROFILING_NOT_STOPPED",
+        0xC000_00B9: "SMB2_STATUS_COULD_NOT_INTERPRET",
+        0xC000_00BA: "SMB2_STATUS_FILE_IS_A_DIRECTORY",
+        0xC000_00BB: "SMB2_STATUS_NOT_SUPPORTED",
+        0xC000_00BC: "SMB2_STATUS_REMOTE_NOT_LISTENING",
+        0xC000_00BD: "SMB2_STATUS_DUPLICATE_NAME",
+        0xC000_00BE: "SMB2_STATUS_BAD_NETWORK_PATH",
+        0xC000_00BF: "SMB2_STATUS_NETWORK_BUSY",
+        0xC000_00C0: "SMB2_STATUS_DEVICE_DOES_NOT_EXIST",
+        0xC000_00C1: "SMB2_STATUS_TOO_MANY_COMMANDS",
+        0xC000_00C2: "SMB2_STATUS_ADAPTER_HARDWARE_ERROR",
+        0xC000_00C3: "SMB2_STATUS_INVALID_NETWORK_RESPONSE",
+        0xC000_00C4: "SMB2_STATUS_UNEXPECTED_NETWORK_ERROR",
+        0xC000_00C5: "SMB2_STATUS_BAD_REMOTE_ADAPTER",
+        0xC000_00C6: "SMB2_STATUS_PRINT_QUEUE_FULL",
+        0xC000_00C7: "SMB2_STATUS_NO_SPOOL_SPACE",
+        0xC000_00C8: "SMB2_STATUS_PRINT_CANCELLED",
+        0xC000_00C9: "SMB2_STATUS_NETWORK_NAME_DELETED",
+        0xC000_00CA: "SMB2_STATUS_NETWORK_ACCESS_DENIED",
+        0xC000_00CB: "SMB2_STATUS_BAD_DEVICE_TYPE",
+        0xC000_00CC: "SMB2_STATUS_BAD_NETWORK_NAME",
+        0xC000_00CD: "SMB2_STATUS_TOO_MANY_NAMES",
+        0xC000_00CE: "SMB2_STATUS_TOO_MANY_SESSIONS",
+        0xC000_00CF: "SMB2_STATUS_SHARING_PAUSED",
+        0xC000_00D0: "SMB2_STATUS_REQUEST_NOT_ACCEPTED",
+        0xC000_00D1: "SMB2_STATUS_REDIRECTOR_PAUSED",
+        0xC000_00D2: "SMB2_STATUS_NET_WRITE_FAULT",
+        0xC000_00D3: "SMB2_STATUS_PROFILING_AT_LIMIT",
+        0xC000_00D4: "SMB2_STATUS_NOT_SAME_DEVICE",
+        0xC000_00D5: "SMB2_STATUS_FILE_RENAMED",
+        0xC000_00D6: "SMB2_STATUS_VIRTUAL_CIRCUIT_CLOSED",
+        0xC000_00D7: "SMB2_STATUS_NO_SECURITY_ON_OBJECT",
+        0xC000_00D8: "SMB2_STATUS_CANT_WAIT",
+        0xC000_00D9: "SMB2_STATUS_PIPE_EMPTY",
+        0xC000_00DA: "SMB2_STATUS_CANT_ACCESS_DOMAIN_INFO",
+        0xC000_00DB: "SMB2_STATUS_CANT_TERMINATE_SELF",
+        0xC000_00DC: "SMB2_STATUS_INVALID_SERVER_STATE",
+        0xC000_00DD: "SMB2_STATUS_INVALID_DOMAIN_STATE",
+        0xC000_00DE: "SMB2_STATUS_INVALID_DOMAIN_ROLE",
+        0xC000_00DF: "SMB2_STATUS_NO_SUCH_DOMAIN",
+        0xC000_00E0: "SMB2_STATUS_DOMAIN_EXISTS",
+        0xC000_00E1: "SMB2_STATUS_DOMAIN_LIMIT_EXCEEDED",
+        0xC000_00E2: "SMB2_STATUS_OPLOCK_NOT_GRANTED",
+        0xC000_00E3: "SMB2_STATUS_INVALID_OPLOCK_PROTOCOL",
+        0xC000_00E4: "SMB2_STATUS_INTERNAL_DB_CORRUPTION",
+        0xC000_00E5: "SMB2_STATUS_INTERNAL_ERROR",
+        0xC000_00E6: "SMB2_STATUS_GENERIC_NOT_MAPPED",
+        0xC000_00E7: "SMB2_STATUS_BAD_DESCRIPTOR_FORMAT",
+        0xC000_00E8: "SMB2_STATUS_INVALID_USER_BUFFER",
+        0xC000_00E9: "SMB2_STATUS_UNEXPECTED_IO_ERROR",
+        0xC000_00EA: "SMB2_STATUS_UNEXPECTED_MM_CREATE_ERR",
+        0xC000_00EB: "SMB2_STATUS_UNEXPECTED_MM_MAP_ERROR",
+        0xC000_00EC: "SMB2_STATUS_UNEXPECTED_MM_EXTEND_ERR",
+        0xC000_00ED: "SMB2_STATUS_NOT_LOGON_PROCESS",
+        0xC000_00EE: "SMB2_STATUS_LOGON_SESSION_EXISTS",
+        0xC000_00EF: "SMB2_STATUS_INVALID_PARAMETER_1",
+        0xC000_00F0: "SMB2_STATUS_INVALID_PARAMETER_2",
+        0xC000_00F1: "SMB2_STATUS_INVALID_PARAMETER_3",
+        0xC000_00F2: "SMB2_STATUS_INVALID_PARAMETER_4",
+        0xC000_00F3: "SMB2_STATUS_INVALID_PARAMETER_5",
+        0xC000_00F4: "SMB2_STATUS_INVALID_PARAMETER_6",
+        0xC000_00F5: "SMB2_STATUS_INVALID_PARAMETER_7",
+        0xC000_00F6: "SMB2_STATUS_INVALID_PARAMETER_8",
+        0xC000_00F7: "SMB2_STATUS_INVALID_PARAMETER_9",
+        0xC000_00F8: "SMB2_STATUS_INVALID_PARAMETER_10",
+        0xC000_00F9: "SMB2_STATUS_INVALID_PARAMETER_11",
+        0xC000_00FA: "SMB2_STATUS_INVALID_PARAMETER_12",
+        0xC000_00FB: "SMB2_STATUS_REDIRECTOR_NOT_STARTED",
+        0xC000_00FC: "SMB2_STATUS_REDIRECTOR_STARTED",
+        0xC000_00FD: "SMB2_STATUS_STACK_OVERFLOW",
+        0xC000_00FE: "SMB2_STATUS_NO_SUCH_PACKAGE",
+        0xC000_00FF: "SMB2_STATUS_BAD_FUNCTION_TABLE",
+        0xC000_0101: "SMB2_STATUS_DIRECTORY_NOT_EMPTY",
+        0xC000_0102: "SMB2_STATUS_FILE_CORRUPT_ERROR",
+        0xC000_0103: "SMB2_STATUS_NOT_A_DIRECTORY",
+        0xC000_0104: "SMB2_STATUS_BAD_LOGON_SESSION_STATE",
+        0xC000_0105: "SMB2_STATUS_LOGON_SESSION_COLLISION",
+        0xC000_0106: "SMB2_STATUS_NAME_TOO_LONG",
+        0xC000_0107: "SMB2_STATUS_FILES_OPEN",
+        0xC000_0108: "SMB2_STATUS_CONNECTION_IN_USE",
+        0xC000_0109: "SMB2_STATUS_MESSAGE_NOT_FOUND",
+        0xC000_010A: "SMB2_STATUS_PROCESS_IS_TERMINATING",
+        0xC000_010B: "SMB2_STATUS_INVALID_LOGON_TYPE",
+        0xC000_010C: "SMB2_STATUS_NO_GUID_TRANSLATION",
+        0xC000_010D: "SMB2_STATUS_CANNOT_IMPERSONATE",
+        0xC000_010E: "SMB2_STATUS_IMAGE_ALREADY_LOADED",
+        0xC000_010F: "SMB2_STATUS_ABIOS_NOT_PRESENT",
+        0xC000_0110: "SMB2_STATUS_ABIOS_LID_NOT_EXIST",
+        0xC000_0111: "SMB2_STATUS_ABIOS_LID_ALREADY_OWNED",
+        0xC000_0112: "SMB2_STATUS_ABIOS_NOT_LID_OWNER",
+        0xC000_0113: "SMB2_STATUS_ABIOS_INVALID_COMMAND",
+        0xC000_0114: "SMB2_STATUS_ABIOS_INVALID_LID",
+        0xC000_0115: "SMB2_STATUS_ABIOS_SELECTOR_NOT_AVAILABLE",
+        0xC000_0116: "SMB2_STATUS_ABIOS_INVALID_SELECTOR",
+        0xC000_0117: "SMB2_STATUS_NO_LDT",
+        0xC000_0118: "SMB2_STATUS_INVALID_LDT_SIZE",
+        0xC000_0119: "SMB2_STATUS_INVALID_LDT_OFFSET",
+        0xC000_011A: "SMB2_STATUS_INVALID_LDT_DESCRIPTOR",
+        0xC000_011B: "SMB2_STATUS_INVALID_IMAGE_NE_FORMAT",
+        0xC000_011C: "SMB2_STATUS_RXACT_INVALID_STATE",
+        0xC000_011D: "SMB2_STATUS_RXACT_COMMIT_FAILURE",
+        0xC000_011E: "SMB2_STATUS_MAPPED_FILE_SIZE_ZERO",
+        0xC000_011F: "SMB2_STATUS_TOO_MANY_OPENED_FILES",
+        0xC000_0120: "SMB2_STATUS_CANCELLED",
+        0xC000_0121: "SMB2_STATUS_CANNOT_DELETE",
+        0xC000_0122: "SMB2_STATUS_INVALID_COMPUTER_NAME",
+        0xC000_0123: "SMB2_STATUS_FILE_DELETED",
+        0xC000_0124: "SMB2_STATUS_SPECIAL_ACCOUNT",
+        0xC000_0125: "SMB2_STATUS_SPECIAL_GROUP",
+        0xC000_0126: "SMB2_STATUS_SPECIAL_USER",
+        0xC000_0127: "SMB2_STATUS_MEMBERS_PRIMARY_GROUP",
+        0xC000_0128: "SMB2_STATUS_FILE_CLOSED",
+        0xC000_0129: "SMB2_STATUS_TOO_MANY_THREADS",
+        0xC000_012A: "SMB2_STATUS_THREAD_NOT_IN_PROCESS",
+        0xC000_012B: "SMB2_STATUS_TOKEN_ALREADY_IN_USE",
+        0xC000_012C: "SMB2_STATUS_PAGEFILE_QUOTA_EXCEEDED",
+        0xC000_012D: "SMB2_STATUS_COMMITMENT_LIMIT",
+        0xC000_012E: "SMB2_STATUS_INVALID_IMAGE_LE_FORMAT",
+        0xC000_012F: "SMB2_STATUS_INVALID_IMAGE_NOT_MZ",
+        0xC000_0130: "SMB2_STATUS_INVALID_IMAGE_PROTECT",
+        0xC000_0131: "SMB2_STATUS_INVALID_IMAGE_WIN_16",
+        0xC000_0132: "SMB2_STATUS_LOGON_SERVER_CONFLICT",
+        0xC000_0133: "SMB2_STATUS_TIME_DIFFERENCE_AT_DC",
+        0xC000_0134: "SMB2_STATUS_SYNCHRONIZATION_REQUIRED",
+        0xC000_0135: "SMB2_STATUS_DLL_NOT_FOUND",
+        0xC000_0136: "SMB2_STATUS_OPEN_FAILED",
+        0xC000_0137: "SMB2_STATUS_IO_PRIVILEGE_FAILED",
+        0xC000_0138: "SMB2_STATUS_ORDINAL_NOT_FOUND",
+        0xC000_0139: "SMB2_STATUS_ENTRYPOINT_NOT_FOUND",
+        0xC000_013A: "SMB2_STATUS_CONTROL_C_EXIT",
+        0xC000_013B: "SMB2_STATUS_LOCAL_DISCONNECT",
+        0xC000_013C: "SMB2_STATUS_REMOTE_DISCONNECT",
+        0xC000_013D: "SMB2_STATUS_REMOTE_RESOURCES",
+        0xC000_013E: "SMB2_STATUS_LINK_FAILED",
+        0xC000_013F: "SMB2_STATUS_LINK_TIMEOUT",
+        0xC000_0140: "SMB2_STATUS_INVALID_CONNECTION",
+        0xC000_0141: "SMB2_STATUS_INVALID_ADDRESS",
+        0xC000_0142: "SMB2_STATUS_DLL_INIT_FAILED",
+        0xC000_0143: "SMB2_STATUS_MISSING_SYSTEMFILE",
+        0xC000_0144: "SMB2_STATUS_UNHANDLED_EXCEPTION",
+        0xC000_0145: "SMB2_STATUS_APP_INIT_FAILURE",
+        0xC000_0146: "SMB2_STATUS_PAGEFILE_CREATE_FAILED",
+        0xC000_0147: "SMB2_STATUS_NO_PAGEFILE",
+        0xC000_0148: "SMB2_STATUS_INVALID_LEVEL",
+        0xC000_0149: "SMB2_STATUS_WRONG_PASSWORD_CORE",
+        0xC000_014A: "SMB2_STATUS_ILLEGAL_FLOAT_CONTEXT",
+        0xC000_014B: "SMB2_STATUS_PIPE_BROKEN",
+        0xC000_014C: "SMB2_STATUS_REGISTRY_CORRUPT",
+        0xC000_014D: "SMB2_STATUS_REGISTRY_IO_FAILED",
+        0xC000_014E: "SMB2_STATUS_NO_EVENT_PAIR",
+        0xC000_014F: "SMB2_STATUS_UNRECOGNIZED_VOLUME",
+        0xC000_0150: "SMB2_STATUS_SERIAL_NO_DEVICE_INITED",
+        0xC000_0151: "SMB2_STATUS_NO_SUCH_ALIAS",
+        0xC000_0152: "SMB2_STATUS_MEMBER_NOT_IN_ALIAS",
+        0xC000_0153: "SMB2_STATUS_MEMBER_IN_ALIAS",
+        0xC000_0154: "SMB2_STATUS_ALIAS_EXISTS",
+        0xC000_0155: "SMB2_STATUS_LOGON_NOT_GRANTED",
+        0xC000_0156: "SMB2_STATUS_TOO_MANY_SECRETS",
+        0xC000_0157: "SMB2_STATUS_SECRET_TOO_LONG",
+        0xC000_0158: "SMB2_STATUS_INTERNAL_DB_ERROR",
+        0xC000_0159: "SMB2_STATUS_FULLSCREEN_MODE",
+        0xC000_015A: "SMB2_STATUS_TOO_MANY_CONTEXT_IDS",
+        0xC000_015B: "SMB2_STATUS_LOGON_TYPE_NOT_GRANTED",
+        0xC000_015C: "SMB2_STATUS_NOT_REGISTRY_FILE",
+        0xC000_015D: "SMB2_STATUS_NT_CROSS_ENCRYPTION_REQUIRED",
+        0xC000_015E: "SMB2_STATUS_DOMAIN_CTRLR_CONFIG_ERROR",
+        0xC000_015F: "SMB2_STATUS_FT_MISSING_MEMBER",
+        0xC000_0160: "SMB2_STATUS_ILL_FORMED_SERVICE_ENTRY",
+        0xC000_0161: "SMB2_STATUS_ILLEGAL_CHARACTER",
+        0xC000_0162: "SMB2_STATUS_UNMAPPABLE_CHARACTER",
+        0xC000_0163: "SMB2_STATUS_UNDEFINED_CHARACTER",
+        0xC000_0164: "SMB2_STATUS_FLOPPY_VOLUME",
+        0xC000_0165: "SMB2_STATUS_FLOPPY_ID_MARK_NOT_FOUND",
+        0xC000_0166: "SMB2_STATUS_FLOPPY_WRONG_CYLINDER",
+        0xC000_0167: "SMB2_STATUS_FLOPPY_UNKNOWN_ERROR",
+        0xC000_0168: "SMB2_STATUS_FLOPPY_BAD_REGISTERS",
+        0xC000_0169: "SMB2_STATUS_DISK_RECALIBRATE_FAILED",
+        0xC000_016A: "SMB2_STATUS_DISK_OPERATION_FAILED",
+        0xC000_016B: "SMB2_STATUS_DISK_RESET_FAILED",
+        0xC000_016C: "SMB2_STATUS_SHARED_IRQ_BUSY",
+        0xC000_016D: "SMB2_STATUS_FT_ORPHANING",
+        0xC000_0172: "SMB2_STATUS_PARTITION_FAILURE",
+        0xC000_0173: "SMB2_STATUS_INVALID_BLOCK_LENGTH",
+        0xC000_0174: "SMB2_STATUS_DEVICE_NOT_PARTITIONED",
+        0xC000_0175: "SMB2_STATUS_UNABLE_TO_LOCK_MEDIA",
+        0xC000_0176: "SMB2_STATUS_UNABLE_TO_UNLOAD_MEDIA",
+        0xC000_0177: "SMB2_STATUS_EOM_OVERFLOW",
+        0xC000_0178: "SMB2_STATUS_NO_MEDIA",
+        0xC000_017A: "SMB2_STATUS_NO_SUCH_MEMBER",
+        0xC000_017B: "SMB2_STATUS_INVALID_MEMBER",
+        0xC000_017C: "SMB2_STATUS_KEY_DELETED",
+        0xC000_017D: "SMB2_STATUS_NO_LOG_SPACE",
+        0xC000_017E: "SMB2_STATUS_TOO_MANY_SIDS",
+        0xC000_017F: "SMB2_STATUS_LM_CROSS_ENCRYPTION_REQUIRED",
+        0xC000_0180: "SMB2_STATUS_KEY_HAS_CHILDREN",
+        0xC000_0181: "SMB2_STATUS_CHILD_MUST_BE_VOLATILE",
+        0xC000_0182: "SMB2_STATUS_DEVICE_CONFIGURATION_ERROR",
+        0xC000_0183: "SMB2_STATUS_DRIVER_INTERNAL_ERROR",
+        0xC000_0184: "SMB2_STATUS_INVALID_DEVICE_STATE",
+        0xC000_0185: "SMB2_STATUS_IO_DEVICE_ERROR",
+        0xC000_0186: "SMB2_STATUS_DEVICE_PROTOCOL_ERROR",
+        0xC000_0187: "SMB2_STATUS_BACKUP_CONTROLLER",
+        0xC000_0188: "SMB2_STATUS_LOG_FILE_FULL",
+        0xC000_0189: "SMB2_STATUS_TOO_LATE",
+        0xC000_018A: "SMB2_STATUS_NO_TRUST_LSA_SECRET",
+        0xC000_018B: "SMB2_STATUS_NO_TRUST_SAM_ACCOUNT",
+        0xC000_018C: "SMB2_STATUS_TRUSTED_DOMAIN_FAILURE",
+        0xC000_018D: "SMB2_STATUS_TRUSTED_RELATIONSHIP_FAILURE",
+        0xC000_018E: "SMB2_STATUS_EVENTLOG_FILE_CORRUPT",
+        0xC000_018F: "SMB2_STATUS_EVENTLOG_CANT_START",
+        0xC000_0190: "SMB2_STATUS_TRUST_FAILURE",
+        0xC000_0191: "SMB2_STATUS_MUTANT_LIMIT_EXCEEDED",
+        0xC000_0192: "SMB2_STATUS_NETLOGON_NOT_STARTED",
+        0xC000_0193: "SMB2_STATUS_ACCOUNT_EXPIRED",
+        0xC000_0194: "SMB2_STATUS_POSSIBLE_DEADLOCK",
+        0xC000_0195: "SMB2_STATUS_NETWORK_CREDENTIAL_CONFLICT",
+        0xC000_0196: "SMB2_STATUS_REMOTE_SESSION_LIMIT",
+        0xC000_0197: "SMB2_STATUS_EVENTLOG_FILE_CHANGED",
+        0xC000_0198: "SMB2_STATUS_NOLOGON_INTERDOMAIN_TRUST_ACCOUNT",
+        0xC000_0199: "SMB2_STATUS_NOLOGON_WORKSTATION_TRUST_ACCOUNT",
+        0xC000_019A: "SMB2_STATUS_NOLOGON_SERVER_TRUST_ACCOUNT",
+        0xC000_019B: "SMB2_STATUS_DOMAIN_TRUST_INCONSISTENT",
+        0xC000_019C: "SMB2_STATUS_FS_DRIVER_REQUIRED",
+        0xC000_0202: "SMB2_STATUS_NO_USER_SESSION_KEY",
+        0xC000_0203: "SMB2_STATUS_USER_SESSION_DELETED",
+        0xC000_0204: "SMB2_STATUS_RESOURCE_LANG_NOT_FOUND",
+        0xC000_0205: "SMB2_STATUS_INSUFF_SERVER_RESOURCES",
+        0xC000_0206: "SMB2_STATUS_INVALID_BUFFER_SIZE",
+        0xC000_0207: "SMB2_STATUS_INVALID_ADDRESS_COMPONENT",
+        0xC000_0208: "SMB2_STATUS_INVALID_ADDRESS_WILDCARD",
+        0xC000_0209: "SMB2_STATUS_TOO_MANY_ADDRESSES",
+        0xC000_020A: "SMB2_STATUS_ADDRESS_ALREADY_EXISTS",
+        0xC000_020B: "SMB2_STATUS_ADDRESS_CLOSED",
+        0xC000_020C: "SMB2_STATUS_CONNECTION_DISCONNECTED",
+        0xC000_020D: "SMB2_STATUS_CONNECTION_RESET",
+        0xC000_020E: "SMB2_STATUS_TOO_MANY_NODES",
+        0xC000_020F: "SMB2_STATUS_TRANSACTION_ABORTED",
+        0xC000_0210: "SMB2_STATUS_TRANSACTION_TIMED_OUT",
+        0xC000_0211: "SMB2_STATUS_TRANSACTION_NO_RELEASE",
+        0xC000_0212: "SMB2_STATUS_TRANSACTION_NO_MATCH",
+        0xC000_0213: "SMB2_STATUS_TRANSACTION_RESPONDED",
+        0xC000_0214: "SMB2_STATUS_TRANSACTION_INVALID_ID",
+        0xC000_0215: "SMB2_STATUS_TRANSACTION_INVALID_TYPE",
+        0xC000_0216: "SMB2_STATUS_NOT_SERVER_SESSION",
+        0xC000_0217: "SMB2_STATUS_NOT_CLIENT_SESSION",
+        0xC000_0218: "SMB2_STATUS_CANNOT_LOAD_REGISTRY_FILE",
+        0xC000_0219: "SMB2_STATUS_DEBUG_ATTACH_FAILED",
+        0xC000_021A: "SMB2_STATUS_SYSTEM_PROCESS_TERMINATED",
+        0xC000_021B: "SMB2_STATUS_DATA_NOT_ACCEPTED",
+        0xC000_021C: "SMB2_STATUS_NO_BROWSER_SERVERS_FOUND",
+        0xC000_021D: "SMB2_STATUS_VDM_HARD_ERROR",
+        0xC000_021E: "SMB2_STATUS_DRIVER_CANCEL_TIMEOUT",
+        0xC000_021F: "SMB2_STATUS_REPLY_MESSAGE_MISMATCH",
+        0xC000_0220: "SMB2_STATUS_MAPPED_ALIGNMENT",
+        0xC000_0221: "SMB2_STATUS_IMAGE_CHECKSUM_MISMATCH",
+        0xC000_0222: "SMB2_STATUS_LOST_WRITEBEHIND_DATA",
+        0xC000_0223: "SMB2_STATUS_CLIENT_SERVER_PARAMETERS_INVALID",
+        0xC000_0224: "SMB2_STATUS_PASSWORD_MUST_CHANGE",
+        0xC000_0225: "SMB2_STATUS_NOT_FOUND",
+        0xC000_0226: "SMB2_STATUS_NOT_TINY_STREAM",
+        0xC000_0227: "SMB2_STATUS_RECOVERY_FAILURE",
+        0xC000_0228: "SMB2_STATUS_STACK_OVERFLOW_READ",
+        0xC000_0229: "SMB2_STATUS_FAIL_CHECK",
+        0xC000_022A: "SMB2_STATUS_DUPLICATE_OBJECTID",
+        0xC000_022B: "SMB2_STATUS_OBJECTID_EXISTS",
+        0xC000_022C: "SMB2_STATUS_CONVERT_TO_LARGE",
+        0xC000_022D: "SMB2_STATUS_RETRY",
+        0xC000_022E: "SMB2_STATUS_FOUND_OUT_OF_SCOPE",
+        0xC000_022F: "SMB2_STATUS_ALLOCATE_BUCKET",
+        0xC000_0230: "SMB2_STATUS_PROPSET_NOT_FOUND",
+        0xC000_0231: "SMB2_STATUS_MARSHALL_OVERFLOW",
+        0xC000_0232: "SMB2_STATUS_INVALID_VARIANT",
+        0xC000_0233: "SMB2_STATUS_DOMAIN_CONTROLLER_NOT_FOUND",
+        0xC000_0234: "SMB2_STATUS_ACCOUNT_LOCKED_OUT",
+        0xC000_0235: "SMB2_STATUS_HANDLE_NOT_CLOSABLE",
+        0xC000_0236: "SMB2_STATUS_CONNECTION_REFUSED",
+        0xC000_0237: "SMB2_STATUS_GRACEFUL_DISCONNECT",
+        0xC000_0238: "SMB2_STATUS_ADDRESS_ALREADY_ASSOCIATED",
+        0xC000_0239: "SMB2_STATUS_ADDRESS_NOT_ASSOCIATED",
+        0xC000_023A: "SMB2_STATUS_CONNECTION_INVALID",
+        0xC000_023B: "SMB2_STATUS_CONNECTION_ACTIVE",
+        0xC000_023C: "SMB2_STATUS_NETWORK_UNREACHABLE",
+        0xC000_023D: "SMB2_STATUS_HOST_UNREACHABLE",
+        0xC000_023E: "SMB2_STATUS_PROTOCOL_UNREACHABLE",
+        0xC000_023F: "SMB2_STATUS_PORT_UNREACHABLE",
+        0xC000_0240: "SMB2_STATUS_REQUEST_ABORTED",
+        0xC000_0241: "SMB2_STATUS_CONNECTION_ABORTED",
+        0xC000_0242: "SMB2_STATUS_BAD_COMPRESSION_BUFFER",
+        0xC000_0243: "SMB2_STATUS_USER_MAPPED_FILE",
+        0xC000_0244: "SMB2_STATUS_AUDIT_FAILED",
+        0xC000_0245: "SMB2_STATUS_TIMER_RESOLUTION_NOT_SET",
+        0xC000_0246: "SMB2_STATUS_CONNECTION_COUNT_LIMIT",
+        0xC000_0247: "SMB2_STATUS_LOGIN_TIME_RESTRICTION",
+        0xC000_0248: "SMB2_STATUS_LOGIN_WKSTA_RESTRICTION",
+        0xC000_0249: "SMB2_STATUS_IMAGE_MP_UP_MISMATCH",
+        0xC000_0250: "SMB2_STATUS_INSUFFICIENT_LOGON_INFO",
+        0xC000_0251: "SMB2_STATUS_BAD_DLL_ENTRYPOINT",
+        0xC000_0252: "SMB2_STATUS_BAD_SERVICE_ENTRYPOINT",
+        0xC000_0253: "SMB2_STATUS_LPC_REPLY_LOST",
+        0xC000_0254: "SMB2_STATUS_IP_ADDRESS_CONFLICT1",
+        0xC000_0255: "SMB2_STATUS_IP_ADDRESS_CONFLICT2",
+        0xC000_0256: "SMB2_STATUS_REGISTRY_QUOTA_LIMIT",
+        0xC000_0257: "SMB2_STATUS_PATH_NOT_COVERED",
+        0xC000_0258: "SMB2_STATUS_NO_CALLBACK_ACTIVE",
+        0xC000_0259: "SMB2_STATUS_LICENSE_QUOTA_EXCEEDED",
+        0xC000_025A: "SMB2_STATUS_PWD_TOO_SHORT",
+        0xC000_025B: "SMB2_STATUS_PWD_TOO_RECENT",
+        0xC000_025C: "SMB2_STATUS_PWD_HISTORY_CONFLICT",
+        0xC000_025E: "SMB2_STATUS_PLUGPLAY_NO_DEVICE",
+        0xC000_025F: "SMB2_STATUS_UNSUPPORTED_COMPRESSION",
+        0xC000_0260: "SMB2_STATUS_INVALID_HW_PROFILE",
+        0xC000_0261: "SMB2_STATUS_INVALID_PLUGPLAY_DEVICE_PATH",
+        0xC000_0262: "SMB2_STATUS_DRIVER_ORDINAL_NOT_FOUND",
+        0xC000_0263: "SMB2_STATUS_DRIVER_ENTRYPOINT_NOT_FOUND",
+        0xC000_0264: "SMB2_STATUS_RESOURCE_NOT_OWNED",
+        0xC000_0265: "SMB2_STATUS_TOO_MANY_LINKS",
+        0xC000_0266: "SMB2_STATUS_QUOTA_LIST_INCONSISTENT",
+        0xC000_0267: "SMB2_STATUS_FILE_IS_OFFLINE",
+        0xC000_026E: "SMB2_STATUS_VOLUME_DISMOUNTED",
+        0xC000_0275: "SMB2_STATUS_NOT_A_REPARSE_POINT",
+        0xC000_0276: "SMB2_STATUS_IO_REPARSE_TAG_INVALID",
+        0xC000_0277: "SMB2_STATUS_IO_REPARSE_TAG_MISMATCH",
+        0xC000_0278: "SMB2_STATUS_IO_REPARSE_DATA_INVALID",
+        0xC000_0279: "SMB2_STATUS_IO_REPARSE_TAG_NOT_HANDLED",
+        0xC000_0280: "SMB2_STATUS_REPARSE_POINT_NOT_RESOLVED",
+        0xC000_0281: "SMB2_STATUS_DIRECTORY_IS_A_REPARSE_POINT",
+        0xC000_0466: "SMB2_STATUS_SERVER_UNAVAILABLE",
+        0x8000_0005: "SMB2_STATUS_BUFFER_OVERFLOW",
+        0x8000_002D: "SMB2_STATUS_STOPPED_ON_SYMLINK",
+        0x0000_010C: "SMB2_STATUS_NOTIFY_ENUM_DIR",
+    ]
+
+    /// Whether this status code has a known symbolic name.
+    public var isKnown: Bool {
+        Self.knownNames[rawValue] != nil
+    }
+
+    /// The symbolic SMB2/NTSTATUS name, or an unknown placeholder carrying the raw hex value.
+    public var name: String {
+        Self.knownNames[rawValue] ?? "SMB2_STATUS_UNKNOWN_\(hex(rawValue))"
+    }
+
+    /// A human-readable version of ``name``.
     public var friendlyName: String {
         let lc = name
             .replacingOccurrences(of: "SMB2_STATUS_", with: "")
             .replacingOccurrences(of: "_", with: " ")
             .lowercased()
-        
         return lc.prefix(1).uppercased() + lc.dropFirst()
     }
-    
-    public var severity: SMBStatusSeverity {
-        .init(rawValue: rawValue & SMBStatusSeverity.mask)!
+
+    /// The severity encoded in the top two bits of ``rawValue``.
+    public var severity: Severity {
+        .init(rawValue: rawValue & Severity.mask)!
     }
 
     public var description: String {
-        [
-            name,
-            "(\(hex(rawValue)))",
-            "\t",
-            "Severity:",
-            String(describing: severity),
-        ]
-            .joined(separator: " ")
+        "\(name) (\(hex(rawValue)), severity: \(severity))"
     }
 }

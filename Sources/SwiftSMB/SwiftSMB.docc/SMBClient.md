@@ -26,7 +26,7 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 - <doc:GettingStarted>
 - ``init(_:share:credentials:configuration:)``
 - ``listShares(_:credentials:configuration:includeHidden:detail:)``
-- ``parseURL(_:)``
+- ``SMBURL``
 - ``SMBClientProtocol``
 
 ### Closing and running in parallel
@@ -49,7 +49,7 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 
 ### Timeouts and keep-alive
 
-- ``setTimeout(_:)``
+- ``timeout``
 - ``latency``
 - ``startKeepAlive(_:)``
 - ``stopKeepAlive()``
@@ -57,9 +57,10 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 
 ### Listing and inspecting
 
-- ``listDirectory(path:)``
-- ``itemExists(path:)``
+- ``listDirectory(path:recursive:)``
 - ``stat(path:)``
+- ``statFile(path:)``
+- ``statDirectory(path:)``
 - ``filesystemStat(path:)``
 
 ### Creating, renaming, and deleting
@@ -80,8 +81,8 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 
 ### Reading and writing whole files
 
-- ``loadFile(path:chunkSize:)``
-- ``dumpToFile(_:path:flags:chunkSize:)``
+- ``loadFile(path:blockSize:)``
+- ``dumpToFile(_:path:flags:blockSize:)``
 
 ### Opening handles
 
@@ -91,14 +92,14 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 ### Uploading and downloading
 
 - <doc:UploadsAndDownloads>
-- ``upload(from:to:resume:overwrite:atomic:makePath:maxBlockSize:continuation:)``
-- ``download(from:to:resume:overwrite:atomic:maxBlockSize:continuation:)``
-- ``upload(from:to:length:startFromFileOffset:overwrite:atomic:makePath:maxBlockSize:continuation:)``
-- ``download(from:to:startFromFileOffset:maxBlockSize:continuation:)``
+- ``upload(from:to:resume:overwrite:atomic:makePath:bufferSize:continuation:)``
+- ``download(from:to:resume:overwrite:atomic:bufferSize:continuation:)``
+- ``upload(from:to:length:startFromFileOffset:overwrite:atomic:makePath:bufferSize:continuation:)``
+- ``download(from:to:startFromFileOffset:bufferSize:continuation:)``
 - ``SMBTransferProgress``
 - ``SMBFileTransferErrors``
-- ``acceptedReadBlockSize(_:)``
-- ``acceptedWriteBlockSize(_:)``
+- ``acceptedReadBlockSize``
+- ``acceptedWriteBlockSize``
 
 ### Links, attributes, and security
 
@@ -108,13 +109,13 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 - ``followLink(path:bufferSize:)``
 - ``attributes(path:)``
 - ``changeAttributes(path:_:)``
-- ``changeDate(path:creation:change:write:access:)``
+- ``changeDate(path:creation:modification:change:access:)``
 - ``setSecurityDescriptor(_:path:)``
 
 ### Watching for changes
 
 - <doc:WatchingFileSystemChanges>
-- ``watchDirectory(path:options:filter:)``
+- ``watchDirectory(path:recursive:filter:)``
 
 ### Caching reads
 

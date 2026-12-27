@@ -205,7 +205,7 @@ extension Bridge {
     /// Returns the SMB2 file ID of an open file, which names its oplock in a break.
     static func fileID(context: Context, file: FileHandle) async throws -> FileID {
         try await perform(context: context) {
-            guard let fileID = try smb2_get_file_id(file.requireRaw(operation: .smb2GetFileID)) else {
+            guard let fileID = try smb2_get_file_id(file.requireRaw()) else {
                 throw SMBError.fromBridge(context, operation: "smb2_get_file_id")
             }
             return FileID(fileID.pointee)

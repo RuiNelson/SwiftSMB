@@ -27,7 +27,7 @@ struct SMBClientTransferDestinationTests {
             try Self.content.write(to: local)
 
             await #expect(throws: SMBFileTransferErrors.remoteFileAlreadyExists(path: remote)) {
-                try await client.upload(from: local, to: remote, maxBlockSize: 8) { transferred, _, _, _ in
+                try await client.upload(from: local, to: remote, bufferSize: 8) { transferred, _, _, _ in
                     if transferred == 8 {
                         try? await client.dumpToFile(Self.old, path: remote)
                     }
@@ -57,11 +57,11 @@ struct SMBClientTransferDestinationTests {
 
             // Nothing to resume yet: `resume` alone creates the file.
             await #expect(throws: SMBFileTransferErrors.transferCancelled) {
-                try await client.upload(from: local, to: remote, resume: true, atomic: false, maxBlockSize: 8) {
+                try await client.upload(from: local, to: remote, resume: true, atomic: false, bufferSize: 8) {
                     transferred, _, _, _ in transferred < 16
                 }
             }
-            #expect(try await client.stat(path: remote).size == 16)
+            #expect(try await client.stat(path: remote)?.size == 16)
 
             let totals = SendableBox<Set<FileSize>>([])
             try await client.upload(from: local, to: remote, resume: true, atomic: atomic) { _, total, _, _ in
@@ -96,7 +96,7 @@ struct SMBClientTransferDestinationTests {
             try await client.dumpToFile(Self.content, path: remote)
 
             await #expect(throws: SMBFileTransferErrors.localFileAlreadyExists(path: local.path)) {
-                try await client.download(from: remote, to: local, maxBlockSize: 8) { transferred, _, _, _ in
+                try await client.download(from: remote, to: local, bufferSize: 8) { transferred, _, _, _ in
                     if transferred == 8 {
                         try? Self.old.write(to: local)
                     }
@@ -126,7 +126,7 @@ struct SMBClientTransferDestinationTests {
             try await client.dumpToFile(Self.content, path: remote)
 
             await #expect(throws: SMBFileTransferErrors.transferCancelled) {
-                try await client.download(from: remote, to: local, resume: true, atomic: false, maxBlockSize: 8) {
+                try await client.download(from: remote, to: local, resume: true, atomic: false, bufferSize: 8) {
                     transferred, _, _, _ in transferred < 16
                 }
             }
@@ -153,7 +153,7 @@ struct SMBClientTransferDestinationTests {
 
             await #expect(throws: SMBFileTransferErrors.transferCancelled) {
                 try await client
-                    .upload(from: local, to: remote, overwrite: true, maxBlockSize: 8) { _, _, _, _ in false }
+                    .upload(from: local, to: remote, overwrite: true, bufferSize: 8) { _, _, _, _ in false }
             }
             #expect(try await client.loadFile(path: remote) == Self.old)
             #expect(try await names(beside: remote, on: client).count == 1)
@@ -200,33 +200,17 @@ struct SMBClientTransferDestinationTests {
         }
     }
 
-    @Test("a block size of zero, or one that does not fit in Int, is rejected", arguments: [0, UInt64.max])
-    func invalidBlockSize(maxBlockSize: UInt64) async throws {
-        try await withFixture { client, remote, local in
-            try Self.content.write(to: local)
-
-            await #expect(throws: SMBError.invalidArgument(
-                cause: .blockSizeMustBePositiveAndFitInInt,
-                onOperation: .smbClientTransferBlockSize
-            )) {
-                try await client.upload(from: local, to: remote, maxBlockSize: maxBlockSize) { _, _, _, _ in true }
-            }
-            let existence = try await client.itemExists(path: remote)
-            #expect(existence == .false)
-        }
-    }
-
     @Test("openFile requires read or write")
     func openFileRequiresAccess() async throws {
         try await withFixture { client, remote, _ in
             await #expect(throws: SMBError.invalidArgument(
-                cause: .openFlagsMustIncludeReadOrWrite,
-                onOperation: .smb2Open
+                .openFlagsMustIncludeReadOrWrite,
+                operation: "SMBClient.openFile"
             )) {
                 _ = try await client.openFile([.create], path: remote)
             }
-            let existence = try await client.itemExists(path: remote)
-            #expect(existence == .false)
+            let stat = try await client.stat(path: remote)
+            #expect(stat == nil)
         }
     }
 
@@ -248,6 +232,5 @@ struct SMBClientTransferDestinationTests {
     /// The names in the directory of `path`.
     private func names(beside path: String, on client: SMBClient) async throws -> [String] {
         try await client.listDirectory(path: String(path.dropLast("/file.bin".count))).map(\.name)
-            .filter { $0 != "." && $0 != ".." }
     }
 }

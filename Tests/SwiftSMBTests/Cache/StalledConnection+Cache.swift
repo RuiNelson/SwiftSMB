@@ -93,7 +93,7 @@ struct StalledConnectionCacheTests {
 
             #expect(try await readRemote(connections.fork, path) == Self.payload)
             try await stall.release()
-            try await writing.value
+            _ = try await writing.value
             try await writer.close()
 
             let expected = overwritten(Self.payload, at: 2000, with: Self.marker)
@@ -148,7 +148,7 @@ struct StalledConnectionCacheTests {
             let path = "\(directory)/file"
             let cache = RecordingCache()
             connection.attachCache(cache)
-            try await connection.setTimeout(1)
+            connection.timeout = 1
 
             let handle = try await connection.openFile([.write, .create], path: path)
             try await handle.write(Self.payload.prefix(1000))

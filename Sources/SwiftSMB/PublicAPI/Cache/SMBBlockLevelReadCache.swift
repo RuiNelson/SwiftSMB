@@ -92,7 +92,7 @@ public protocol SMBBlockLevelReadCache: Sendable {
     /// Written bytes come without a request, once the server has acknowledged them, including the acknowledged part
     /// of a write that fails or is cancelled. Such a write may have sent bytes the server has not acknowledged, so
     /// the connection first calls ``invalidate(path:)``. Bytes written with
-    /// ``SMBFile/write(_:transferChunkSize:)`` to a file opened with ``SMBOpenFlags/append`` are not
+    /// ``SMBFile/write(_:blockSize:)`` to a file opened with ``SMBOpenFlags/append`` are not
     /// handed over, since the server decides where they land; the connection reports them with
     /// ``didAppend(path:byteCount:)``.
     ///
@@ -130,7 +130,8 @@ public protocol SMBBlockLevelReadCache: Sendable {
     /// Hands over the result of a stat on `path`.
     ///
     /// A stat the connection made because ``retrieveStat(path:request:)`` did not answer, for
-    /// ``SMBClient/stat(path:)`` or ``SMBClient/itemExists(path:)``, comes with that request. A stat of a
+    /// ``SMBClient/stat(path:)``, ``SMBClient/statFile(path:)``, or ``SMBClient/statDirectory(path:)``, comes with that
+    /// request. A stat of a
     /// file the connection has open comes with the request ``beginRequest(_:)`` started before the connection asked
     /// the server: the connection makes one when it opens a file with ``SMBOpenFlags/read``, and for every
     /// ``SMBFile/stat``. Before closing a file it wrote to, the
@@ -146,7 +147,7 @@ public protocol SMBBlockLevelReadCache: Sendable {
     ///   - request: The request the stat answers.
     func storeStat(_ result: SMBStat?, path: String, request: SMBCacheRequestID) async
 
-    /// Hands over the entries of a directory listing of `path`, made for ``SMBClient/listDirectory(path:)``
+    /// Hands over the entries of a directory listing of `path`, made for ``SMBClient/listDirectory(path:recursive:)``
     /// because ``retrieveDirectoryListing(path:request:)`` did not answer.
     ///
     /// Directories read through an ``SMBDirectory`` handle are neither looked up nor handed over.

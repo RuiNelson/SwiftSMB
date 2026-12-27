@@ -28,20 +28,29 @@ the options you are most likely to need.
 
 ## Reading a server from a string
 
-For a settings field or a configuration file, ``SMBLocation/init(_:)`` reads a server written as `[domain;]host[:port]`,
-with IPv6 addresses in brackets. It returns `nil` when the text is not a valid server, and
-``SMBLocation/description`` gives the text back:
+`SMBLocation` conforms to `ExpressibleByStringLiteral` and `LosslessStringConvertible`, so you can write a server as a
+string literal or parse user input with ``SMBLocation/init(_:)``. The notation is `[domain;]host[:port]`, with IPv6
+addresses in brackets:
 
 ```swift
-if let server = SMBLocation("CORP;192.168.1.1:4445") {
-    print(server.host) // 192.168.1.1
-    print(server) // CORP;192.168.1.1:4445
+let literal: SMBLocation = "RASPBERRYPI.local"
+
+// `serverField` is a String from settings or a form.
+if let server = SMBLocation(serverField) {
+    print(server.host)
+    print(server) // Round-trips back to `[domain;]host[:port]`
 }
 ```
 
+The failable initializer takes a `String` value; given a literal, `SMBLocation("…")` calls the string-literal form,
+which never returns `nil`.
+
+To parse a full `smb://` URL into a location, user, share, and optional path, use ``SMBURL/init(_:)``.
+
 ## Adjusting command timeouts
 
-Pass ``SMBConfiguration/timeout`` when connecting to have `libsmb2` abort operations that take too long:
+Pass ``SMBConfiguration/timeout`` (a `TimeInterval?`, in seconds) when connecting to have `libsmb2` abort operations
+that take too long. `nil` or `.infinity` disables command timeouts; zero, negative, and `NaN` values stop the process:
 
 ```swift
 let connection = try await SMBClient(
@@ -52,13 +61,13 @@ let connection = try await SMBClient(
 )
 ```
 
-Use ``SMBClient/setTimeout(_:)`` to change the timeout for subsequent operations on an existing connection. Pass
-`0` to disable command timeouts. Establishing a connection always has a deadline: the configured timeout when it is
-positive, otherwise 30 seconds.
+Use ``SMBClient/timeout`` to read or change the timeout for subsequent operations on an existing connection. Assign
+`.infinity` to disable command timeouts. Establishing a connection always has a deadline: the configured timeout when
+it is finite, otherwise 30 seconds.
 
 ```swift
-try await connection.setTimeout(10)
-try await connection.setTimeout(0)
+connection.timeout = 10
+connection.timeout = .infinity
 ```
 
 ## Choosing a signing policy
@@ -73,12 +82,9 @@ try await connection.setTimeout(0)
 let configuration = SMBConfiguration(signing: .required)
 ```
 
-Configurations stored by earlier versions, with the `requiresSigning` key, still decode.
-
 ## Choosing an authentication method
 
-``SMBConfiguration/authentication`` selects `.automatic` (the default) or `.ntlmssp`. `.kerberos` exists in the API, but
-**Kerberos authentication does not work yet**: SwiftSMB's `libsmb2` build has no Kerberos support, so don't use it.
+``SMBConfiguration/authentication`` selects `.automatic` (the default) or `.ntlmssp`.
 
 ## Choosing an encryption policy
 
@@ -125,17 +131,17 @@ let (photoEntries, videoEntries) = try await (photos, videos)
 ```
 
 A fork reads and writes in the block sizes the server accepted for the original connection, rather than the configured
-`transferBlockSize`, and starts with its current command timeout. A cache attached to the original connection is
+`blockSize`, and starts with its current command timeout. A cache attached to the original connection is
 attached to the fork too; see <doc:BlockLevelCache#Forks-several-shares-and-closing>.
 
 ## Checking the negotiated dialect
 
-``SMBClient/negotiatedDialect`` returns the dialect the server agreed to after connecting as
+``SMBClient/negotiatedDialect`` returns the dialect the server agreed to when connecting as
 ``SMBNegotiatedDialect``, a typed enum covering the known SMB2/SMB3 dialects with a `.unknown(UInt16)` fallback for
 revisions this library doesn't recognize yet. Its `rawValue` is the raw dialect revision:
 
 ```swift
-switch try await connection.negotiatedDialect {
+switch connection.negotiatedDialect {
 case .smb3_11:
     print("Connected using SMB 3.1.1")
 case .unknown(let rawValue):
@@ -150,7 +156,7 @@ default:
 ``SMBClient/serverGUID`` returns the identifier negotiated with the server as Foundation's native `UUID`:
 
 ```swift
-let serverID: UUID = try await connection.serverGUID
+let serverID: UUID = connection.serverGUID
 ```
 
 The SMB GUID wire fields are normalized to the byte order used by `UUID.uuidString`.
@@ -167,7 +173,7 @@ Servers and network equipment close connections that stay quiet for too long. ``
 sends an SMB echo while the connection is idle, and tells you when it stops answering:
 
 ```swift
-let keepAlive = SMBKeepAliveConfiguration(interval: 30, timeout: 1) { [weak connection] problem in
+let keepAlive = SMBKeepAlive.Configuration(interval: 30, timeout: 1) { [weak connection] problem in
     switch problem {
     case .slow(let roundTrip):
         print("The server answered in \(roundTrip) s")
@@ -191,7 +197,7 @@ The keep-alive is not part of ``SMBConfiguration`` so that it can be started and
   `interval`, so a connection that is being used sends none. Starting counts as activity.
 - **Deadline.** `timeout` (1 second by default) is how long an echo may take to answer, counted from when the echo
   starts running on the connection. It is enforced by SwiftSMB, and is reduced to the connection's command timeout
-  (``SMBConfiguration/timeout``, or the value set with ``SMBClient/setTimeout(_:)``) when that is not zero. The
+  (``SMBConfiguration/timeout``, or the value set with ``SMBClient/timeout``) when that is finite. The
   echo is timed on the connection itself, from when it starts until its answer is processed, so a busy thread pool in
   your app does not turn a timely answer into `.noResponse` or `.slow`.
 - **Command timeout.** An echo to a server that stopped answering holds the connection until it gives up, and
@@ -201,18 +207,18 @@ The keep-alive is not part of ``SMBConfiguration`` so that it can be started and
   **every** operation on the connection, not only to echoes: a single request that takes longer, such as a large block
   over a slow link, fails with ``SMBStatus/ioTimeout``. A blocking ``SMBFile/lock(_:nonBlocking:range:)`` that
   would otherwise wait indefinitely gives up with ``SMBStatus/ioTimeout`` once it expires, after about a second by
-  default. On slow connections, or to wait for locks, set a command timeout of your own, greater than zero and long
+  default. On slow connections, or to wait for locks, set a command timeout of your own, finite and long
   enough, before starting the keep-alive, or use non-blocking locks; the keep-alive never changes a timeout that is
   set. ``SMBClient/stopKeepAlive()`` removes the timeout the keep-alive set, unless
-  ``SMBClient/setTimeout(_:)`` was called meanwhile. It stays when a problem stops the keep-alive, because the
+  ``SMBClient/timeout`` was assigned meanwhile. It stays when a problem stops the keep-alive, because the
   connection is most likely broken and a `close()` must not wait for TCP to give up, and disconnecting keeps it
   until the connection is gone: to disconnect from the callback, call `close()` without `stopKeepAlive()` first.
-  Setting the timeout to `0` with `setTimeout(_:)` while the keep-alive runs removes that protection, and a later
+  Setting `timeout` to `.infinity` while the keep-alive runs removes that protection, and a later
   `startKeepAlive(_:)` imposes one again. ``SMBClient/fork()`` does not inherit a timeout the keep-alive set: the
   new connection starts with the one you chose.
-- **Problems.** The callback receives ``SMBKeepAliveProblem/slow(roundTrip:)`` when the answer takes longer than
-  `slowRoundTrip` (the keep-alive goes on), and ``SMBKeepAliveProblem/noResponse(timeout:)`` or
-  ``SMBKeepAliveProblem/failed(_:)`` when the connection looks broken. After those two the keep-alive stops once the
+- **Problems.** The callback receives ``SMBKeepAlive/Problem/slow(roundTrip:)`` when the answer takes longer than
+  `slowRoundTrip` (the keep-alive goes on), and ``SMBKeepAlive/Problem/noResponse(timeout:)`` or
+  ``SMBKeepAlive/Problem/failed(_:)`` when the connection looks broken. After those two the keep-alive stops once the
   callback returns; it never reconnects, so the callback is the place to disconnect or to connect again. The callback
   is `async`, and the keep-alive waits for it. It runs in a task of its own, so stopping or replacing the keep-alive,
   or disconnecting, from inside it does not cancel the rest of the callback. ``SMBClient/isKeepAliveRunning`` is
@@ -242,6 +248,6 @@ multi-block reads, writes, and uploads or downloads:
 try await connection.closeGracefully()
 ```
 
-Once graceful disconnection starts, new operations fail with ``SMBError/operationRequestedAfterConnectionClosed``.
+Once graceful disconnection starts, new operations report ``SMBMisuseError/clientUsedAfterClosing``.
 The nested operations and cleanup needed by an existing operation can still finish. Calling `close()` explicitly
 during the wait interrupts those operations.

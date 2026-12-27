@@ -1,7 +1,7 @@
 import Foundation
 
 /// Origins used when seeking in a file.
-public enum SMBSeekOrigin: Equatable, Sendable {
+public enum SMBSeekOrigin: Equatable, Hashable, Sendable {
     /// Seek relative to the beginning of the file.
     case start
 
@@ -25,7 +25,7 @@ public enum SMBSeekOrigin: Equatable, Sendable {
 }
 
 /// The type of byte-range lock to acquire.
-public enum SMBLockMode: Sendable {
+public enum SMBLockMode: Equatable, Hashable, Sendable {
     /// A shared (read) lock that allows other opens to read or take shared locks on the same range, but blocks
     /// writes.
     case shared
@@ -38,7 +38,34 @@ public enum SMBLockMode: Sendable {
 ///
 /// OpLocks allow the client to cache data locally, reducing network round trips. The server may grant a lower
 /// level than requested.
-public enum SMBOpLock: Sendable, Equatable {
+public enum SMBOpLock: Equatable, Hashable, Sendable {
+    /// Caching states for an SMB3 lease.
+    ///
+    /// These flags control which data the client may cache locally when a lease is granted.
+    public struct LeaseState: OptionSet, Equatable, Hashable, Sendable {
+        /// The raw lease state bitfield.
+        public let rawValue: UInt32
+
+        /// The client may cache reads.
+        public static let readCaching = LeaseState(rawValue: 0x01)
+
+        /// The client may cache handles (keeps the file open on the server).
+        public static let handleCaching = LeaseState(rawValue: 0x02)
+
+        /// The client may cache writes.
+        public static let writeCaching = LeaseState(rawValue: 0x04)
+
+        /// Creates a lease state from a raw bitfield.
+        public init(rawValue: UInt32) {
+            self.rawValue = rawValue
+        }
+
+        /// The bridge representation for this lease state.
+        var bridgeValue: Bridge.LeaseState {
+            .init(rawValue: rawValue)
+        }
+    }
+
     /// No oplock requested.
     case none
 
@@ -53,7 +80,7 @@ public enum SMBOpLock: Sendable, Equatable {
     case batch
 
     /// Lease — SMB3 leasing with fine-grained caching states.
-    case lease(SMBLeaseState)
+    case lease(LeaseState)
 
     /// The bridge oplock level for this oplock request.
     var bridgeValue: Bridge.OpLockLevel {
@@ -69,33 +96,6 @@ public enum SMBOpLock: Sendable, Equatable {
         case .lease:
             .lease
         }
-    }
-}
-
-/// Caching states for an SMB3 lease.
-///
-/// These flags control which data the client may cache locally when a lease is granted.
-public struct SMBLeaseState: OptionSet, Sendable, Equatable {
-    /// The raw lease state bitfield.
-    public let rawValue: UInt32
-
-    /// The client may cache reads.
-    public static let readCaching = SMBLeaseState(rawValue: 0x01)
-
-    /// The client may cache handles (keeps the file open on the server).
-    public static let handleCaching = SMBLeaseState(rawValue: 0x02)
-
-    /// The client may cache writes.
-    public static let writeCaching = SMBLeaseState(rawValue: 0x04)
-
-    /// Creates a lease state from a raw bitfield.
-    public init(rawValue: UInt32) {
-        self.rawValue = rawValue
-    }
-
-    /// The bridge representation for this lease state.
-    var bridgeValue: Bridge.LeaseState {
-        .init(rawValue: rawValue)
     }
 }
 

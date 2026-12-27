@@ -3,129 +3,129 @@
 #endif
 import Foundation
 
-/// How a connection's keep-alive behaves, passed to ``SMBClient/startKeepAlive(_:)``.
-///
-/// The keep-alive sends an SMB echo only when the connection has been idle for ``interval``: every operation on the
-/// connection, from the moment it starts until it finishes, postpones the next echo.
-public struct SMBKeepAliveConfiguration: Sendable {
-    /// The default for ``interval``, in seconds.
-    public static let defaultInterval: TimeInterval = 30
+/// Namespace for connection keep-alive configuration and problem reporting.
+public enum SMBKeepAlive {
+    /// How a connection's keep-alive behaves, passed to ``SMBClient/startKeepAlive(_:)``.
+    ///
+    /// The keep-alive sends an SMB echo only when the connection has been idle for ``interval``: every operation on
+    /// the connection, from the moment it starts until it finishes, postpones the next echo.
+    public struct Configuration: Sendable {
+        /// The default for ``interval``, in seconds.
+        public static let defaultInterval: TimeInterval = 30
 
-    /// The default for ``timeout``, in seconds.
-    public static let defaultTimeout: TimeInterval = 1
+        /// The default for ``timeout``, in seconds.
+        public static let defaultTimeout: TimeInterval = 1
 
-    /// The default for ``slowRoundTrip``, in seconds.
-    public static let defaultSlowRoundTrip: TimeInterval = 0.5
+        /// The default for ``slowRoundTrip``, in seconds.
+        public static let defaultSlowRoundTrip: TimeInterval = 0.5
 
-    /// How long the connection has to be idle before an echo is sent, in seconds. Always finite and greater than
-    /// zero.
-    public var interval: TimeInterval {
-        didSet { Self.validate(interval, named: "interval") }
+        /// How long the connection has to be idle before an echo is sent, in seconds. Always finite and greater than
+        /// zero.
+        public var interval: TimeInterval {
+            didSet { Self.validate(interval, named: "interval") }
+        }
+
+        /// How long to wait for the echo's answer, in seconds. Always finite and greater than zero.
+        ///
+        /// The deadline starts when the echo starts running on the connection, not while it waits behind other
+        /// operations. The keep-alive enforces it itself, independently of the command timeout `libsmb2` applies. The
+        /// deadline in force is never longer than the connection's command timeout (``SMBConfiguration/timeout``, or
+        /// ``SMBClient/timeout``) when that is finite, so a larger value is reduced to it.
+        ///
+        /// A connection with no command timeout gets one while the keep-alive runs: this value rounded up to whole
+        /// seconds (`libsmb2` counts whole seconds), so that an echo to a server that no longer answers cannot hold the
+        /// connection forever. That command timeout applies to every operation on the connection, not only to the echo:
+        /// a single request that takes longer fails with ``SMBStatus/ioTimeout``, and a blocking
+        /// ``SMBFile/lock(_:nonBlocking:range:)`` that used to wait indefinitely gives up with
+        /// ``SMBStatus/ioTimeout`` once it expires. On a slow link, with large transfer blocks, or to wait for
+        /// locks, set a command timeout of your own, positive and finite and long enough, with
+        /// ``SMBConfiguration/timeout`` or ``SMBClient/timeout`` before starting the keep-alive; the keep-alive leaves
+        /// it alone. ``SMBClient/fork()`` does not inherit the imposed timeout. The imposed timeout is removed by
+        /// ``SMBClient/stopKeepAlive()``, unless ``SMBClient/timeout`` was set meanwhile; it stays after a problem
+        /// stops the keep-alive, and when the connection disconnects (see ``SMBClient/startKeepAlive(_:)``).
+        ///
+        /// Setting ``SMBClient/timeout`` to `.infinity` while the keep-alive runs removes that protection: an echo to a
+        /// server that no longer answers can then hold the connection, and a ``SMBClient/close()`` behind it, until
+        /// the operating system gives up on the TCP connection. A later ``SMBClient/startKeepAlive(_:)`` imposes a
+        /// timeout again.
+        public var timeout: TimeInterval {
+            didSet { Self.validate(timeout, named: "timeout") }
+        }
+
+        /// The round-trip time above which an answered echo is reported as ``SMBKeepAlive/Problem/slow(roundTrip:)``,
+        /// in seconds. Always finite and greater than zero.
+        ///
+        /// The round trip is measured on the connection, from when the echo starts running there until its answer is
+        /// processed, so a busy thread pool does not lengthen it. An echo that takes longer than the deadline in force
+        /// (see ``timeout``) is reported as ``SMBKeepAlive/Problem/noResponse(timeout:)``, so a value at or above that
+        /// deadline never reports a slow answer.
+        public var slowRoundTrip: TimeInterval {
+            didSet { Self.validate(slowRoundTrip, named: "slowRoundTrip") }
+        }
+
+        /// Called when the keep-alive finds a problem.
+        ///
+        /// The keep-alive waits for the closure to return before it goes on. After
+        /// ``SMBKeepAlive/Problem/noResponse(timeout:)`` or ``SMBKeepAlive/Problem/failed(_:)`` it stops itself once
+        /// the closure returns, so the closure is the place to disconnect, reconnect or call
+        /// ``SMBClient/startKeepAlive(_:)`` again. It may call ``SMBClient/stopKeepAlive()``. The keep-alive holds the
+        /// closure, so a closure that captures the connection strongly keeps it alive until the keep-alive stops;
+        /// capture it `weak` instead.
+        ///
+        /// The closure runs in a task of its own, which inherits neither the caller's task-local values nor its
+        /// cancellation: stopping or replacing the keep-alive, or disconnecting, from inside the closure does not
+        /// cancel the rest of it, so it can go on sleeping, reconnecting or using another connection. The keep-alive
+        /// still ends once the closure returns.
+        ///
+        /// A call that was already starting when ``SMBClient/stopKeepAlive()`` or ``SMBClient/startKeepAlive(_:)`` was
+        /// called can still run once; none starts later. Stopping does not wait for a call that is running.
+        public var onProblem: @Sendable (Problem) async -> Void
+
+        /// Creates a keep-alive configuration.
+        ///
+        /// - Parameters:
+        ///   - interval: How long the connection has to be idle before an echo is sent, in seconds.
+        ///   - timeout: How long to wait for the echo's answer, in seconds.
+        ///   - slowRoundTrip: The round-trip time above which an answered echo is reported as slow, in seconds.
+        ///   - onProblem: Called when the keep-alive finds a problem.
+        ///
+        /// A value that is not finite or not greater than zero is a programmer error and traps.
+        public init(
+            interval: TimeInterval = defaultInterval,
+            timeout: TimeInterval = defaultTimeout,
+            slowRoundTrip: TimeInterval = defaultSlowRoundTrip,
+            onProblem: @escaping @Sendable (Problem) async -> Void
+        ) {
+            Self.validate(interval, named: "interval")
+            Self.validate(timeout, named: "timeout")
+            Self.validate(slowRoundTrip, named: "slowRoundTrip")
+            self.interval = interval
+            self.timeout = timeout
+            self.slowRoundTrip = slowRoundTrip
+            self.onProblem = onProblem
+        }
+
+        private static func validate(_ value: TimeInterval, named name: StaticString) {
+            precondition(value.isFinite && value > 0, "\(name) must be finite and greater than zero")
+        }
     }
 
-    /// How long to wait for the echo's answer, in seconds. Always finite and greater than zero.
-    ///
-    /// The deadline starts when the echo starts running on the connection, not while it waits behind other
-    /// operations. The keep-alive enforces it itself, independently of the command timeout `libsmb2` applies. The
-    /// deadline in force is never longer than the connection's command timeout (``SMBConfiguration/timeout``, or
-    /// the value set with ``SMBClient/setTimeout(_:)``) when that is not zero, so a larger value is reduced to
-    /// it.
-    ///
-    /// A connection with no command timeout gets one while the keep-alive runs: this value rounded up to whole
-    /// seconds (`libsmb2` counts whole seconds), so that an echo to a server that no longer answers cannot hold the
-    /// connection forever. That command timeout applies to every operation on the connection, not only to the echo:
-    /// a single request that takes longer fails with ``SMBStatus/ioTimeout``, and a blocking
-    /// ``SMBFile/lock(_:nonBlocking:range:)`` that used to wait indefinitely gives up with
-    /// ``SMBStatus/ioTimeout`` once it expires. On a slow link, with large transfer blocks, or to wait for
-    /// locks, set a command timeout of your own, greater than zero and long enough, with
-    /// ``SMBConfiguration/timeout`` or ``SMBClient/setTimeout(_:)`` before starting the keep-alive; the
-    /// keep-alive leaves it alone. ``SMBClient/fork()`` does not inherit the imposed timeout. The imposed
-    /// timeout is removed by ``SMBClient/stopKeepAlive()``, unless ``SMBClient/setTimeout(_:)`` was
-    /// called meanwhile; it stays after a problem stops the keep-alive, and when the connection disconnects (see
-    /// ``SMBClient/startKeepAlive(_:)``).
-    ///
-    /// Setting the command timeout to `0` with ``SMBClient/setTimeout(_:)`` while the keep-alive runs removes
-    /// that protection: an echo to a server that no longer answers can then hold the connection, and a
-    /// ``SMBClient/close()`` behind it, until the operating system gives up on the TCP connection. A
-    /// later ``SMBClient/startKeepAlive(_:)`` imposes a timeout again over that `0`.
-    public var timeout: TimeInterval {
-        didSet { Self.validate(timeout, named: "timeout") }
+    /// A problem a connection's keep-alive found.
+    public enum Problem: Sendable {
+        /// The server answered, but later than ``SMBKeepAlive/Configuration/slowRoundTrip``. The keep-alive goes on.
+        case slow(roundTrip: TimeInterval)
+
+        /// The server did not answer within the deadline, in seconds, or the connection's command timeout expired
+        /// first. The connection is most likely broken. The keep-alive stops.
+        ///
+        /// It is not reported when another operation started on the connection while the echo was waiting for its
+        /// answer: that operation meets the same problem itself, and the keep-alive tries again once the connection has
+        /// been idle for a whole ``SMBKeepAlive/Configuration/interval``.
+        case noResponse(timeout: TimeInterval)
+
+        /// The echo failed. The connection is most likely broken. The keep-alive stops.
+        case failed(any Swift.Error)
     }
-
-    /// The round-trip time above which an answered echo is reported as ``SMBKeepAliveProblem/slow(roundTrip:)``, in
-    /// seconds. Always finite and greater than zero.
-    ///
-    /// The round trip is measured on the connection, from when the echo starts running there until its answer is
-    /// processed, so a busy thread pool does not lengthen it. An echo that takes longer than the deadline in force
-    /// (see ``timeout``) is reported as ``SMBKeepAliveProblem/noResponse(timeout:)``, so a value at or above that
-    /// deadline never reports a slow answer.
-    public var slowRoundTrip: TimeInterval {
-        didSet { Self.validate(slowRoundTrip, named: "slowRoundTrip") }
-    }
-
-    /// Called when the keep-alive finds a problem.
-    ///
-    /// The keep-alive waits for the closure to return before it goes on. After
-    /// ``SMBKeepAliveProblem/noResponse(timeout:)`` or ``SMBKeepAliveProblem/failed(_:)`` it stops itself once the
-    /// closure returns, so the closure is the place to disconnect, reconnect or call
-    /// ``SMBClient/startKeepAlive(_:)`` again. It may call
-    /// ``SMBClient/stopKeepAlive()``. The keep-alive holds the closure, so a closure that captures the
-    /// connection strongly keeps it alive until the keep-alive stops; capture it `weak` instead.
-    ///
-    /// The closure runs in a task of its own, which inherits neither the caller's task-local values nor its
-    /// cancellation: stopping or replacing the keep-alive, or disconnecting, from inside the closure does not
-    /// cancel the rest of it, so it can go on sleeping, reconnecting or using another connection. The keep-alive
-    /// still ends once the closure returns.
-    ///
-    /// A call that was already starting when ``SMBClient/stopKeepAlive()`` or
-    /// ``SMBClient/startKeepAlive(_:)`` was called can still run once; none starts later. Stopping does not
-    /// wait for a call that is running.
-    public var onProblem: @Sendable (SMBKeepAliveProblem) async -> Void
-
-    /// Creates a keep-alive configuration.
-    ///
-    /// - Parameters:
-    ///   - interval: How long the connection has to be idle before an echo is sent, in seconds.
-    ///   - timeout: How long to wait for the echo's answer, in seconds.
-    ///   - slowRoundTrip: The round-trip time above which an answered echo is reported as slow, in seconds.
-    ///   - onProblem: Called when the keep-alive finds a problem.
-    ///
-    /// A value that is not finite or not greater than zero is a programmer error and traps.
-    public init(
-        interval: TimeInterval = defaultInterval,
-        timeout: TimeInterval = defaultTimeout,
-        slowRoundTrip: TimeInterval = defaultSlowRoundTrip,
-        onProblem: @escaping @Sendable (SMBKeepAliveProblem) async -> Void
-    ) {
-        Self.validate(interval, named: "interval")
-        Self.validate(timeout, named: "timeout")
-        Self.validate(slowRoundTrip, named: "slowRoundTrip")
-        self.interval = interval
-        self.timeout = timeout
-        self.slowRoundTrip = slowRoundTrip
-        self.onProblem = onProblem
-    }
-
-    private static func validate(_ value: TimeInterval, named name: StaticString) {
-        precondition(value.isFinite && value > 0, "\(name) must be finite and greater than zero")
-    }
-}
-
-/// A problem a connection's keep-alive found.
-public enum SMBKeepAliveProblem: Sendable {
-    /// The server answered, but later than ``SMBKeepAliveConfiguration/slowRoundTrip``. The keep-alive goes on.
-    case slow(roundTrip: TimeInterval)
-
-    /// The server did not answer within the deadline, in seconds, or the connection's command timeout expired
-    /// first. The connection is most likely broken. The keep-alive stops.
-    ///
-    /// It is not reported when another operation started on the connection while the echo was waiting for its
-    /// answer: that operation meets the same problem itself, and the keep-alive tries again once the connection has
-    /// been idle for a whole ``SMBKeepAliveConfiguration/interval``.
-    case noResponse(timeout: TimeInterval)
-
-    /// The echo failed. The connection is most likely broken. The keep-alive stops.
-    case failed(any Swift.Error)
 }
 
 // MARK: - Engine
@@ -200,8 +200,8 @@ enum SMBKeepAliveEngine {
     /// its task-local values. Cancelling the keep-alive's task does not interrupt the wait either: the run ends once
     /// the callback returns.
     static func report(
-        _ problem: SMBKeepAliveProblem,
-        to onProblem: @escaping @Sendable (SMBKeepAliveProblem) async -> Void
+        _ problem: SMBKeepAlive.Problem,
+        to onProblem: @escaping @Sendable (SMBKeepAlive.Problem) async -> Void
     ) async {
         await Task.detached {
             await onProblem(problem)
@@ -217,7 +217,7 @@ enum SMBKeepAliveEngine {
     ///   - sendEcho: Sends one echo, with the deadline in force.
     ///   - markActivity: Records that the connection was just used.
     static func run(
-        configuration: SMBKeepAliveConfiguration,
+        configuration: SMBKeepAlive.Configuration,
         isCurrent: @Sendable () -> Bool,
         snapshot: @Sendable () -> (activeCount: Int, lastActivity: UInt64)?,
         sendEcho: @Sendable () async -> SMBKeepAliveEchoOutcome,
@@ -362,9 +362,12 @@ final class SMBKeepAliveEchoRace: Sendable {
     }
 
     private static func outcome(for error: any Error, timeout: TimeInterval) -> SMBKeepAliveEchoOutcome {
+        if case SMBMisuseError.clientUsedAfterClosing = error {
+            return .stopped
+        }
         guard let error = error as? SMBError else { return .failed(error) }
         switch error {
-        case .operationRequestedAfterConnectionClosed:
+        case .connectionClosed:
             return .stopped
         // libsmb2's own command timeout expired, which can happen first when the Swift deadline equals it.
         case .ntStatus(.ioTimeout, _, _, _):

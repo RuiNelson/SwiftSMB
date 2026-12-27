@@ -57,7 +57,7 @@ struct SMBConnectionTransferTests {
         let progress = SendableBox<[UInt64]>([])
         let blockSizes = SendableBox<[FileSize]>([])
         try await connection
-            .upload(from: local, to: remote, maxBlockSize: 4) { transferred, total, blockSize, elapsed in
+            .upload(from: local, to: remote, bufferSize: 4) { transferred, total, blockSize, elapsed in
                 progress.value.append(transferred)
                 blockSizes.value.append(blockSize)
                 #expect(elapsed >= 0)
@@ -86,7 +86,7 @@ struct SMBConnectionTransferTests {
         let expected = Data((0 ..< 11).map { UInt8(80 + $0) })
         try expected.write(to: local)
 
-        try await connection.upload(from: local, to: remote, overwrite: true, maxBlockSize: 4) { _, _, _, _ in true }
+        try await connection.upload(from: local, to: remote, overwrite: true, bufferSize: 4) { _, _, _, _ in true }
 
         await #expect(try connection.loadFile(path: remote) == expected)
     }
@@ -109,7 +109,7 @@ struct SMBConnectionTransferTests {
         let progress = SendableBox<[UInt64]>([])
         let blockSizes = SendableBox<[FileSize]>([])
         try await connection
-            .download(from: remote, to: local, maxBlockSize: 5) { transferred, total, blockSize, elapsed in
+            .download(from: remote, to: local, bufferSize: 5) { transferred, total, blockSize, elapsed in
                 progress.value.append(transferred)
                 blockSizes.value.append(blockSize)
                 #expect(elapsed >= 0)
@@ -143,7 +143,7 @@ struct SMBConnectionTransferTests {
                 from: remote,
                 to: local,
                 resume: true,
-                maxBlockSize: 3
+                bufferSize: 3
             ) { transferred, total, _, _ in
                 totals.value.append(total)
                 #expect(transferred <= total)
@@ -175,7 +175,7 @@ struct SMBConnectionTransferTests {
                 from: local,
                 to: remote,
                 resume: true,
-                maxBlockSize: 3
+                bufferSize: 3
             ) { transferred, total, _, _ in
                 totals.value.append(total)
                 #expect(transferred <= total)
@@ -204,7 +204,7 @@ struct SMBConnectionTransferTests {
             from: local,
             to: remote,
             atomic: false,
-            maxBlockSize: 4
+            bufferSize: 4
         ) { _, _, _, _ in true }
 
         await #expect(try connection.loadFile(path: remote) == expected)
@@ -299,12 +299,12 @@ struct SMBConnectionTransferTests {
             .upload(
                 from: uploadLocal,
                 to: uploadRemote,
-                maxBlockSize: 4
+                bufferSize: 4
             ) { transferred, _, _, _ in
                 uploadProgress.value.append(transferred)
                 return true
             }
-        await #expect(try connection.stat(path: uploadRemote).size == 0)
+        await #expect(try connection.stat(path: uploadRemote)?.size == 0)
         #expect(uploadProgress.value.isEmpty)
 
         try await connection.dumpToFile(Data(), path: downloadRemote)
@@ -313,7 +313,7 @@ struct SMBConnectionTransferTests {
             .download(
                 from: downloadRemote,
                 to: downloadLocal,
-                maxBlockSize: 4
+                bufferSize: 4
             ) { transferred, _, _, _ in
                 downloadProgress.value.append(transferred)
                 return true
@@ -337,7 +337,7 @@ struct SMBConnectionTransferTests {
         try await connection.dumpToFile(Data((0 ..< 12).map { UInt8($0) }), path: remote)
 
         await #expect(throws: SMBFileTransferErrors.transferCancelled) {
-            try await connection.download(from: remote, to: local, maxBlockSize: 4) { transferred, _, _, _ in
+            try await connection.download(from: remote, to: local, bufferSize: 4) { transferred, _, _, _ in
                 transferred < 4
             }
         }
@@ -359,14 +359,12 @@ struct SMBConnectionTransferTests {
         try Data((0 ..< 12).map { UInt8($0) }).write(to: local)
 
         await #expect(throws: SMBFileTransferErrors.transferCancelled) {
-            try await connection.upload(from: local, to: remote, maxBlockSize: 4) { transferred, _, _, _ in
+            try await connection.upload(from: local, to: remote, bufferSize: 4) { transferred, _, _, _ in
                 transferred < 4
             }
         }
 
-        await #expect(throws: (any Error).self) {
-            try await connection.stat(path: remote)
-        }
+        #expect(try await connection.stat(path: remote) == nil)
     }
 
     @Test("upload with async progress awaits each report")
@@ -384,7 +382,7 @@ struct SMBConnectionTransferTests {
         try expected.write(to: local)
 
         let recorder = ProgressRecorder()
-        try await connection.upload(from: local, to: remote, maxBlockSize: 4) { transferred, _, _, _ in
+        try await connection.upload(from: local, to: remote, bufferSize: 4) { transferred, _, _, _ in
             await recorder.record(transferred)
             return true
         }
@@ -409,7 +407,7 @@ struct SMBConnectionTransferTests {
         try await connection.dumpToFile(expected, path: remote)
 
         let recorder = ProgressRecorder()
-        try await connection.download(from: remote, to: local, maxBlockSize: 4) { transferred, _, _, _ in
+        try await connection.download(from: remote, to: local, bufferSize: 4) { transferred, _, _, _ in
             await recorder.record(transferred)
             return true
         }
@@ -433,23 +431,21 @@ struct SMBConnectionTransferTests {
 
         let recorder = ProgressRecorder()
         await #expect(throws: SMBFileTransferErrors.transferCancelled) {
-            try await connection.upload(from: local, to: remote, maxBlockSize: 4) { transferred, _, _, _ in
+            try await connection.upload(from: local, to: remote, bufferSize: 4) { transferred, _, _, _ in
                 await recorder.record(transferred)
                 return transferred < 4
             }
         }
 
         #expect(await recorder.reports == [4])
-        await #expect(throws: (any Error).self) {
-            try await connection.stat(path: remote)
-        }
+        #expect(try await connection.stat(path: remote) == nil)
 
         try await connection.dumpToFile(Data((0 ..< 12).map { UInt8($0) }), path: remote)
         try FileManager.default.removeItem(at: local)
 
         let downloadRecorder = ProgressRecorder()
         await #expect(throws: SMBFileTransferErrors.transferCancelled) {
-            try await connection.download(from: remote, to: local, maxBlockSize: 4) { transferred, _, _, _ in
+            try await connection.download(from: remote, to: local, bufferSize: 4) { transferred, _, _, _ in
                 await downloadRecorder.record(transferred)
                 return transferred < 4
             }
@@ -474,11 +470,11 @@ struct SMBConnectionTransferTests {
         try Data(repeating: 0xAA, count: 9).write(to: local)
 
         await #expect(throws: SMBError.invalidArgument(
-            cause: .remoteFileShorterThanResumeOffset,
-            onOperation: .smbClientDownload
+            .remoteFileShorterThanResumeOffset,
+            operation: "SMBClient.download"
         )) {
             try await connection
-                .download(from: remote, to: local, resume: true, maxBlockSize: 4) { _, _, _, _ in
+                .download(from: remote, to: local, resume: true, bufferSize: 4) { _, _, _, _ in
                     true
                 }
         }
@@ -497,8 +493,8 @@ struct SMBConnectionTransferTests {
         try Data(repeating: 0xAA, count: TestContent.helloBytes.count + 1).write(to: local)
 
         await #expect(throws: SMBError.invalidArgument(
-            cause: .remoteFileShorterThanResumeOffset,
-            onOperation: .smbClientDownload
+            .remoteFileShorterThanResumeOffset,
+            operation: "SMBClient.download"
         )) {
             try await connection
                 .download(from: TestContent.helloPath, to: local, resume: true) { _, _, _, _ in
@@ -551,11 +547,11 @@ struct SMBConnectionTransferTests {
         try await connection.dumpToFile(Data(repeating: 0xAA, count: 9), path: remote)
 
         await #expect(throws: SMBError.invalidArgument(
-            cause: .offsetBeyondEndOfLocalFile,
-            onOperation: .smbClientUpload
+            .offsetBeyondEndOfLocalFile,
+            operation: "SMBClient.upload"
         )) {
             try await connection
-                .upload(from: local, to: remote, resume: true, maxBlockSize: 4) { _, _, _, _ in
+                .upload(from: local, to: remote, resume: true, bufferSize: 4) { _, _, _, _ in
                     true
                 }
         }
@@ -590,7 +586,7 @@ struct SMBConnectionTransferTests {
             return true
         }
 
-        let remoteStat = try await connection.stat(path: remote)
+        let remoteStat = try #require(try await connection.stat(path: remote))
         #expect(remoteStat.size == hundredMegabytes)
         #expect(progress.value.last == hundredMegabytes)
 
@@ -676,7 +672,7 @@ struct SMBConnectionTransferTests {
                     from: source,
                     to: remote,
                     atomic: false,
-                    maxBlockSize: blockSize
+                    bufferSize: blockSize
                 ) { transferred, _, _, _ in
                     uploaded.value = transferred
                     return transferred < cancelAfter
@@ -685,7 +681,7 @@ struct SMBConnectionTransferTests {
 
         #expect(uploaded.value > 0)
         #expect(uploaded.value < UInt64(fileSize))
-        await #expect(try connection.stat(path: remote).size == uploaded.value)
+        await #expect(try connection.stat(path: remote)?.size == uploaded.value)
 
         // Resume the upload from where it left off.
         try await connection
@@ -694,10 +690,10 @@ struct SMBConnectionTransferTests {
                 to: remote,
                 resume: true,
                 atomic: false,
-                maxBlockSize: blockSize
+                bufferSize: blockSize
             ) { _, _, _, _ in true }
 
-        await #expect(try connection.stat(path: remote).size == UInt64(fileSize))
+        await #expect(try connection.stat(path: remote)?.size == UInt64(fileSize))
 
         // Download, interrupting partway through.
         let destination = try localTemporaryFileURL()
@@ -711,7 +707,7 @@ struct SMBConnectionTransferTests {
                     from: remote,
                     to: destination,
                     atomic: false,
-                    maxBlockSize: blockSize
+                    bufferSize: blockSize
                 ) { transferred, _, _, _ in
                     downloaded.value = transferred
                     return transferred < cancelAfter
@@ -731,7 +727,7 @@ struct SMBConnectionTransferTests {
                 to: destination,
                 resume: true,
                 atomic: false,
-                maxBlockSize: blockSize
+                bufferSize: blockSize
             ) { _, _, _, _ in true }
 
         #expect(try Data(contentsOf: destination) == Data(contentsOf: source))
@@ -753,7 +749,7 @@ struct SMBConnectionStreamTransferTests {
 
         let reports = SendableBox<[(transferred: UInt64, total: UInt64)]>([])
         try await connection
-            .upload(from: stream, to: remote, maxBlockSize: 4) { transferred, total, _, _ in
+            .upload(from: stream, to: remote, bufferSize: 4) { transferred, total, _, _ in
                 reports.value.append((transferred, total))
                 return true
             }
@@ -777,7 +773,7 @@ struct SMBConnectionStreamTransferTests {
 
         let reports = SendableBox<[(transferred: UInt64, total: UInt64)]>([])
         try await connection
-            .upload(from: stream, to: remote, length: 10, maxBlockSize: 4) { transferred, total, _, _ in
+            .upload(from: stream, to: remote, length: 10, bufferSize: 4) { transferred, total, _, _ in
                 reports.value.append((transferred, total))
                 return true
             }
@@ -801,17 +797,12 @@ struct SMBConnectionStreamTransferTests {
         defer { try? await connection.delete(path: directory) }
 
         let stream = InputStream(data: Data(repeating: 1, count: 6))
-        let expectedError = SMBError.posix(
-            code: POSIXErrorCode.EIO.rawValue,
-            operation: "SMBClient.upload",
-            message: "Source ended before the expected transfer length"
-        )
-        await #expect(throws: expectedError) {
+        await #expect(throws: SMBFileTransferErrors.shortRead(expected: 10, actual: 6)) {
             try await connection
                 .upload(from: stream, to: directory + "/file.bin", length: 10) { _, _, _, _ in true }
         }
 
-        let names = try await connection.listDirectory(path: directory).map(\.name).filter { $0 != "." && $0 != ".." }
+        let names = try await connection.listDirectory(path: directory).map(\.name)
         #expect(names.isEmpty)
     }
 
@@ -831,7 +822,7 @@ struct SMBConnectionStreamTransferTests {
             from: InputStream(data: tail),
             to: remote,
             startFromFileOffset: 8,
-            maxBlockSize: 4
+            bufferSize: 4
         ) { _, _, _, _ in true }
 
         await #expect(try connection.loadFile(path: remote) == prefix + tail)
@@ -847,8 +838,8 @@ struct SMBConnectionStreamTransferTests {
         try await connection.dumpToFile(Data([0xAA, 0xBB]), path: remote)
 
         let expectedError = SMBError.invalidArgument(
-            cause: .remoteFileShorterThanResumeOffset,
-            onOperation: .smbClientUpload
+            .remoteFileShorterThanResumeOffset,
+            operation: "SMBClient.upload"
         )
         await #expect(throws: expectedError) {
             try await connection.upload(
@@ -870,14 +861,12 @@ struct SMBConnectionStreamTransferTests {
 
         let stream = InputStream(data: Data(repeating: 3, count: 12))
         await #expect(throws: SMBFileTransferErrors.transferCancelled) {
-            try await connection.upload(from: stream, to: remote, maxBlockSize: 4) { transferred, _, _, _ in
+            try await connection.upload(from: stream, to: remote, bufferSize: 4) { transferred, _, _, _ in
                 transferred < 4
             }
         }
 
-        await #expect(throws: (any Error).self) {
-            try await connection.stat(path: remote)
-        }
+        #expect(try await connection.stat(path: remote) == nil)
     }
 
     @Test("stream transfers reject a closed stream")
@@ -899,9 +888,7 @@ struct SMBConnectionStreamTransferTests {
         await #expect(throws: uploadError) {
             try await connection.upload(from: input, to: remote) { _, _, _, _ in true }
         }
-        await #expect(throws: (any Error).self) {
-            try await connection.stat(path: remote)
-        }
+        #expect(try await connection.stat(path: remote) == nil)
 
         try await connection.dumpToFile(Data([1, 2, 3]), path: remote)
         let output = OutputStream.toMemory()
@@ -933,7 +920,7 @@ struct SMBConnectionStreamTransferTests {
 
         let progress = SendableBox<[UInt64]>([])
         try await connection
-            .download(from: remote, to: stream, maxBlockSize: 4) { transferred, total, _, _ in
+            .download(from: remote, to: stream, bufferSize: 4) { transferred, total, _, _ in
                 progress.value.append(transferred)
                 #expect(total == UInt64(expected.count))
                 return true
@@ -967,7 +954,7 @@ struct SMBConnectionStreamTransferTests {
                 from: remote,
                 to: stream,
                 startFromFileOffset: 6,
-                maxBlockSize: 4
+                bufferSize: 4
             ) { _, total, _, _ in
                 #expect(total == 4)
                 return true
@@ -991,7 +978,7 @@ struct SMBConnectionStreamTransferTests {
         let stream = OutputStream.toMemory()
         defer { stream.close() }
         await #expect(throws: SMBFileTransferErrors.transferCancelled) {
-            try await connection.download(from: remote, to: stream, maxBlockSize: 4) { transferred, _, _, _ in
+            try await connection.download(from: remote, to: stream, bufferSize: 4) { transferred, _, _, _ in
                 transferred < 4
             }
         }
@@ -1016,7 +1003,7 @@ struct SMBConnectionStreamTransferTests {
 
         await #expect(throws: (any Error).self) {
             try await connection
-                .download(from: remote, to: stream, maxBlockSize: 4) { _, _, _, _ in true }
+                .download(from: remote, to: stream, bufferSize: 4) { _, _, _, _ in true }
         }
     }
 
@@ -1051,7 +1038,7 @@ private func publicConnection() async throws -> SMBClient {
     try await SMBClient(
         SMBLocation(host: testServerHost),
         share: TestShare.public,
-        configuration: SMBConfiguration(transferBlockSize: 4)
+        configuration: SMBConfiguration(blockSize: 4)
     )
 }
 

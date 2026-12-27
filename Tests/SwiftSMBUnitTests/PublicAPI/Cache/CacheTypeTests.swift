@@ -116,6 +116,9 @@ struct ConnectionCacheAttachmentTests {
             configuration: SMBConfiguration(),
             credentials: nil,
             context: Bridge.createContext(),
+            negotiatedDialect: .smb3_11,
+            serverGUID: UUID(),
+            sessionID: 1,
             maxReadSize: 65536,
             maxWriteSize: 65536
         )

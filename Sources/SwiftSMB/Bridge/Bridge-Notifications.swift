@@ -22,10 +22,10 @@ extension Bridge {
         filter: NotifyChangeFilter = .all,
         handler: @escaping NotifyChangeHandler
     ) throws -> PendingRequest {
-        guard let fileID = try smb2_get_file_id(directory.requireRaw(operation: .smb2GetFileID)) else {
-            throw SMBError.invalidArgument(
-                cause: .directoryFileHandleMissingFileID,
-                onOperation: .smb2GetFileID
+        guard let fileID = try smb2_get_file_id(directory.requireRaw()) else {
+            throw SMBError.unknown(
+                operation: "smb2_get_file_id",
+                message: "Directory file handle does not have a file id"
             )
         }
 
@@ -268,10 +268,6 @@ extension Bridge {
         let rawStatus = UInt32(bitPattern: status)
         let message = smb2_get_error(rawContext).map(String.init(cString:)) ?? ""
 
-        if let knownStatus = SMBStatus(rawValue: rawStatus) {
-            return .ntStatus(knownStatus, posixCode: nil, operation: operation, message: message)
-        }
-
-        return .unknownNTStatus(rawValue: rawStatus, posixCode: nil, operation: operation, message: message)
+        return .ntStatus(SMBStatus(rawValue: rawStatus), posixCode: nil, operation: operation, message: message)
     }
 }

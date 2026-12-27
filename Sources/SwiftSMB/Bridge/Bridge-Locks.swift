@@ -47,7 +47,7 @@ extension Bridge {
         length: FileSize = .max,
         signal: CancellationSignal? = nil
     ) throws {
-        guard let fileIDPtr = try smb2_get_file_id(file.requireRaw(operation: .smb2Flock)) else {
+        guard let fileIDPtr = try smb2_get_file_id(file.requireRaw()) else {
             throw SMBError.fromBridge(context, operation: "smb2_get_file_id")
         }
         let fileID = fileIDPtr.pointee
@@ -122,7 +122,7 @@ extension Bridge {
     /// Locks an open file handle.
     ///
     /// Cancelling the task withdraws a blocking lock that is still waiting and throws `CancellationError`. Shutting the
-    /// connection down withdraws it too and throws ``SMBError/operationRequestedAfterConnectionClosed``.
+    /// connection down withdraws it too and throws ``SMBError/connectionClosed``.
     static func lock(
         context: Context,
         file: FileHandle,

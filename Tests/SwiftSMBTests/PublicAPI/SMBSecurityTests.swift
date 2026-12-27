@@ -14,8 +14,8 @@ struct SMBSecurityTests {
         defer { try? await connection.deleteFile(path: path) }
 
         let descriptor = SMBSecurityDescriptor(
-            discretionaryAccessControlList: SMBAccessControlList(entries: [
-                SMBAccessControlEntry(
+            discretionaryAccessControlList: SMBSecurityDescriptor.AccessControlList(entries: [
+                SMBSecurityDescriptor.AccessControlEntry(
                     kind: .allowed,
                     accessMask: .genericAll,
                     trustee: .everyone

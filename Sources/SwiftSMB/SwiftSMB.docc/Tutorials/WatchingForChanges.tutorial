@@ -17,7 +17,7 @@
 
         @Steps {
             @Step {
-                Create a folder to watch and call ``SMBClient/watchDirectory(path:options:filter:)``. The watcher is
+                Create a folder to watch and call ``SMBClient/watchDirectory(path:recursive:filter:)``. The watcher is
                 already armed when the call returns, so every change made from then on is reported.
 
                 Iterating the watcher yields arrays: each one is the batch of changes that a single notification
@@ -48,8 +48,8 @@
 
     @Section(title: "Tell the actions apart") {
         @ContentAndMedia {
-            Each ``SMBNotifyChange`` has a name, relative to the watched folder, and an
-            ``SMBNotifyChange/Action``.
+            Each ``SMBNotifyWatcher/Change`` has a name, relative to the watched folder, and an
+            ``SMBNotifyWatcher/Change/Action``.
         }
 
         @Steps {
@@ -70,7 +70,7 @@
 
         @Steps {
             @Step {
-                Pass ``SMBNotifyOptions/recursive`` to watch the whole subtree, and a ``SMBNotifyFilter`` to ask the
+                Pass `recursive: true` to watch the whole subtree, and an ``SMBNotifyWatcher/Filter`` to ask the
                 server only for the kinds of change you care about. Names in a recursive watch are relative to the
                 watched folder, with `/` separators, for example `Archive/old.txt`.
 
@@ -96,7 +96,7 @@
 
     @Assessments {
         @MultipleChoice {
-            A change happens right after `watchDirectory(path:options:filter:)` returns. Is it reported?
+            A change happens right after `watchDirectory(path:recursive:filter:)` returns. Is it reported?
 
             @Choice(isCorrect: true) {
                 Yes. The call returns after the server has registered the watch.

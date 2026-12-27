@@ -46,7 +46,7 @@ struct CookbookFilePropertiesTests {
         defer { try? await connection.deleteFile(path: remote) }
         try await connection.dumpToFile(Data("x".utf8), path: remote)
         let now = Date()
-        try await connection.changeDate(path: remote, write: now)
+        try await connection.changeDate(path: remote, modification: now)
         try await connection.changeDate(
             path: remote,
             creation: now,
@@ -55,15 +55,8 @@ struct CookbookFilePropertiesTests {
         try await connection.changeDate(
             path: remote,
             creation: now,
+            modification: now,
             change: now,
-            write: now,
-            access: now
-        )
-        try await connection.changeDate(
-            path: remote,
-            creation: now,
-            change: now,
-            write: now,
             access: now
         )
     }
@@ -72,8 +65,8 @@ struct CookbookFilePropertiesTests {
     func readTimestampsViaStat() async throws {
         let connection = try await cookbookConnection()
         defer { try? await connection.close() }
-        let info = try await connection.stat(path: "report.pdf")
-        _ = info.birthTime
+        let info = try #require(try await connection.stat(path: "report.pdf"))
+        _ = info.creationTime
         _ = info.modificationTime
         _ = info.accessTime
         _ = info.changeTime
@@ -84,7 +77,7 @@ struct CookbookFilePropertiesTests {
         let connection = try await cookbookConnection()
         defer { try? await connection.close() }
         let fs = try await connection.filesystemStat()
-        _ = UInt64(fs.blockSize) * fs.blocks
+        _ = fs.totalBytes
         _ = fs.freeBytes
         _ = fs.availableBytes
         _ = fs.maximumNameLength

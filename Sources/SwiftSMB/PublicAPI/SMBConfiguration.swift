@@ -1,3 +1,4 @@
+import Foundation
 import SMB2
 
 /// Identifies an SMB server.
@@ -38,8 +39,9 @@ public struct SMBLocation: Codable, Hashable, Equatable, Sendable {
 
 /// Credentials used to authenticate with an SMB server.
 ///
-/// Printing or logging a value shows its password.
-public struct SMBCredentials: Codable, Equatable, Hashable, Sendable {
+/// The password is redacted in ``description`` and ``debugDescription``.
+public struct SMBCredentials: Codable, Equatable, Hashable, CustomStringConvertible, CustomDebugStringConvertible,
+                              Sendable {
     /// The user name to authenticate as.
     public var user: String?
 
@@ -70,12 +72,91 @@ public struct SMBCredentials: Codable, Equatable, Hashable, Sendable {
         self.domain = domain
         self.workstation = workstation
     }
+
+    public var description: String {
+        var parts: [String] = []
+        if let user {
+            parts.append("user: \(user)")
+        }
+        if password != nil {
+            parts.append("password: <redacted>")
+        }
+        if let domain {
+            parts.append("domain: \(domain)")
+        }
+        if let workstation {
+            parts.append("workstation: \(workstation)")
+        }
+        return "SMBCredentials(\(parts.joined(separator: ", ")))"
+    }
+
+    public var debugDescription: String {
+        description
+    }
 }
 
 /// Connection options that affect SMB negotiation and transfer behaviour.
 public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
+    /// SMB dialect negotiation preferences.
+    public enum Dialect: Int, Codable, Equatable, Hashable, CaseIterable, Sendable {
+        /// Negotiate any supported SMB2 or SMB3 dialect.
+        case any = 0
+
+        /// Negotiate any supported SMB2 dialect.
+        case anySMB2 = 2
+
+        /// Negotiate any supported SMB3 dialect.
+        case anySMB3 = 3
+
+        /// Require SMB 2.0.2.
+        case smb2_02 = 202
+
+        /// Require SMB 2.1.
+        case smb2_10 = 210
+
+        /// Require SMB 3.0.
+        case smb3_00 = 300
+
+        /// Require SMB 3.0.2.
+        case smb3_02 = 302
+
+        /// Require SMB 3.1.1.
+        case smb3_11 = 311
+
+        /// The bridge representation for this dialect.
+        var bridgeValue: Bridge.DialectPreference {
+            switch self {
+            case .any: .any
+            case .anySMB2: .anySMB2
+            case .anySMB3: .anySMB3
+            case .smb2_02: .smb2_02
+            case .smb2_10: .smb2_10
+            case .smb3_00: .smb3_00
+            case .smb3_02: .smb3_02
+            case .smb3_11: .smb3_11
+            }
+        }
+    }
+
+    /// Authentication mechanisms supported by `libsmb2`.
+    public enum Authentication: Int, Codable, Equatable, Hashable, CaseIterable, Sendable {
+        /// Let `libsmb2` choose the authentication mechanism.
+        case automatic = 0
+
+        /// Use NTLMSSP authentication.
+        case ntlmssp = 1
+
+        /// The bridge representation for this authentication method.
+        var bridgeValue: Bridge.AuthenticationMethod {
+            switch self {
+            case .automatic: .automatic
+            case .ntlmssp: .ntlmssp
+            }
+        }
+    }
+
     /// How SMB encryption is negotiated with the server.
-    public enum Encryption: String, Codable, Equatable, Hashable, Sendable {
+    public enum Encryption: String, Codable, Equatable, Hashable, CaseIterable, Sendable {
         /// Advertise encryption support and use it when the server or share requires it.
         case automatic
 
@@ -89,8 +170,8 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
     }
 
     /// How SMB signing is negotiated with the server.
-    public enum Signing: String, Codable, Equatable, Hashable, Sendable {
-        /// Sign messages when the server or share requires it, and otherwise leave the decision to libsmb2.
+    public enum Signing: String, Codable, Equatable, Hashable, CaseIterable, Sendable {
+        /// Sign messages when the server or share requires it, and otherwise leave the decision to `libsmb2`.
         case automatic
 
         /// Do not require signing.
@@ -102,80 +183,6 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
         /// Require SMB signing and fail the connection when it cannot be negotiated.
         case required
     }
-
-    /// The command timeout, in seconds.
-    ///
-    /// Commands that exceed the timeout are aborted with an I/O timeout status. `nil` or `0` disables command
-    /// timeouts. Establishing the connection always has a deadline: this value when it is positive, otherwise 30
-    /// seconds.
-    public var timeout: Int?
-
-    /// The SMB dialect negotiation preference.
-    public var dialect: SMBDialect?
-
-    /// The SMB signing negotiation flags.
-    public var securityMode: SMBSecurityMode?
-
-    /// The encoded form of ``encryption``: `nil`, `false`, and `true` stand for ``Encryption/automatic``,
-    /// ``Encryption/disabled``, and ``Encryption/required``. It is kept, under the `requiresEncryption` key, so
-    /// that configurations encoded by earlier versions still decode.
-    private var encryptionRequirement: Bool?
-
-    /// The SMB encryption negotiation policy.
-    public var encryption: Encryption {
-        get {
-            switch encryptionRequirement {
-            case nil: .automatic
-            case false: .disabled
-            case true: .required
-            }
-        }
-        set {
-            switch newValue {
-            case .automatic:
-                encryptionRequirement = nil
-            case .disabled:
-                encryptionRequirement = false
-            case .required:
-                encryptionRequirement = true
-            }
-        }
-    }
-
-    /// The encoded form of ``signing``: `nil`, `false`, and `true` stand for ``Signing/automatic``,
-    /// ``Signing/disabled``, and ``Signing/required``. It is kept, under the `requiresSigning` key, so that
-    /// configurations encoded by earlier versions still decode.
-    private var signingRequirement: Bool?
-
-    /// The SMB signing negotiation policy.
-    public var signing: Signing {
-        get {
-            switch signingRequirement {
-            case nil: .automatic
-            case false: .disabled
-            case true: .required
-            }
-        }
-        set {
-            switch newValue {
-            case .automatic:
-                signingRequirement = nil
-            case .disabled:
-                signingRequirement = false
-            case .required:
-                signingRequirement = true
-            }
-        }
-    }
-
-    /// The authentication mechanism to request.
-    public var authentication: SMBAuthenticationMethod?
-
-    /// The preferred read/write block size.
-    ///
-    /// Values larger than the connected server supports are clamped by ``SMBClient/acceptedReadBlockSize(_:)``
-    /// and ``SMBClient/acceptedWriteBlockSize(_:)``.
-    public var transferBlockSize: FileSize?
 
     /// How strictly paths are checked before they are sent to the server.
     ///
@@ -198,49 +205,69 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
         case unixOverSMB
     }
 
-    /// The encoded form of ``pathValidation``: `nil` stands for ``PathValidation/smb``, so that configurations
-    /// encoded with the default level stay the same as those encoded by earlier versions.
-    private var _pathValidation: PathValidation?
+    /// The command timeout, in seconds, or `nil` (or `.infinity`) to disable command timeouts.
+    ///
+    /// Positive finite values are rounded up to whole seconds for `libsmb2` (and clamped to `Int32.max`). Commands that
+    /// exceed the timeout are aborted with an I/O timeout status. Establishing the connection always has a deadline:
+    /// this value when finite, otherwise 30 seconds.
+    ///
+    /// Zero, negative, and NaN values stop the process with a precondition failure.
+    public var timeout: TimeInterval? {
+        didSet { Self.validateTimeout(timeout) }
+    }
+
+    /// The SMB dialect negotiation preference.
+    public var dialect: Dialect
+
+    /// The SMB encryption negotiation policy.
+    public var encryption: Encryption
+
+    /// The SMB signing negotiation policy.
+    public var signing: Signing
+
+    /// The authentication mechanism to request.
+    public var authentication: Authentication
+
+    /// The preferred read/write block size, in bytes, or `nil` for the library default.
+    ///
+    /// Values larger than the connected server supports are clamped to ``SMBClient/maxReadSize`` and
+    /// ``SMBClient/maxWriteSize``. A value of zero stops the process with a precondition failure.
+    public var blockSize: FileSize? {
+        didSet { Self.validateBlockSize(blockSize) }
+    }
 
     /// How strictly paths are checked before they are sent to the server. The default is
     /// ``PathValidation/smb``.
-    public var pathValidation: PathValidation {
-        get {
-            _pathValidation ?? .smb
-        }
-        set {
-            _pathValidation = newValue == .smb ? nil : newValue
-        }
-    }
+    public var pathValidation: PathValidation
 
     /// Creates an SMB connection configuration.
     ///
     /// - Parameters:
-    ///   - timeout: The command timeout, in seconds.
+    ///   - timeout: The command timeout, in seconds, or `nil`/`.infinity` for none. Zero, negative, and NaN values stop
+    /// the process.
     ///   - dialect: The SMB dialect negotiation preference.
-    ///   - securityMode: The SMB signing negotiation flags.
     ///   - encryption: The SMB encryption negotiation policy.
     ///   - signing: The SMB signing negotiation policy.
     ///   - authentication: The authentication mechanism to request.
-    ///   - transferBlockSize: The preferred read/write block size.
+    ///   - blockSize: The preferred read/write block size. Zero stops the process.
     ///   - pathValidation: How strictly paths are checked before they are sent to the server.
     public init(
-        timeout: Int? = nil,
-        dialect: SMBDialect? = nil,
-        securityMode: SMBSecurityMode? = nil,
+        timeout: TimeInterval? = nil,
+        dialect: Dialect = .any,
         encryption: Encryption = .automatic,
         signing: Signing = .automatic,
-        authentication: SMBAuthenticationMethod? = nil,
-        transferBlockSize: FileSize? = nil,
+        authentication: Authentication = .automatic,
+        blockSize: FileSize? = nil,
         pathValidation: PathValidation = .smb
     ) {
+        Self.validateTimeout(timeout)
+        Self.validateBlockSize(blockSize)
         self.timeout = timeout
         self.dialect = dialect
-        self.securityMode = securityMode
         self.encryption = encryption
         self.signing = signing
         self.authentication = authentication
-        self.transferBlockSize = transferBlockSize
+        self.blockSize = blockSize
         self.pathValidation = pathValidation
     }
 
@@ -250,117 +277,80 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
     /// ``PathValidation/smb``: the server still checks every name, so the configuration stays usable.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        timeout = try container.decodeIfPresent(Int.self, forKey: .timeout)
-        dialect = try container.decodeIfPresent(SMBDialect.self, forKey: .dialect)
-        securityMode = try container.decodeIfPresent(SMBSecurityMode.self, forKey: .securityMode)
-        encryptionRequirement = try container.decodeIfPresent(Bool.self, forKey: .encryptionRequirement)
-        signingRequirement = try container.decodeIfPresent(Bool.self, forKey: .signingRequirement)
-        authentication = try container.decodeIfPresent(SMBAuthenticationMethod.self, forKey: .authentication)
-        transferBlockSize = try container.decodeIfPresent(FileSize.self, forKey: .transferBlockSize)
-        let pathValidation = try container.decodeIfPresent(String.self, forKey: ._pathValidation)
+        let decodedTimeout = try container.decodeIfPresent(TimeInterval.self, forKey: .timeout)
+        if let decodedTimeout, !decodedTimeout.isInfinite {
+            guard decodedTimeout.isFinite, decodedTimeout > 0 else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .timeout,
+                    in: container,
+                    debugDescription: "timeout must be positive or nil"
+                )
+            }
+        }
+        let decodedBlockSize = try container.decodeIfPresent(FileSize.self, forKey: .blockSize)
+        if let decodedBlockSize, decodedBlockSize == 0 {
+            throw DecodingError.dataCorruptedError(
+                forKey: .blockSize,
+                in: container,
+                debugDescription: "blockSize must be greater than zero"
+            )
+        }
+        timeout = decodedTimeout
+        dialect = try container.decodeIfPresent(Dialect.self, forKey: .dialect) ?? .any
+        encryption = try container.decodeIfPresent(Encryption.self, forKey: .encryption) ?? .automatic
+        signing = try container.decodeIfPresent(Signing.self, forKey: .signing) ?? .automatic
+        authentication = try container.decodeIfPresent(Authentication.self, forKey: .authentication) ?? .automatic
+        blockSize = decodedBlockSize
+        let pathValidation = try container.decodeIfPresent(String.self, forKey: .pathValidation)
         self.pathValidation = pathValidation.flatMap(PathValidation.init(rawValue:)) ?? .smb
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        if let timeout, timeout.isFinite {
+            try container.encode(timeout, forKey: .timeout)
+        }
+        try container.encode(dialect, forKey: .dialect)
+        try container.encode(encryption, forKey: .encryption)
+        try container.encode(signing, forKey: .signing)
+        try container.encode(authentication, forKey: .authentication)
+        try container.encodeIfPresent(blockSize, forKey: .blockSize)
+        try container.encode(pathValidation, forKey: .pathValidation)
     }
 
     private enum CodingKeys: String, CodingKey {
         case timeout
         case dialect
-        case securityMode
-        case encryptionRequirement = "requiresEncryption"
-        case signingRequirement = "requiresSigning"
+        case encryption
+        case signing
         case authentication
-        case transferBlockSize
-        case _pathValidation = "pathValidation"
+        case blockSize
+        case pathValidation
     }
-}
 
-/// SMB dialect negotiation preferences.
-public enum SMBDialect: Int, Codable, Equatable, Sendable {
-    /// Negotiate any supported SMB2 or SMB3 dialect.
-    case any = 0
+    /// Validates a timeout value: `nil`, `.infinity`, or a positive finite value.
+    static func validateTimeout(_ timeout: TimeInterval?) {
+        guard let timeout else { return }
+        precondition(
+            timeout == .infinity || (timeout.isFinite && timeout > 0),
+            "timeout must be positive, .infinity, or nil"
+        )
+    }
 
-    /// Negotiate any supported SMB2 dialect.
-    case anySMB2 = 2
+    /// Validates a block size: `nil` or greater than zero.
+    static func validateBlockSize(_ blockSize: FileSize?) {
+        guard let blockSize else { return }
+        precondition(blockSize > 0, "blockSize must be greater than zero")
+    }
 
-    /// Negotiate any supported SMB3 dialect.
-    case anySMB3 = 3
-
-    /// Require SMB 2.0.2.
-    case smb2_02 = 202
-
-    /// Require SMB 2.1.
-    case smb2_10 = 210
-
-    /// Require SMB 3.0.
-    case smb3_00 = 300
-
-    /// Require SMB 3.0.2.
-    case smb3_02 = 302
-
-    /// Require SMB 3.1.1.
-    case smb3_11 = 311
-
-    /// The bridge representation for this dialect.
-    var bridgeValue: Bridge.DialectPreference {
-        switch self {
-        case .any: .any
-        case .anySMB2: .anySMB2
-        case .anySMB3: .anySMB3
-        case .smb2_02: .smb2_02
-        case .smb2_10: .smb2_10
-        case .smb3_00: .smb3_00
-        case .smb3_02: .smb3_02
-        case .smb3_11: .smb3_11
+    /// Converts a validated `TimeInterval?` timeout to whole `libsmb2` seconds (`0` for none).
+    static func libsmb2TimeoutSeconds(for timeout: TimeInterval?) -> Int {
+        guard let timeout, timeout.isFinite else { return 0 }
+        let rounded = timeout.rounded(.up)
+        if rounded >= Double(Int32.max) {
+            return Int(Int32.max)
         }
-    }
-}
-
-/// Authentication mechanisms supported by `libsmb2`.
-public enum SMBAuthenticationMethod: Int, Codable, Equatable, Hashable, Sendable {
-    /// Let `libsmb2` choose the authentication mechanism.
-    case automatic = 0
-
-    /// Use NTLMSSP authentication.
-    case ntlmssp = 1
-
-    /// Use Kerberos authentication.
-    ///
-    /// - Important: Kerberos does not work yet. SwiftSMB's libsmb2 build has no Kerberos support (it needs a GSSAPI
-    /// library), so connecting with this method fails. Use ``ntlmssp`` or ``automatic`` instead. The case is kept
-    /// so that the type and stored configurations stay stable until Kerberos is implemented.
-    case kerberos = 2
-
-    /// The bridge representation for this authentication method.
-    var bridgeValue: Bridge.AuthenticationMethod {
-        switch self {
-        case .automatic:
-            .automatic
-        case .ntlmssp:
-            .ntlmssp
-        case .kerberos:
-            .kerberos
-        }
-    }
-}
-
-/// SMB signing negotiation flags.
-public struct SMBSecurityMode: OptionSet, Equatable, Hashable, Codable, Sendable {
-    /// The raw SMB security mode bitfield.
-    public let rawValue: UInt16
-
-    /// Advertise that SMB signing is supported.
-    public static let signingEnabled = SMBSecurityMode(rawValue: Bridge.SecurityMode.signingEnabled.rawValue)
-
-    /// Require SMB signing.
-    public static let signingRequired = SMBSecurityMode(rawValue: Bridge.SecurityMode.signingRequired.rawValue)
-
-    /// Creates a security mode from a raw SMB bitfield.
-    public init(rawValue: UInt16) {
-        self.rawValue = rawValue
-    }
-
-    /// The bridge representation for this security mode.
-    var bridgeValue: Bridge.SecurityMode {
-        .init(rawValue: rawValue)
+        return max(1, Int(rounded))
     }
 }
 
@@ -456,13 +446,24 @@ private extension StringProtocol {
     }
 }
 
-extension SMBLocation: CustomStringConvertible {
+extension SMBLocation: LosslessStringConvertible, ExpressibleByStringLiteral {
+    /// Creates a server from a string literal in `[domain;]host[:port]` form.
+    ///
+    /// A literal that does not parse as a valid location does not stop the process; the text becomes ``host``, and
+    /// connecting reports the invalid address. For untrusted input from a user, pass a `String` value to
+    /// ``init(_:)``, which returns `nil` when the string is malformed.
+    public init(stringLiteral value: String) {
+        self = SMBLocation(value) ?? SMBLocation(host: value)
+    }
+
     /// Creates a server from its string form: `[domain;]host[:port]`, with an IPv6 host in brackets.
     ///
     /// ```swift
-    /// let server = SMBLocation("192.168.1.1:4445")
-    /// let corporate = SMBLocation("CORP;files.example.test")
+    /// let server = SMBLocation(serverField)
     /// ```
+    ///
+    /// The failable initializer takes a `String` value. Given a literal, `SMBLocation("…")` is read by Swift as the
+    /// literal form, which never returns `nil`.
     ///
     /// The host is `host`, `[ipv6]`, or a bare IPv6 address (which has more than one colon and so cannot carry a port;
     /// bracket it to add one). The domain, when there is one, comes first and ends at the first `;`. In it

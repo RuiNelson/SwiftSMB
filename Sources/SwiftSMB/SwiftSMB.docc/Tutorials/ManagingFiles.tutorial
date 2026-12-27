@@ -26,8 +26,8 @@
             }
 
             @Step {
-                Ask what is at a path. ``SMBClient/itemExists(path:)`` answers with an ``SMBItemExistence``: nothing,
-                a file, a directory, a link, or something else. It is the way to check without catching an error.
+                Ask what is at a path. ``SMBClient/stat(path:)`` returns ``SMBStat`` when something exists at the path,
+                or `nil` when nothing is there.
 
                 @Code(name: "main.swift", file: files-1-2.swift)
             }
@@ -42,8 +42,8 @@
 
         @Steps {
             @Step {
-                Write a value from memory to a path and read it back. ``SMBClient/dumpToFile(_:path:flags:chunkSize:)``
-                creates the file, or replaces its content, and ``SMBClient/loadFile(path:chunkSize:)`` reads all of it.
+                Write a value from memory to a path and read it back. ``SMBClient/dumpToFile(_:path:flags:blockSize:)``
+                creates the file, or replaces its content, and ``SMBClient/loadFile(path:blockSize:)`` reads all of it.
 
                 @Code(name: "main.swift", file: files-2-1.swift)
             }
@@ -58,8 +58,8 @@
             }
 
             @Step {
-                Rename or move a file with ``SMBClient/rename(from:to:)``. List the folder to see the result. A
-                listing includes the `.` and `..` entries that servers report below the root of a share, so skip them.
+                Rename or move a file with ``SMBClient/rename(from:to:)``. List the folder to see the result;
+                ``SMBClient/listDirectory(path:recursive:)`` excludes `.` and `..` automatically.
 
                 @Code(name: "main.swift", file: files-2-3.swift)
             }
@@ -115,7 +115,7 @@
 
     @Section(title: "Walk a directory with a handle") {
         @ContentAndMedia {
-            ``SMBClient/listDirectory(path:)`` reads a whole folder into an array. For a very large folder, a
+            ``SMBClient/listDirectory(path:recursive:)`` reads a whole folder into an array. For a very large folder, a
             ``SMBDirectory`` streams the entries one at a time instead.
         }
 
@@ -166,7 +166,7 @@
             }
 
             @Choice(isCorrect: true) {
-                Use ``SMBFile/pread(upTo:at:transferChunkSize:)`` with an explicit offset in each task.
+                Use ``SMBFile/pread(upTo:at:blockSize:)`` with an explicit offset in each task.
 
                 @Justification(reaction: "That's right!") {
                     A positional read neither uses nor moves the handle's offset, so tasks don't interfere.

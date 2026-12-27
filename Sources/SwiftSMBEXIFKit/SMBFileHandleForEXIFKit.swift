@@ -10,8 +10,8 @@
     ///
     /// ### Positional I/O
     ///
-    /// Reads and writes go through `SMBFile.pread(upTo:at:transferChunkSize:)` and
-    /// `SMBFile.pwrite(_:at:transferChunkSize:)`, which neither use nor move the handle's current offset.
+    /// Reads and writes go through `SMBFile.pread(upTo:at:blockSize:)` and
+    /// `SMBFile.pwrite(_:at:blockSize:)`, which neither use nor move the handle's current offset.
     /// EXIFKit's concurrent reads therefore share one handle without coordinating, and the handle stays usable for
     /// other positional reads while EXIFKit works with it.
     ///
@@ -26,9 +26,9 @@
     ///
     /// ### Errors
     ///
-    /// SMB failures surface unchanged as `SMBError`, for example `operationRequestedAfterConnectionClosed` once the
-    /// connection is closed. Reads past the end throw EXIFKit's `FileAccessError.invalidRange(offset:count:size:)`, and
-    /// a file that ends before the size it reported throws `FileAccessError.shortRead(expected:actual:)`.
+    /// SMB failures surface unchanged as `SMBError` or `SMBMisuseError` once the connection or handle is closed. Reads
+    /// past the end throw EXIFKit's `FileAccessError.invalidRange(offset:count:size:)`, and a file that ends before the
+    /// size it reported throws `FileAccessError.shortRead(expected:actual:)`.
     final class SMBFileHandleForEXIFKit: AbstractFileHandle, Sendable {
         /// The SMB file handle that this handle reads and writes. It stays yours to close.
         let file: any SMBFileProtocol
@@ -69,7 +69,7 @@
                 throw try await FileAccessError.invalidRange(offset: offset, count: count, size: size)
             }
 
-            let data = try await file.pread(upTo: FileSize(count), at: offset)
+            let data = try await file.pread(upTo: FileSize(count), at: offset) ?? Data()
             guard data.count == count else {
                 // Only an unexpected end costs the round trip that tells the two failures apart.
                 let size = try await size

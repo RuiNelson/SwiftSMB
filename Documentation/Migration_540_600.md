@@ -8,24 +8,43 @@ While still on 5.4.0, resolve every deprecation warning that comes from SwiftSMB
 replacements already exist in 5.4.0, so you can make these changes, build, and test before you update. See
 [Deprecated APIs removed](#deprecated-apis-removed).
 
-6.0.0 gives SwiftSMB the shape of [SwiftSFTP](https://github.com/RuiNelson/SwiftSFTP): a client and a file, each with a
-protocol, and the same names for the same operations. Almost every change is a rename that the compiler reports. The ones
-it cannot report are few, so check them first.
+6.0.0 aligns SwiftSMB with [SwiftSFTP 4.0](https://github.com/RuiNelson/SwiftSFTP): a client and a file, each with a
+protocol, shared names, shared semantics, and a shared three-tier error model. Almost every change is a rename or type
+change that the compiler reports. The ones it cannot report are listed first — read them carefully.
 
 ## Changes the compiler does not report
 
-- **`closed` is the opposite of `isConnected` and `isOpen`.** Replace `connection.isConnected` with `!client.closed`.
+- **`closed` is the opposite of `isConnected` and `isOpen`.** Replace `connection.isConnected` with `!client.closed`,
+  and `file.isOpen` / `directory.isOpen` with `!file.closed` / `!directory.closed`.
+- **`listDirectory(path:)` excludes `.` and `..`.** It used to return whatever the server sent, including `.` and `..`.
+  (`SMBDirectory` still streams the raw server entries.)
+- **`delete(path:)` succeeds when nothing exists at the path.** It used to throw `objectNameNotFound`.
+- **`createDirectory(path:makePath:)` succeeds when a directory already exists at the path.** It used to throw
+  `objectNameCollision`. If a regular file or link exists at the target or an ancestor, it throws
+  `SMBFileTransferErrors.remotePathIsAFile(path:)`.
 - **Uploads and downloads refuse a destination that already exists.** They used to replace it. Pass `overwrite: true` to
   keep doing so. See [Transfers](#transfers).
-- **Returning `false` from a progress closure throws** `SMBFileTransferErrors.transferCancelled`, also from `copyFile`. The
-  call used to return normally.
+- **Returning `false` from a progress closure throws** `SMBFileTransferErrors.transferCancelled`, also from `copyFile`.
+  The call used to return normally.
 - **The last two progress arguments changed meaning.** They are the size of the latest block and the seconds since the
-  previous call, not two speeds. The closure is no longer called once more at the end, so a transfer of an empty file never
-  calls it.
-- **Errors about the files of a transfer have a type of their own.** A missing source or an existing destination throws
-  `SMBFileTransferErrors`, which `catch let error as SMBError` does not catch.
-- **The text of `SMBCredentials` includes the password.** It used to be redacted. See
-  [`debugDescription` is removed](#debugdescription-is-removed).
+  previous call, not two speeds. The closure is no longer called once more at the end, so a transfer of an empty file
+  never calls it.
+- **Errors about the files of a transfer (and `copyFile` / `createDirectory`) have a type of their own.** A missing
+  source, an existing destination, a file/directory mismatch, or a short read/write throws `SMBFileTransferErrors`,
+  which `catch let error as SMBError` does not catch.
+- **Using a closed client, file, or directory is an `SMBMisuseError`.** In debug builds it stops with an
+  `assertionFailure`; in release builds it throws `SMBMisuseError` instead of `SMBError`. Calling `close()` on a handle
+  whose client is already closed is now a no-op rather than throwing.
+- **Impossible programmer arguments trap with `precondition`.** Passing `upTo: 0`, `blockSize: 0`, `bufferSize: 0`, a
+  zero/negative/`NaN` timeout, or a non-`file://` local URL now stops the process in all builds instead of returning
+  empty `Data` or throwing `SMBError.invalidArgument`.
+- **`SMBLocation("…")` with a string literal calls `ExpressibleByStringLiteral`.** Because `SMBLocation` now conforms
+  to `ExpressibleByStringLiteral`, passing a string literal to `SMBLocation("bad:host:port")` invokes
+  `init(stringLiteral:)` (non-optional) rather than `init?(_ string: String)`. Pass a `String` variable to validate
+  untrusted input.
+- **`SMBConfiguration` Codable format changed.** Legacy `requiresSigning` and `requiresEncryption` JSON keys are removed;
+  `encryption` and `signing` now encode directly as their `String` raw values (`"automatic"`, `"disabled"`, `"required"`),
+  and `transferBlockSize` is now `blockSize`.
 
 ## Update the dependency
 
@@ -43,77 +62,135 @@ Once 6.0.0 is released, change the requirement in `Package.swift`:
 
 ## Breaking changes
 
-### The `SMB` namespace is gone
+### The `SMB` namespace is gone, and SMB-specific types are nested
 
 - **Affects:** everyone
 - **Compiler error:** yes
 
-Every type is at the top level, with the `SMB` prefix: `SMB.Error` is `SMBError`, `SMB.Stat` is `SMBStat`,
-`SMB.ReferenceCache` is `SMBReferenceCache`, and so on. These do not follow that rule:
+Every top-level type moves out of `enum SMB` with the `SMB` prefix (`SMB.Error` → `SMBError`, `SMB.Stat` → `SMBStat`,
+`SMB.ReferenceCache` → `SMBReferenceCache`, and so on). Types that belong purely to SMB are nested under their owning
+types:
 
 | 5.4.0 | 6.0.0 |
 |---|---|
 | `SMB.Connection` | `SMBClient` |
 | `SMB.Server` | `SMBLocation` |
-| `SMB.SMBStatus`, `SMB.SMBStatusSeverity` | `SMBStatus`, `SMBStatusSeverity` |
+| `SMB.ParsedURL`, `SMB.parseURL(_:)` | `SMBURL`, `SMBURL(_:)` |
+| `SMB.SMBStatus`, `SMB.SMBStatusSeverity` | `SMBStatus` (struct), `SMBStatus.Severity` |
 | `SMB.Offset` | `FileOffset`, and `FileSize` for sizes; both are `UInt64` |
-| `SMB.File.SeekOrigin`, `LockMode`, `OpLock`, `LeaseState`, `OpLockBreak`, `OpLockBreaks` | `SMBSeekOrigin`, `SMBLockMode`, `SMBOpLock`, `SMBLeaseState`, `SMBOpLockBreak`, `SMBOpLockBreaks` |
+| `SMB.Dialect`, `SMB.AuthenticationMethod` | `SMBConfiguration.Dialect`, `SMBConfiguration.Authentication` |
+| `SMB.SecurityMode` | Removed; use `SMBConfiguration.signing` |
+| `SMB.KeepAliveConfiguration`, `SMB.KeepAliveProblem` | `SMBKeepAlive.Configuration`, `SMBKeepAlive.Problem` |
+| `SMB.NotifyChange`, `SMB.NotifyFilter` | `SMBNotifyWatcher.Change`, `SMBNotifyWatcher.Filter` |
+| `SMB.NotifyOptions` | Removed; pass `recursive: Bool` to `watchDirectory` |
 | `SMB.File.AccessMode`, `SMB.File.OpenOptions` | `SMBOpenFlags` |
+| `SMB.File.SeekOrigin`, `LockMode`, `OpLock` | `SMBSeekOrigin`, `SMBLockMode`, `SMBOpLock` |
+| `SMB.File.LeaseState`, `OpLockBreak`, `OpLockBreaks` | `SMBOpLock.LeaseState`, `SMBOpLock.Break`, `SMBOpLock.BreakSequence` |
+| `SMB.SecurityIdentifier`, `AccessControlList`, `AccessControlEntry`, `AccessMask` | `SMBSecurityDescriptor.SID`, `.AccessControlList`, `.AccessControlEntry`, `.AccessMask` |
+| `SMB.ItemExistence` | Removed; use `stat(path:)`, `statFile(path:)`, `statDirectory(path:)` |
 | `SMB.Connection.FileProgress`, `AsyncFileProgress` | `SMBTransferProgress` |
 | `SMB.Connection.FromArgument` | Removed; see [Transfers](#transfers) |
 
-Types nested in the others stay nested, such as `SMBShare.Detail` and `SMBConfiguration.Signing`.
-
-`InvalidArgumentOperation` cases that began with `smbConnection` begin with `smbClient`, and follow the new method names.
-
-### Connecting and listing shares
+### Connecting, URLs, and listing shares
 
 - **Affects:** everyone
 - **Compiler error:** yes
 
-`SMBClient` connects in its initializer, so a client that exists is connected.
+`SMBClient` connects in its initializer, so a client that exists is connected. `SMBLocation` also conforms to
+`ExpressibleByStringLiteral` and `LosslessStringConvertible`, so string literals can be passed directly.
 
 ```swift
 // 5.4.0
 let shares = try await SMB.listShares(server: server, credentials: credentials)
 let connection = try await SMB.connect(server: server, credentials: credentials, share: "Documents")
+let parsed = try SMB.parseURL("smb://user@nas.local/Documents/file.txt")
 
 // 6.0.0
-let shares = try await SMBClient.listShares(server, credentials: credentials)
-let client = try await SMBClient(server, share: "Documents", credentials: credentials)
+let shares = try await SMBClient.listShares("nas.local", credentials: credentials)
+let client = try await SMBClient("nas.local", share: "Documents", credentials: credentials)
+let parsed = try SMBURL("smb://user@nas.local/Documents/file.txt")
+// `parsed.location` is an `SMBLocation`, alongside `parsed.user`, `parsed.share`, and `parsed.path`.
 ```
 
-`SMB.parseURL(_:)` and `SMB.libsmb2Version` are `SMBClient.parseURL(_:)` and `SMBClient.libsmb2Version`.
+`SMB.libsmb2Version` is now `SMBClient.libsmb2Version`.
 
-### Client methods
+### Configuration and credentials
+
+- **Affects:** code using `SMBConfiguration` or `SMBCredentials`
+- **Compiler error:** yes (except JSON Codable layout)
+
+- `SMBConfiguration.dialect` (`SMBConfiguration.Dialect = .any`) and `authentication`
+  (`SMBConfiguration.Authentication = .automatic`) are no longer optional.
+- `SMBConfiguration.Authentication.kerberos` is removed (libsmb2 in SwiftSMB has no GSSAPI/Kerberos support).
+- `SMBConfiguration.securityMode` and `SMBSecurityMode` are removed; use `SMBConfiguration.signing`.
+- `SMBConfiguration.timeout` is now `TimeInterval?` (`nil` or `.infinity` disables command timeouts; `<= 0` or `NaN`
+  traps with `precondition`).
+- `SMBConfiguration.transferBlockSize` is renamed to `blockSize: FileSize?` (`0` traps with `precondition`).
+- `SMBCredentials` conforms to `CustomStringConvertible` and `CustomDebugStringConvertible` and redacts `password` as
+  `<redacted>`.
+
+### Negotiated client properties are synchronous, and `setTimeout` is a property
+
+- **Affects:** code inspecting connection metadata or changing timeouts
+- **Compiler error:** yes
+
+Negotiated session properties are read once during `SMBClient.init` and exposed synchronously (no `try await`):
+
+- `client.negotiatedDialect` (`SMBNegotiatedDialect`)
+- `client.serverGUID` (`UUID`)
+- `client.sessionID` (`UInt64`)
+- `client.maxReadSize` (`FileSize`)
+- `client.maxWriteSize` (`FileSize`)
+- `client.acceptedReadBlockSize` (`FileSize`)
+- `client.acceptedWriteBlockSize` (`FileSize`)
+
+The duplicate methods `acceptedReadBlockSize(_:)` and `acceptedWriteBlockSize(_:)` are removed.
+
+`setTimeout(_: Int)` is replaced by `var timeout: TimeInterval { get set }`:
+
+```swift
+// 5.4.0
+let dialect = try await connection.negotiatedDialectKind
+try await connection.setTimeout(30)
+try await connection.setTimeout(0)
+
+// 6.0.0
+let dialect = client.negotiatedDialect
+client.timeout = 30
+client.timeout = .infinity
+```
+
+### Client methods and behavior changes
 
 - **Affects:** everyone
-- **Compiler error:** yes, except for the value of `closed`
+- **Compiler error:** yes for renames and return types; **no** for `closed`, `listDirectory`, `delete`, `createDirectory`
 
-| `SMB.Connection` | `SMBClient` |
-|---|---|
-| `disconnect()`, `disconnectGracefully()` | `close()`, `closeGracefully()` |
-| `isConnected` | `closed`, **with the opposite value** |
-| `echo()` | `latency` |
-| `openFile(at:accessMode:options:opLock:)` | `openFile(_:path:opLock:)` |
-| `makeDirectory(at:makePath:)` | `createDirectory(path:makePath:)` |
-| `removeFile(at:)` | `deleteFile(path:)` |
-| `removeDirectory(at:)` | `deleteDirectory(path:)` |
-| `removeItem(at:)` | `delete(path:)` |
-| `move(from:to:)` | `rename(from:to:)` |
-| `truncateFile(at:toLength:)` | `truncateFile(path:toSize:)` |
-| `readLink(at:bufferSize:)` | `followLink(path:bufferSize:)` |
-| `makeLink(at:pointingTo:isDirectory:isAbsolute:)` | `createSymLink(path:destination:isDirectory:isAbsolute:)` |
-| `makeHardLink(at:pointingTo:)` | `createHardLink(path:existingPath:)` |
-| `statFilesystem(at:)` | `filesystemStat(path:)` |
-| `negotiatedDialectKind` | `negotiatedDialect` |
-| `dumpToFile(_:to:options:chunkSize:)` | `dumpToFile(_:path:flags:chunkSize:)`; the flags must include `.write` |
+| `SMB.Connection` (5.4.0) | `SMBClient` (6.0.0) | Notes |
+|---|---|---|
+| `disconnect()`, `disconnectGracefully()` | `close()`, `closeGracefully()` | |
+| `isConnected` | `closed` | **Opposite boolean value** |
+| `echo()` | `latency` | |
+| `openFile(at:accessMode:options:opLock:)` | `openFile(_:path:opLock:)` | Single `SMBOpenFlags` |
+| `makeDirectory(at:makePath:)` | `createDirectory(path:makePath:)` | **Succeeds if dir already exists**; throws `SMBFileTransferErrors.remotePathIsAFile` if a file exists |
+| `removeFile(at:)` | `deleteFile(path:)` | |
+| `removeDirectory(at:)` | `deleteDirectory(path:)` | |
+| `removeItem(at:)` | `delete(path:)` | **No-op if path is missing** |
+| `move(from:to:)` | `rename(from:to:)` | |
+| `truncateFile(at:toLength:)` | `truncateFile(path:toSize:)` | |
+| `readLink(at:bufferSize:)` | `followLink(path:bufferSize:)` | |
+| `makeLink(at:pointingTo:isDirectory:isAbsolute:)` | `createSymLink(path:destination:isDirectory:isAbsolute:)` | |
+| `makeHardLink(at:pointingTo:)` | `createHardLink(path:existingPath:)` | |
+| `stat(at:) -> SMB.Stat` | `stat(path:) -> SMBStat?` | **Returns `nil` when missing** (no longer throws `objectNameNotFound`); also `statFile(path:)` and `statDirectory(path:)` |
+| `itemExists(at:)` | Removed | Use `stat(path:)`, `statFile(path:)`, or `statDirectory(path:)` |
+| `listDirectory(at:)` | `listDirectory(path:recursive:)` | **Excludes `.` and `..`**; supports `recursive: Bool = false` |
+| `statFilesystem(at:)` | `filesystemStat(path:)` | `SMBFilesystemStat` adds `totalBytes` |
+| `changeDate(at:creation:change:write:access:)` | `changeDate(path:creation:modification:change:access:)` | `write:` renamed to `modification:` and moved before `change:` |
+| `watchDirectory(at:options:filter:)` | `watchDirectory(path:recursive:filter:)` | `options: .recursive` → `recursive: true` |
+| `loadFile(at:chunkSize:)` | `loadFile(path:blockSize:)` | `chunkSize:` → `blockSize:` |
+| `dumpToFile(_:to:options:chunkSize:)` | `dumpToFile(_:path:flags:blockSize:)` | Flags must include `.write` |
 
-`openDirectory`, `listDirectory`, `watchDirectory`, `stat`, `itemExists`, `attributes`, `changeAttributes`, `changeDate`,
-`setSecurityDescriptor`, `loadFile`, `makeAsset`, `makePlayerItem`, `imageMetadata`, `writeImageMetadata`, and
-`removeImageMetadata` keep their names, with `path:` in place of `at:`.
-
-The behavior is that of 5.4.0: `stat(path:)`, for example, still throws when there is nothing at the path.
+`openDirectory`, `attributes`, `changeAttributes`, `setSecurityDescriptor`, `makeAsset`, `makePlayerItem`,
+`imageMetadata`, `writeImageMetadata`, and `removeImageMetadata` keep their names, with `path:` in place of `at:`.
 
 ### Open flags
 
@@ -130,23 +207,62 @@ let file = try await connection.openFile(at: "log.txt", accessMode: .readWrite, 
 let file = try await client.openFile([.read, .write, .create, .append], path: "log.txt")
 ```
 
-### File methods
+### File and directory handles
 
-- **Affects:** code that uses file handles
-- **Compiler error:** yes, except for the value of `closed`
+- **Affects:** code that uses `SMBFile` or `SMBDirectory`
+- **Compiler error:** yes, except for the value of `closed` and `upTo: 0` trapping
 
-| `SMB.File` | `SMBFile` |
-|---|---|
-| `isOpen` | `closed`, **with the opposite value**; also in `SMBDirectory` |
-| `read()` | `readAll()` |
-| `read(upTo:transferChunkSize:)`, with `Int64` | the same, with `FileSize` |
-| `read(upTo:atOffset:transferChunkSize:)` | `pread(upTo:at:transferChunkSize:)` |
-| `write(_:atOffset:transferChunkSize:)` | `pwrite(_:at:transferChunkSize:)` |
-| `sync()` | `fsync()` |
-| `truncate(toLength:)` | `truncate(toSize:)` |
-| `stat()` | `stat`, a property |
-| `lock` and `unlock` with a `Range<Int64>` | with a `Range<FileOffset>` |
-| `seek(offset:from:)`, with `Int64` | the same, with `FileOffset`: see [Offsets and sizes](#offsets-and-sizes) |
+| `SMB.File` (5.4.0) | `SMBFile` (6.0.0) | Notes |
+|---|---|---|
+| `isOpen` | `closed` | **Opposite boolean value**; also on `SMBDirectory` |
+| `read() -> Data` | `readAll(blockSize:) -> Data?` | **Returns `nil` at EOF** |
+| `read(upTo:transferChunkSize:) -> Data` | `read(upTo:blockSize:) -> Data?` | **Returns `nil` at EOF**; `upTo == 0` traps with `precondition` |
+| `read(upTo:atOffset:transferChunkSize:) -> Data` | `pread(upTo:at:blockSize:) -> Data?` | **Returns `nil` at EOF**; `upTo == 0` traps with `precondition` |
+| `write(_:transferChunkSize:)` | `write(_:blockSize:)` | Throws `SMBFileTransferErrors.shortWrite` on zero progress |
+| `write(_:atOffset:transferChunkSize:)` | `pwrite(_:at:blockSize:)` | Throws `SMBFileTransferErrors.shortWrite` on zero progress |
+| `sync()` | `fsync()` | |
+| `truncate(toLength:)` | `truncate(toSize:)` | |
+| `stat()` | `stat` | Async property |
+| `lock` / `unlock` with `Range<Int64>` | `Range<FileOffset>` | |
+| `seek(offset:from:)` with `Int64` | `FileOffset` | See [Offsets and sizes](#offsets-and-sizes) |
+
+```swift
+// 5.4.0
+while true {
+    let chunk = try await file.read(upTo: 65536)
+    guard !chunk.isEmpty else { break }
+    process(chunk)
+}
+
+// 6.0.0
+while let chunk = try await file.read(upTo: 65536) {
+    process(chunk)
+}
+```
+
+`SMBDirectory` now conforms to `Identifiable` and `AsyncSequence`, so you can iterate it directly with
+`for try await entry in directory`.
+
+### `SMBStat`, `SMBTimestamp`, and `SMBDirectoryEntry`
+
+- **Affects:** code reading timestamps from `SMBStat` or constructing `SMBStat` / `SMBDirectoryEntry`
+- **Compiler error:** yes
+
+`SMBStat` replaces its 8 raw `*Seconds`/`*Nanoseconds` fields and 4 `Date` properties (`birthTime`, `modificationTime`,
+`changeTime`, `accessTime`) with 4 `SMBTimestamp` properties:
+
+- `stat.creationTime` (was `birthTime` / `birthTimeSeconds` / `birthTimeNanoseconds`)
+- `stat.modificationTime`
+- `stat.changeTime`
+- `stat.accessTime`
+
+Each `SMBTimestamp` exposes `seconds: Int64`, `nanoseconds: UInt64`, and `date: Date`, and conforms to `Comparable`,
+`Hashable`, and `Sendable`.
+
+`SMBDirectoryEntry` now also carries `path: String` (the share-relative path of the entry, especially useful with
+`listDirectory(path:recursive: true)`).
+
+`SMBFilesystemStat` adds `totalBytes: FileSize`.
 
 ### Offsets and sizes
 
@@ -158,10 +274,10 @@ Every offset is a `FileOffset` and every byte count a `FileSize`, both `UInt64`.
 
 | API | 5.4.0 | 6.0.0 |
 |---|---|---|
-| `upTo:` and `transferChunkSize:` in `SMBFile`, and the result of its `write` | `Int64` | `FileSize` |
-| `chunkSize:` of `loadFile` and `dumpToFile`, `bufferSize:` of `followLink` | `Int` | `FileSize` |
+| `upTo:` and `blockSize:` in `SMBFile`, and the result of its `write` | `Int64` | `FileSize` |
+| `blockSize:` of `loadFile` and `dumpToFile`, `bufferSize:` of `followLink` | `Int` | `FileSize` |
 | `maxReadSize`, `maxWriteSize` | `UInt32` | `FileSize` |
-| `acceptedReadBlockSize`, `acceptedWriteBlockSize`, `SMBConfiguration.transferBlockSize` | `Int` | `FileSize` |
+| `acceptedReadBlockSize`, `acceptedWriteBlockSize`, `SMBConfiguration.blockSize` | `Int` | `FileSize` |
 | `SMBFilesystemStat.blockSize`, `fragmentSize` | `UInt32` | `FileSize` |
 | `upTo:` in `SMBBlockLevelReadCache` and `SMBCacheStorage` | `Int` | `FileSize` |
 | `SMBInMemoryCacheStorage.byteBudget`, `byteCount` | `Int` | `FileSize` |
@@ -182,7 +298,8 @@ let size = try await file.stat.size
 try await file.seek(offset: size - 1024, from: .start)
 ```
 
-Converting a negative `Int64` with `FileOffset(_:)` stops the program, so look for negative offsets before you add a conversion.
+Converting a negative `Int64` with `FileOffset(_:)` stops the program, so look for negative offsets before you add a
+conversion.
 
 ### Transfers
 
@@ -197,10 +314,13 @@ try await connection.uploadFile(local: url, remote: "report.pdf", maxBlockSize: 
 }
 
 // 6.0.0
-try await client.upload(from: url, to: "report.pdf", overwrite: true, maxBlockSize: 262_144) { done, total, size, elapsed in
+try await client.upload(from: url, to: "report.pdf", overwrite: true, bufferSize: 262_144) { done, total, size, elapsed in
     print("\(done) of \(total), \(Double(size) / elapsed) bytes/s")
     return true
 }
+
+// Or without a progress closure:
+try await client.upload(from: url, to: "report.pdf", overwrite: true)
 ```
 
 | 5.4.0 | 6.0.0 |
@@ -209,15 +329,39 @@ try await client.upload(from: url, to: "report.pdf", overwrite: true, maxBlockSi
 | `downloadFile(remote:local:…)` | `download(from:to:…)` |
 | `streamToRemote(remote:stream:…)` | `upload(from:to:…)`, with an `InputStream` |
 | `streamFromRemote(remote:stream:…)` | `download(from:to:…)`, with an `OutputStream` |
+| `maxBlockSize:` | `bufferSize:` |
 | `from: .offset(byte:)` with files | `resume: true`, which continues from the current size of the destination |
 | `from: .offset(byte:)` with streams | `startFromFileOffset:` |
 | `options:` | `overwrite: true` replaces an existing destination |
 
-`maxBlockSize`, `atomic`, and `makePath` are as before. An atomic transfer that stops leaves nothing to resume: use `atomic: false` for
+`atomic` and `makePath` are as before. An atomic transfer that stops leaves nothing to resume: use `atomic: false` for
 transfers you want to continue with `resume: true`.
 
-`copyFile` has one form with a progress closure, an `SMBTransferProgress`, and still reports an existing destination with
-`SMBError`.
+`copyFile` now throws `SMBFileTransferErrors.remoteFileAlreadyExists(path:)` when the destination exists without
+`overwrite: true` and `SMBFileTransferErrors.remotePathIsADirectory(path:)` when the source or destination is a
+directory, matching `upload` and `download`.
+
+### Errors, `SMBStatus`, and `SMBMisuseError`
+
+- **Affects:** code matching `SMBError`, `SMBStatus`, or `SMBFileTransferErrors`
+- **Compiler error:** yes (and runtime behavior for closed handles)
+
+- `SMBStatus` is now a `RawRepresentable` `struct` (with `SMBStatus.Severity` nested, `isKnown`, `allKnown`, `name`,
+  `friendlyName`). Unknown NT status values are represented directly as `SMBStatus(rawValue:)`.
+- `SMBError.unknownNTStatus` and `SMBError.unknownPOSIX` are removed — all NT statuses arrive in `.ntStatus`, and all
+  POSIX errors arrive in `.posix`.
+- `SMBError.InvalidArgumentOperation` is removed; `SMBError.invalidArgument` now takes
+  `(_ reason: SMBError.InvalidArgumentReason, operation: String)`.
+- `SMBError.operationRequestedAfterConnectionClosed` is split into:
+  - `SMBMisuseError` (`.clientUsedAfterClosing`, `.fileUsedAfterClosing`, `.directoryUsedAfterClosing`) when calling an
+    operation on an already-closed handle (`assertionFailure` in debug builds, thrown in release builds).
+  - `SMBError.connectionClosed` when an in-flight operation (such as a blocking byte-range lock) is interrupted because
+    the client was closed while it waited.
+- `SMBError` and `SMBFileTransferErrors` conform to `LocalizedError`, `Equatable`, `Hashable`, and
+  `CustomStringConvertible`. `SMBError` adds convenience properties `ntStatus`, `isNotFound`, `isAccessDenied`, and
+  `isAlreadyExists`.
+- `SMBFileTransferErrors` adds `.shortWrite(expected:actual:)`, `.shortRead(expected:actual:)`,
+  `.remoteDirectoryNotFound(path:)`, and `.remotePathIsAFile(path:)`.
 
 ### Deprecated APIs removed
 
@@ -226,46 +370,23 @@ transfers you want to continue with `resume: true`.
 
 | Removed | Use instead |
 |---|---|
-| `SMB.Connection.negotiatedDialect`, a `UInt16` | `negotiatedDialect`, now an `SMBNegotiatedDialect`; its `rawValue` is the raw dialect revision |
-| `SMB.Configuration.requiresSigning` | `signing` |
-| `SMB.Configuration` initializer with `requiresSigning:` | The initializer with `signing:` |
+| `SMB.Connection.negotiatedDialect`, a `UInt16` | `client.negotiatedDialect` (synchronous `SMBNegotiatedDialect`; `.rawValue` is the raw revision) |
+| `SMB.Configuration.requiresSigning` | `SMBConfiguration.signing` |
+| `SMB.Configuration` initializer with `requiresSigning:` | `SMBConfiguration(signing:)` |
 
-`signing` has the same three states as `requiresSigning`:
+### `debugDescription` is removed (except `SMBCredentials`)
 
-| `requiresSigning` | `signing` |
-|---|---|
-| `nil` | `.automatic` |
-| `false` | `.disabled` |
-| `true` | `.required` |
-
-```swift
-// 5.4.0
-let configuration = SMB.Configuration(requiresSigning: true)
-let revision = try await connection.negotiatedDialect
-
-// 6.0.0
-let configuration = SMBConfiguration(signing: .required)
-let revision = try await client.negotiatedDialect.rawValue
-```
-
-`negotiatedDialect` is the new name of `negotiatedDialectKind`, which 5.4.0 had beside the raw revision. Code that only
-prints the old `negotiatedDialect` still compiles, and now prints the case.
-
-Stored configurations need no migration: `SMBConfiguration` still encodes and decodes the `requiresSigning` key.
-
-### `debugDescription` is removed
-
-- **Affects:** code that calls `debugDescription`, or shows or compares the text of a value
+- **Affects:** code that calls `debugDescription`, or compares the printed text of a value
 - **Compiler error:** only for calls to `debugDescription`
 
-The types no longer conform to `CustomDebugStringConvertible`. Use `String(describing:)`, or put the value in a string:
-Swift then writes its own description. The text changes: an option set, for example, shows its `rawValue` instead of the names of
-its flags, and `SMBSecurityIdentifier` its fields instead of `S-1-1-0`.
+Most value types no longer conform to `CustomDebugStringConvertible`. Use `String(describing:)`, or put the value in a
+string: Swift then writes its own description.
 
-`SMBError`, `SMBStatus`, `SMBLocation`, and `SMBLibraryVersion` keep their `description`.
+`SMBCredentials` **keeps** redacting its password in both `description` and `debugDescription` (`password: <redacted>`),
+and `SMBSecurityDescriptor.SID` conforms to `CustomStringConvertible` (`"S-1-1-0"`) with `init?(_ string: String)`.
 
-**Printing or logging an `SMBCredentials` now shows its password.** Its `debugDescription` used to write `<redacted>` instead.
-Look for places that log credentials, or a value that holds them, before you update.
+`SMBError`, `SMBFileTransferErrors`, `SMBMisuseError`, `SMBStatus`, `SMBLocation`, `SMBSecurityDescriptor.SID`, and
+`SMBLibraryVersion` provide `description`.
 
 ### `ReferenceCache.close()` is removed
 
@@ -288,17 +409,27 @@ await cache.removeAll() // optional
 try await control.close()
 ```
 
-The control connection is still yours to close. `close()` used to wait for the checks running over it; now those that are
-still running when you close it fail, as checks the server could not answer do. If several caches share a storage and you
-relied on `close()` to free the budget, call `removeAll()`.
+The control connection is still yours to close. `close()` used to wait for the checks running over it; now those that
+are still running when you close it fail, as checks the server could not answer do. If several caches share a storage
+and you relied on `close()` to free the budget, call `removeAll()`.
 
 ## New in 6.0.0
 
-- `SMBClientProtocol`, `SMBFileProtocol`, and `SMBClientWithCache` describe the client and the file, so that you can write
-  code against them and replace them in tests. `openDirectory`, `watchDirectory`, and `opLockBreaks` belong to `SMBClient`
-  and `SMBFile` alone.
-- `SMBStat`, `SMBDirectoryEntry`, and `SMBFilesystemStat` have public initializers.
-- The minimum iOS version is 15, down from 16.
+- `SMBClientProtocol`, `SMBFileProtocol`, and `SMBClientWithCache` describe the client and the file, so that you can
+  write code against them and replace them in tests. `openDirectory`, `watchDirectory`, and `opLockBreaks` belong to
+  `SMBClient` and `SMBFile` alone.
+- `SMBClient.listDirectory(path:recursive:)` supports recursive directory traversal, and `SMBDirectoryEntry.path`
+  reports each entry's share-relative path.
+- `SMBClient.statFile(path:)` and `SMBClient.statDirectory(path:)` check for a file or directory specifically.
+- `SMBClient.upload` and `SMBClient.download` can be called without a progress closure.
+- `SMBDirectory` conforms to `Identifiable` and `AsyncSequence`.
+- `SMBLocation` conforms to `ExpressibleByStringLiteral` and `LosslessStringConvertible`.
+- `SMBURL(_:)` parses `smb://` URLs into an `SMBLocation`, user, share, and optional path.
+- `SMBSecurityDescriptor.SID` formats and parses `"S-1-1-0"` strings.
+- `SMBStat`, `SMBTimestamp`, `SMBDirectoryEntry`, and `SMBFilesystemStat` have public initializers, and all public value
+  types conform to `Hashable`.
+- `SwiftSMBAVFoundation.makeAsset` and `makePlayerItem` use `sending` annotations for Swift 6 concurrency ergonomics.
+- The minimum iOS version is 15, down from 16 (matching SwiftSFTP 4.0 across all Apple platforms and Android).
 
 <!--
 Add one section per breaking change, in the same commit as the change. Say whether the compiler reports it: a change in

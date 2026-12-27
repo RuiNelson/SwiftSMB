@@ -4,7 +4,7 @@ import Testing
 
 @Suite(.tags(.integration), .serverConcurrencyLimit)
 struct CookbookUploadsDownloadsTests {
-    @Test("upload with maxBlockSize compiles and runs")
+    @Test("upload with bufferSize compiles and runs")
     func uploadWithBufferSize() async throws {
         let connection = try await cookbookConnection()
         defer { try? await connection.close() }
@@ -19,7 +19,7 @@ struct CookbookUploadsDownloadsTests {
         try await connection.upload(
             from: localURL,
             to: remote,
-            maxBlockSize: 256 * 1024
+            bufferSize: 256 * 1024
         ) { _, _, _, _ in true }
     }
 
@@ -83,9 +83,9 @@ struct CookbookUploadsDownloadsTests {
     func acceptedReadBlockSize() async throws {
         let connection = try await cookbookConnection()
         defer { try? await connection.close() }
-        let maxRead = try await connection.acceptedReadBlockSize(128 * 1024 * 1024)
+        let maxRead = connection.acceptedReadBlockSize
         _ = maxRead
-        let data = try await connection.loadFile(path: "report.pdf", chunkSize: maxRead)
+        let data = try await connection.loadFile(path: "report.pdf", blockSize: maxRead)
         _ = data.count
     }
 

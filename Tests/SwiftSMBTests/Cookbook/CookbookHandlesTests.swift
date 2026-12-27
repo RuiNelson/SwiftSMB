@@ -9,7 +9,7 @@ struct CookbookHandlesTests {
         let connection = try await cookbookConnection()
         defer { try? await connection.close() }
 
-        switch try await connection.negotiatedDialect {
+        switch connection.negotiatedDialect {
         case .smb3_11:
             break
         case let .unknown(rawValue):
@@ -25,7 +25,7 @@ struct CookbookHandlesTests {
         defer { try? await connection.close() }
         let file = try await connection.openFile([.read], path: "report.pdf")
         defer { try? await file.close() }
-        let data = try await file.readAll()
+        let data = try await file.readAll() ?? Data()
         _ = data.count
     }
 
@@ -46,7 +46,7 @@ struct CookbookHandlesTests {
         let file = try await connection.openFile([.read], path: "report.pdf")
         defer { try? await file.close() }
         let chunk = try await file.read(upTo: 65536)
-        _ = chunk.count
+        _ = chunk?.count
     }
 
     @Test("seek and read at offset compiles and runs")
@@ -58,10 +58,10 @@ struct CookbookHandlesTests {
         let info = try await file.stat
         try await file.seek(offset: 0, from: .start)
         let header = try await file.read(upTo: 1024)
-        _ = header.count
+        _ = header?.count
         try await file.seek(offset: info.size - 1024, from: .start)
         let footer = try await file.read(upTo: 1024)
-        _ = footer.count
+        _ = footer?.count
     }
 
     @Test("read at explicit offsets compiles and runs")
@@ -74,8 +74,8 @@ struct CookbookHandlesTests {
         async let header = file.pread(upTo: 1024, at: 0)
         async let footer = file.pread(upTo: 1024, at: info.size - 1024)
         let (first, last) = try await (header, footer)
-        #expect(first.count == 1024)
-        #expect(last.count == 1024)
+        #expect(first?.count == 1024)
+        #expect(last?.count == 1024)
     }
 
     @Test("write and seek compiles and runs")
@@ -270,7 +270,7 @@ struct CookbookHandlesTests {
         let file = try await connection.openFile([.read], path: "report.pdf")
         defer { try? await file.close() }
         try await file.lock(.shared, nonBlocking: false)
-        let data = try await file.readAll()
+        let data = try await file.readAll() ?? Data()
         _ = data.count
         try await file.unlock()
     }

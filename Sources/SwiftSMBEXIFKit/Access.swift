@@ -293,12 +293,17 @@
         /// fail.
         func moveReplacing(from sourcePath: String, to destinationPath: String) async throws {
             let backup: String?
-            switch try await itemExists(path: destinationPath) {
-            case .file, .link:
-                let path = try Self.siblingPath(of: destinationPath, suffix: "bak")
-                try await rename(from: destinationPath, to: path)
-                backup = path
-            case .false, .directory, .other:
+            if let existing = try await stat(path: destinationPath) {
+                switch existing.type {
+                case .file, .link:
+                    let path = try Self.siblingPath(of: destinationPath, suffix: "bak")
+                    try await rename(from: destinationPath, to: path)
+                    backup = path
+                default:
+                    backup = nil
+                }
+            }
+            else {
                 backup = nil
             }
 
@@ -319,7 +324,7 @@
         /// A unique path in the directory of `path`, named after its last component.
         static func siblingPath(of path: String, suffix: String) throws -> String {
             guard let name = path.lastPathComponent, !name.isEmpty else {
-                throw SMBError.invalidArgument(cause: .pathMustContainAtLeastOneComponent, onOperation: .smb2Open)
+                throw SMBError.invalidArgument(.pathMustContainAtLeastOneComponent, operation: "SwiftSMBEXIFKit")
             }
             let sibling = ".\(name).\(UUID().uuidString.prefix(8)).exifkit.\(suffix)"
             let directory = path.removingLastPathComponent
