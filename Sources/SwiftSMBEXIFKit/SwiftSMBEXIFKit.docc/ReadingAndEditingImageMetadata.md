@@ -16,7 +16,7 @@ The module builds on every platform SwiftSMB supports, including Linux and Andro
 Enable SwiftSMB's `EXIFKit` package trait:
 
 ```swift
-.package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "5.4.0", traits: ["EXIFKit"])
+.package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "6.0.0", traits: ["EXIFKit"])
 ```
 
 The trait is disabled by default: packages that don't enable it never resolve or fetch EXIFKit, and the
@@ -35,24 +35,24 @@ Then add `SwiftSMBEXIFKit` next to `SwiftSMB` in your target:
 ```
 
 The module re-exports EXIFKit, so `import SwiftSMBEXIFKit` also brings in EXIFKit's types, such as `TIFFStructure`,
-`Tag`, and `ReadOptions`. All examples assume you already have an open `SMB.Connection`:
+`Tag`, and `ReadOptions`. All examples assume you already have an open `SMBClient`:
 
 ```swift
 import SwiftSMB
 import SwiftSMBEXIFKit
 
-let server = SMB.Server(host: "RASPBERRYPI.local")
-let credentials = SMB.Credentials(user: "Anna", password: "1987")
-let connection = try await SMB.connect(server: server, credentials: credentials, share: "Photos")
+let server = SMBLocation(host: "RASPBERRYPI.local")
+let credentials = SMBCredentials(user: "Anna", password: "1987")
+let connection = try await SMBClient(server, share: "Photos", credentials: credentials)
 ```
 
 ## Reading metadata
 
-`imageMetadata(at:)` opens the image read-only, reads its metadata and embedded thumbnail, and closes the file before
+`imageMetadata(path:)` opens the image read-only, reads its metadata and embedded thumbnail, and closes the file before
 returning, also when reading fails:
 
 ```swift
-let metadata = try await connection.imageMetadata(at: "2026/IMG_0001.HEIC")
+let metadata = try await connection.imageMetadata(path: "2026/IMG_0001.HEIC")
 print(metadata.make, metadata.model, metadata.dateTimeOriginal)
 
 if let thumbnail = try await metadata.readThumbnail() {
@@ -68,26 +68,26 @@ The image format is detected from the file's contents. Pass `format:` to skip de
 Change the structure and write it back. `writeImageMetadata(_:at:)` replaces the image in place:
 
 ```swift
-var metadata = try await connection.imageMetadata(at: "2026/IMG_0001.JPG")
+var metadata = try await connection.imageMetadata(path: "2026/IMG_0001.JPG")
 metadata.ifd0.set(tagID: Tag.artist, value: .ascii("Anna"))
-try await connection.writeImageMetadata(metadata, at: "2026/IMG_0001.JPG")
+try await connection.writeImageMetadata(metadata, path: "2026/IMG_0001.JPG")
 ```
 
 Pass `to:` to write the edited image to another file and leave the original untouched:
 
 ```swift
-try await connection.writeImageMetadata(metadata, at: "2026/IMG_0001.JPG", to: "Shared/IMG_0001.JPG")
+try await connection.writeImageMetadata(metadata, path: "2026/IMG_0001.JPG", to: "Shared/IMG_0001.JPG")
 ```
 
 EXIFKit validates the whole edit before writing anything and throws if the format cannot hold it.
 
 ## Removing metadata
 
-`removeImageMetadata(at:)` removes the EXIF, GPS, and interoperability structures that the format allows, and keeps the
+`removeImageMetadata(path:)` removes the EXIF, GPS, and interoperability structures that the format allows, and keeps the
 image readable. Use it before sharing a photo to drop its location:
 
 ```swift
-try await connection.removeImageMetadata(at: "2026/IMG_0001.JPG", to: "Shared/IMG_0001.JPG")
+try await connection.removeImageMetadata(path: "2026/IMG_0001.JPG", to: "Shared/IMG_0001.JPG")
 ```
 
 ## How edits replace files
@@ -105,20 +105,16 @@ the final rename fails, and removed once it succeeds.
 
 ## Working with file handles
 
-The same operations exist on `SMB.File` for handles you open yourself:
+The same operations exist on `SMBFile` for handles you open yourself:
 
 ```swift
-let source = try await connection.openFile(at: "2026/IMG_0001.JPG")
+let source = try await connection.openFile([.read], path: "2026/IMG_0001.JPG")
 defer { try? await source.close() }
 
 var metadata = try await source.imageMetadata()
 metadata.ifd0.set(tagID: Tag.artist, value: .ascii("Anna"))
 
-let destination = try await connection.openFile(
-    at: "Shared/IMG_0001.JPG",
-    accessMode: .readWrite,
-    options: [.create, .truncate]
-)
+let destination = try await connection.openFile([.read, .write, .create, .truncate], path: "Shared/IMG_0001.JPG")
 defer { try? await destination.close() }
 
 try await source.writeImageMetadata(metadata, to: destination)
@@ -143,7 +139,7 @@ typical JPEG, HEIF, or RAW file needs one to four reads. Tune the block size and
 
 ```swift
 let metadata = try await connection.imageMetadata(
-    at: "2026/IMG_0001.CR3",
+    path: "2026/IMG_0001.CR3",
     options: ReadOptions(readAheadBytes: 256 * 1024)
 )
 ```
@@ -152,7 +148,7 @@ Every read and write is split into blocks the size of the server's maximum read 
 
 ## Errors
 
-- SMB failures surface as `SMB.Error`, for example a missing file or `operationRequestedAfterConnectionClosed` once the
+- SMB failures surface as `SMBError`, for example a missing file or `operationRequestedAfterConnectionClosed` once the
   connection is closed.
 - Files that are not images, or are damaged, throw EXIFKit's parsing errors.
 - A file that ends before the size the server reported throws EXIFKit's `FileAccessError.shortRead(expected:actual:)`.

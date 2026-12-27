@@ -24,7 +24,7 @@ class Bridge {
 
     /// Runs `body` on the context's serial queue and returns its result.
     ///
-    /// Throws ``SMB/Error/operationRequestedAfterConnectionClosed`` without running `body` if the context has already
+    /// Throws ``SMBError/operationRequestedAfterConnectionClosed`` without running `body` if the context has already
     /// been destroyed. Task cancellation is not checked, so cleanup operations still run in cancelled tasks.
     @discardableResult
     static func perform<T: Sendable>(
@@ -34,7 +34,7 @@ class Bridge {
         try await withCheckedThrowingContinuation { continuation in
             context.queue.async {
                 guard context.isAlive else {
-                    continuation.resume(throwing: SMB.Error.operationRequestedAfterConnectionClosed)
+                    continuation.resume(throwing: SMBError.operationRequestedAfterConnectionClosed)
                     return
                 }
                 clearError(context: context)
@@ -45,7 +45,7 @@ class Bridge {
 
     /// Clears the context's last error string and NT status. Must run on the context queue.
     ///
-    /// libsmb2 keeps both until another failure overwrites them, and ``SMB/Error/fromBridge(_:operation:status:)``
+    /// libsmb2 keeps both until another failure overwrites them, and ``SMBError/fromBridge(_:operation:status:)``
     /// prefers the NT status over the status an operation reports. Clearing them before each operation keeps a failure
     /// from being reported with the status and message of an earlier, unrelated one.
     private static func clearError(context: Context) {
@@ -82,7 +82,7 @@ class Bridge {
         installGCMSeal
         installNetworking
         guard let raw = lifecycleLock.withLock({ _ in smb2_init_context() }) else {
-            throw SMB.Error.contextCreationFailed
+            throw SMBError.contextCreationFailed
         }
 
         let context = Context(raw: raw)
@@ -121,7 +121,7 @@ class Bridge {
     /// Destroys a libsmb2 context and any resources it owns.
     ///
     /// Destroying an already destroyed context does nothing. Operations enqueued afterwards throw
-    /// ``SMB/Error/operationRequestedAfterConnectionClosed``.
+    /// ``SMBError/operationRequestedAfterConnectionClosed``.
     static func destroyContext(context: Context) async {
         context.markClosing()
         try? await perform(context: context) {
@@ -132,7 +132,7 @@ class Bridge {
     /// Disconnects from the share, then closes and destroys the context, as one queue operation.
     ///
     /// Doing all three in one step means no other operation can run on a disconnected or closed context in between;
-    /// operations enqueued afterwards throw ``SMB/Error/operationRequestedAfterConnectionClosed``. The context is
+    /// operations enqueued afterwards throw ``SMBError/operationRequestedAfterConnectionClosed``. The context is
     /// destroyed even if the disconnect fails, and the disconnect error is rethrown.
     ///
     /// A request still waiting on the server, such as a blocking lock, is withdrawn first instead of holding the
@@ -161,7 +161,7 @@ class Bridge {
         }
         closeOwnedHandles(context: context)
         guard context.isAlive else {
-            throw SMB.Error.operationRequestedAfterConnectionClosed
+            throw SMBError.operationRequestedAfterConnectionClosed
         }
         try _disconnectShare(context: context)
     }
@@ -501,7 +501,7 @@ class Bridge {
         leaseKey: Data? = nil
     ) throws -> FileHandle {
         if opLockLevel == .lease, let leaseKey, leaseKey.count != 16 {
-            throw SMB.Error.posix(
+            throw SMBError.posix(
                 code: POSIXErrorCode.EINVAL.rawValue,
                 operation: "smb2_open_async_with_oplock_or_lease",
                 message: "Lease key must contain exactly 16 bytes"
@@ -546,13 +546,13 @@ class Bridge {
 
         guard status == 0 else {
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: "smb2_open_async_with_oplock_or_lease", status: status)
+            throw SMBError.fromBridge(context, operation: "smb2_open_async_with_oplock_or_lease", status: status)
         }
 
         try serviceUntilFinished(context: context, state: state)
 
         if state.status != 0 {
-            throw SMB.Error.fromBridge(
+            throw SMBError.fromBridge(
                 context,
                 operation: "smb2_open_async_with_oplock_or_lease",
                 status: state.status
@@ -560,7 +560,7 @@ class Bridge {
         }
 
         guard let handle = state.fileHandle else {
-            throw SMB.Error.unknown(
+            throw SMBError.unknown(
                 operation: "smb2_open_async_with_oplock_or_lease",
                 message: "File handle was nil after successful open"
             )
@@ -611,7 +611,7 @@ class Bridge {
             // The close callback never runs, so libsmb2 keeps the handle on the context's list and frees it in
             // `smb2_destroy_context`. Freeing it here would leave a dangling entry on that list.
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: "smb2_close", status: status)
+            throw SMBError.fromBridge(context, operation: "smb2_close", status: status)
         }
         try serviceUntilFinished(context: context, state: state)
         try check(state.status, context: context, operation: "smb2_close")
@@ -699,12 +699,12 @@ class Bridge {
         let status = body(state.buffer, fileIOCallback, callbackData)
         guard status == 0 else {
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: operation, status: status)
+            throw SMBError.fromBridge(context, operation: operation, status: status)
         }
         try serviceUntilFinished(context: context, state: state)
         let bytesRead = try Int(check(state.status, context: context, operation: operation))
         guard bytesRead <= count else {
-            throw SMB.Error.unknown(operation: operation, message: "Server returned more bytes than requested")
+            throw SMBError.unknown(operation: operation, message: "Server returned more bytes than requested")
         }
         return Data(bytes: state.buffer, count: bytesRead)
     }
@@ -723,12 +723,12 @@ class Bridge {
         let status = body(state.buffer, fileIOCallback, callbackData)
         guard status == 0 else {
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: operation, status: status)
+            throw SMBError.fromBridge(context, operation: operation, status: status)
         }
         try serviceUntilFinished(context: context, state: state)
         let bytesWritten = try Int(check(state.status, context: context, operation: operation))
         guard bytesWritten <= data.count else {
-            throw SMB.Error.unknown(operation: operation, message: "Server accepted more bytes than provided")
+            throw SMBError.unknown(operation: operation, message: "Server accepted more bytes than provided")
         }
         return bytesWritten
     }
@@ -823,13 +823,13 @@ class Bridge {
             var previousOffset: UInt64 = 0
             let status = smb2_lseek(context.raw, raw, 0, SEEK_CUR, &previousOffset)
             guard status >= 0 else {
-                throw SMB.Error.fromBridge(context, operation: "smb2_lseek", status: Int32(clamping: status))
+                throw SMBError.fromBridge(context, operation: "smb2_lseek", status: Int32(clamping: status))
             }
             base = previousOffset
         case SEEK_END:
             base = try _fileSize(context: context, file: file)
         default:
-            throw SMB.Error.posix(
+            throw SMBError.posix(
                 code: POSIXErrorCode.EINVAL.rawValue,
                 operation: "smb2_lseek",
                 message: "Invalid seek origin"
@@ -841,7 +841,7 @@ class Bridge {
         var currentOffset: UInt64 = 0
         let status = smb2_lseek(context.raw, raw, Int64(destination), SEEK_SET, &currentOffset)
         guard status >= 0 else {
-            throw SMB.Error.fromBridge(context, operation: "smb2_lseek", status: Int32(clamping: status))
+            throw SMBError.fromBridge(context, operation: "smb2_lseek", status: Int32(clamping: status))
         }
 
         return currentOffset
@@ -851,7 +851,7 @@ class Bridge {
         let destination: UInt64
         if offset < 0 {
             guard base >= offset.magnitude else {
-                throw SMB.Error.posix(
+                throw SMBError.posix(
                     code: POSIXErrorCode.EINVAL.rawValue,
                     operation: "smb2_lseek",
                     message: "Seek offset would become negative"
@@ -862,7 +862,7 @@ class Bridge {
         else {
             let (sum, overflow) = base.addingReportingOverflow(UInt64(offset))
             guard !overflow else {
-                throw SMB.Error.posix(
+                throw SMBError.posix(
                     code: EOVERFLOW,
                     operation: "smb2_lseek",
                     message: "Seek offset cannot be represented as Int64"
@@ -871,7 +871,7 @@ class Bridge {
             destination = sum
         }
         guard destination <= UInt64(Int64.max) else {
-            throw SMB.Error.posix(
+            throw SMBError.posix(
                 code: EOVERFLOW,
                 operation: "smb2_lseek",
                 message: "Seek offset cannot be represented as Int64"
@@ -956,12 +956,12 @@ class Bridge {
         let status = path.withCString { smb2_opendir_async(context.raw, $0, openDirectoryCallback, callbackData) }
         guard status == 0 else {
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: "smb2_opendir", status: status)
+            throw SMBError.fromBridge(context, operation: "smb2_opendir", status: status)
         }
         try serviceUntilFinished(context: context, state: state)
         try check(state.status, context: context, operation: "smb2_opendir")
         guard let directory = state.directory else {
-            throw SMB.Error.unknown(operation: "smb2_opendir", message: "Server returned no directory handle")
+            throw SMBError.unknown(operation: "smb2_opendir", message: "Server returned no directory handle")
         }
         return directory
     }
@@ -1029,7 +1029,7 @@ class Bridge {
     private static func _seekDir(context: Context, directory: DirectoryHandle, location: Int) throws {
         let raw = try directory.requireRaw(operation: .smb2Seekdir)
         guard location >= 0, let position = CLong(exactly: location) else {
-            throw SMB.Error.posix(
+            throw SMBError.posix(
                 code: POSIXErrorCode.EINVAL.rawValue,
                 operation: "smb2_seekdir",
                 message: "Directory position must be nonnegative and fit in C long"
@@ -1075,7 +1075,7 @@ class Bridge {
         let operation = "smb2_query_info(FILE_STANDARD_INFORMATION)"
         let raw = try file.requireRaw(operation: .smb2Fstat)
         guard let fileID = smb2_get_file_id(raw) else {
-            throw SMB.Error.fromBridge(context, operation: "smb2_get_file_id")
+            throw SMBError.fromBridge(context, operation: "smb2_get_file_id")
         }
         clearError(context: context)
         let state = QueryFileSizeState()
@@ -1088,15 +1088,15 @@ class Bridge {
         request.file_id = fileID.pointee
         guard let pdu = smb2_cmd_query_info_async(context.raw, &request, queryFileSizeCallback, callbackData) else {
             state.isFinished = true
-            throw SMB.Error.fromBridge(context, operation: operation)
+            throw SMBError.fromBridge(context, operation: operation)
         }
         smb2_queue_pdu(context.raw, pdu)
         try serviceUntilFinished(context: context, state: state)
         if state.status != SMB2_STATUS_SUCCESS {
-            throw SMB.Error.fromBridge(context, operation: operation, status: state.status)
+            throw SMBError.fromBridge(context, operation: operation, status: state.status)
         }
         guard let size = state.size else {
-            throw SMB.Error.ntStatus(
+            throw SMBError.ntStatus(
                 .invalidNetworkResponse,
                 posixCode: nil,
                 operation: operation,
@@ -1141,7 +1141,7 @@ class Bridge {
         let status = body(statusCallback, callbackData)
         guard status == 0 else {
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: operation, status: status)
+            throw SMBError.fromBridge(context, operation: operation, status: status)
         }
         try serviceUntilFinished(context: context, state: state)
         try check(state.status, context: context, operation: operation)
@@ -1159,7 +1159,7 @@ class Bridge {
         let status = body(state.pointer, statusCallback, callbackData)
         guard status == 0 else {
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: operation, status: status)
+            throw SMBError.fromBridge(context, operation: operation, status: status)
         }
         try serviceUntilFinished(context: context, state: state)
         try check(state.status, context: context, operation: operation)
@@ -1305,7 +1305,7 @@ class Bridge {
         operation: String
     ) throws -> Int32 {
         guard status >= 0 else {
-            throw SMB.Error.fromBridge(context, operation: operation, status: status)
+            throw SMBError.fromBridge(context, operation: operation, status: status)
         }
         return status
     }
@@ -1399,7 +1399,7 @@ class Bridge {
                     failureMessage: "poll failed while waiting for SMB2 operation"
                 )
                 if smb2_service(context.raw, revents) < 0 {
-                    throw SMB.Error.fromBridge(context, operation: "smb2_service")
+                    throw SMBError.fromBridge(context, operation: "smb2_service")
                 }
             }
         }
@@ -1412,7 +1412,7 @@ class Bridge {
     }
 
     /// The error thrown when a context has no connection to service.
-    static func noConnectionError(operation: String) -> SMB.Error {
+    static func noConnectionError(operation: String) -> SMBError {
         .posix(code: ENOTCONN, operation: operation, message: "No connection exists")
     }
 
@@ -1486,7 +1486,7 @@ class Bridge {
                 )
 
                 guard let pdu = smb2_cmd_create_async(context.raw, &cr_req, setStatsCreateCallback, callbackData) else {
-                    throw SMB.Error.fromBridge(context, operation: "smb2_cmd_create_async")
+                    throw SMBError.fromBridge(context, operation: "smb2_cmd_create_async")
                 }
 
                 var si_req = smb2_set_info_request(
@@ -1501,7 +1501,7 @@ class Bridge {
 
                 guard let next_pdu = smb2_cmd_set_info_async(context.raw, &si_req, setStatsSetCallback, callbackData) else {
                     smb2_free_pdu(context.raw, pdu)
-                    throw SMB.Error.fromBridge(context, operation: "smb2_cmd_set_info_async")
+                    throw SMBError.fromBridge(context, operation: "smb2_cmd_set_info_async")
                 }
                 smb2_add_compound_pdu(context.raw, pdu, next_pdu)
 
@@ -1512,7 +1512,7 @@ class Bridge {
 
                 guard let close_pdu = smb2_cmd_close_async(context.raw, &cl_req, setStatsCloseCallback, callbackData) else {
                     smb2_free_pdu(context.raw, pdu)
-                    throw SMB.Error.fromBridge(context, operation: "smb2_cmd_close_async")
+                    throw SMBError.fromBridge(context, operation: "smb2_cmd_close_async")
                 }
                 smb2_add_compound_pdu(context.raw, pdu, close_pdu)
 
@@ -1522,7 +1522,7 @@ class Bridge {
                 try serviceUntilFinished(context: context, state: state)
 
                 if state.status != SMB2_STATUS_SUCCESS {
-                    throw SMB.Error.fromBridge(context, operation: "setStats", status: state.status)
+                    throw SMBError.fromBridge(context, operation: "setStats", status: state.status)
                 }
             }
         }
@@ -1582,7 +1582,7 @@ class Bridge {
             )
 
             guard let pdu = smb2_cmd_create_async(context.raw, &cr_req, queryAttributesCreateCallback, callbackData) else {
-                throw SMB.Error.fromBridge(context, operation: "smb2_cmd_create_async")
+                throw SMBError.fromBridge(context, operation: "smb2_cmd_create_async")
             }
 
             var qi_req = smb2_query_info_request(
@@ -1605,7 +1605,7 @@ class Bridge {
                 callbackData
             ) else {
                 smb2_free_pdu(context.raw, pdu)
-                throw SMB.Error.fromBridge(context, operation: "smb2_cmd_query_info_async")
+                throw SMBError.fromBridge(context, operation: "smb2_cmd_query_info_async")
             }
             smb2_add_compound_pdu(context.raw, pdu, next_pdu)
 
@@ -1621,7 +1621,7 @@ class Bridge {
                 callbackData
             ) else {
                 smb2_free_pdu(context.raw, pdu)
-                throw SMB.Error.fromBridge(context, operation: "smb2_cmd_close_async")
+                throw SMBError.fromBridge(context, operation: "smb2_cmd_close_async")
             }
             smb2_add_compound_pdu(context.raw, pdu, close_pdu)
 
@@ -1631,10 +1631,10 @@ class Bridge {
             try serviceUntilFinished(context: context, state: state)
 
             if state.status != SMB2_STATUS_SUCCESS {
-                throw SMB.Error.fromBridge(context, operation: "getFileAttributes", status: state.status)
+                throw SMBError.fromBridge(context, operation: "getFileAttributes", status: state.status)
             }
             guard state.hasAttributes else {
-                throw SMB.Error.ntStatus(
+                throw SMBError.ntStatus(
                     .invalidNetworkResponse,
                     posixCode: nil,
                     operation: "getFileAttributes",
@@ -1714,12 +1714,12 @@ class Bridge {
         let status = smb2_request_resume_key_async(context.raw, sourceHandle, resumeKeyCallback, callbackData)
         guard status == 0 else {
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: "smb2_request_resume_key", status: status)
+            throw SMBError.fromBridge(context, operation: "smb2_request_resume_key", status: status)
         }
         try serviceUntilFinished(context: context, state: state)
         try check(state.status, context: context, operation: "smb2_request_resume_key")
         guard let resumeKey = state.resumeKey else {
-            throw SMB.Error.unknown(operation: "smb2_request_resume_key", message: "Server returned no resume key")
+            throw SMBError.unknown(operation: "smb2_request_resume_key", message: "Server returned no resume key")
         }
         return resumeKey
     }
@@ -1762,13 +1762,13 @@ class Bridge {
 
         guard status == 0 else {
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: "smb2_copychunk", status: status)
+            throw SMBError.fromBridge(context, operation: "smb2_copychunk", status: status)
         }
         try serviceUntilFinished(context: context, state: state)
         let reply = state.reply ?? smb2_srv_copychunk_reply()
 
         if state.status < 0,
-           UInt32(bitPattern: smb2_get_nterror(context.raw)) == SMB.SMBStatus.invalidParameter.rawValue,
+           UInt32(bitPattern: smb2_get_nterror(context.raw)) == SMBStatus.invalidParameter.rawValue,
            reply.chunks_written > 0,
            reply.chunk_bytes_written > 0,
            reply.total_bytes_written > 0 {
@@ -1783,7 +1783,7 @@ class Bridge {
         let expectedLength = chunks.reduce(UInt64(0)) { $0 + UInt64($1.length) }
         guard UInt64(reply.total_bytes_written) == expectedLength,
               reply.chunks_written == UInt32(chunks.count) else {
-            throw SMB.Error.unknown(
+            throw SMBError.unknown(
                 operation: "smb2_copychunk",
                 message: "Server returned an incomplete copy response"
             )
@@ -1853,7 +1853,7 @@ class Bridge {
         let stat = try _fileStatistics(context: context, path: sourcePath)
         // A directory reports size 0, which the empty-file shortcut below would silently "copy" to an empty file.
         guard stat.type != .directory else {
-            throw SMB.Error.invalidArgument(cause: .remotePathIsNotAFile, onOperation: .smbConnectionCopyFile)
+            throw SMBError.invalidArgument(cause: .remotePathIsNotAFile, onOperation: .smbClientCopyFile)
         }
         let fileSize = stat.size
         let destinationOptions = destination.openOptions
@@ -1916,7 +1916,7 @@ class Bridge {
                       serverLimits.maxChunkCount > 0,
                       serverLimits.maxChunkLength > 0,
                       serverLimits.maxTotalLength > 0 else {
-                    throw SMB.Error.unknown(
+                    throw SMBError.unknown(
                         operation: "FSCTL_SRV_COPYCHUNK",
                         message: "Server rejected a copy request that honors its advertised limits"
                     )

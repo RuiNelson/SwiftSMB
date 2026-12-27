@@ -38,11 +38,11 @@ struct NotificationDecodingRegressionTests {
         expectMalformed(decode(bytes))
     }
 
-    private func decode(_ bytes: [UInt8]) -> Result<[Bridge.NotifyChange], SMB.Error> {
+    private func decode(_ bytes: [UInt8]) -> Result<[Bridge.NotifyChange], SMBError> {
         bytes.withUnsafeBytes { Bridge.decodeNotifyChanges($0) }
     }
 
-    private func expectMalformed(_ result: Result<[Bridge.NotifyChange], SMB.Error>) {
+    private func expectMalformed(_ result: Result<[Bridge.NotifyChange], SMBError>) {
         guard case .failure = result else {
             Issue.record("Expected malformed notify response to fail decoding")
             return

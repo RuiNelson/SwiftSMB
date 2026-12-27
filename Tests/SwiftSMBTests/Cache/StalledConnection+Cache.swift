@@ -6,18 +6,18 @@ import Testing
 /// holds the connection's queue, so every server call of the connection waits behind it, while its cache calls, and
 /// everything its fork does, go on.
 private struct Stall {
-    let ownerFile: SMB.File
-    let stalledFile: SMB.File
+    let ownerFile: SMBFile
+    let stalledFile: SMBFile
     let locking: Task<Void, any Error>
 
     /// Stalls `connection` behind a lock on a file of its own in `directory`, held by `owner`.
-    static func begin(_ connection: SMB.Connection, owner: SMB.Connection, directory: String) async throws -> Stall {
+    static func begin(_ connection: SMBClient, owner: SMBClient, directory: String) async throws -> Stall {
         let path = "\(directory)/lock-\(UUID().uuidString.prefix(8))"
         try await writeRemote(owner, path, Data("lock".utf8))
-        let ownerFile = try await owner.openFile(at: path, accessMode: .readWrite)
+        let ownerFile = try await owner.openFile([.read, .write], path: path)
         try await ownerFile.lock(.exclusive, nonBlocking: true)
 
-        let stalledFile = try await connection.openFile(at: path, accessMode: .readWrite)
+        let stalledFile = try await connection.openFile([.read, .write], path: path)
         let locking = Task { try await stalledFile.lock(.exclusive, nonBlocking: false) }
         // Long enough for the request to reach the server and wait there, holding the connection's queue.
         try await Task.sleep(for: .milliseconds(500))
@@ -49,7 +49,7 @@ struct StalledConnectionCacheTests {
         try await withCachedConnections { connections in
             let path = "\(connections.directory)/file.bin"
             try await writeRemote(connections.truth, path, Self.payload)
-            let reader = try await connections.connection.openFile(at: path)
+            let reader = try await connections.connection.openFile([.read], path: path)
 
             let stall = try await Stall.begin(
                 connections.connection,
@@ -57,7 +57,7 @@ struct StalledConnectionCacheTests {
                 directory: connections.directory
             )
             let looked = connections.gated.hold(.retrieveBlock, path: path, after: true)
-            let reading = Task { try await reader.read(upTo: 8192, atOffset: 0) }
+            let reading = Task { try await reader.pread(upTo: 8192, at: 0) }
             try await looked.waitUntilReached()
             looked.open()
             try await Task.sleep(for: .milliseconds(200))
@@ -81,14 +81,14 @@ struct StalledConnectionCacheTests {
         try await withCachedConnections { connections in
             let path = "\(connections.directory)/file.bin"
             try await writeRemote(connections.truth, path, Self.payload)
-            let writer = try await connections.connection.openFile(at: path, accessMode: .readWrite)
+            let writer = try await connections.connection.openFile([.read, .write], path: path)
 
             let stall = try await Stall.begin(
                 connections.connection,
                 owner: connections.truth,
                 directory: connections.directory
             )
-            let writing = Task { try await writer.write(Self.marker, atOffset: 2000) }
+            let writing = Task { try await writer.pwrite(Self.marker, at: 2000) }
             try await Task.sleep(for: .milliseconds(200))
 
             #expect(try await readRemote(connections.fork, path) == Self.payload)
@@ -118,11 +118,11 @@ struct StalledConnectionCacheTests {
                 directory: connections.directory
             )
             let connection = connections.connection
-            let renaming = Task { try await connection.move(from: path, to: moved) }
+            let renaming = Task { try await connection.rename(from: path, to: moved) }
             try await Task.sleep(for: .milliseconds(200))
 
-            let handle = try await connections.fork.openFile(at: path, accessMode: .readWrite)
-            #expect(try await handle.read(upTo: 8192, atOffset: 0) == Self.payload.prefix(8192))
+            let handle = try await connections.fork.openFile([.read, .write], path: path)
+            #expect(try await handle.pread(upTo: 8192, at: 0) == Self.payload.prefix(8192))
             #expect(handle.cachePath == path)
 
             try await stall.release()
@@ -130,8 +130,8 @@ struct StalledConnectionCacheTests {
             #expect(handle.cachePath == nil)
 
             // Written through the silenced handle: the cache drops the path instead of keeping the bytes there.
-            try await handle.write(Self.marker, atOffset: 0)
-            let throughHandle = try await handle.read(upTo: 8192, atOffset: 0)
+            try await handle.pwrite(Self.marker, at: 0)
+            let throughHandle = try await handle.pread(upTo: 8192, at: 0)
             try await handle.close()
 
             let expected = overwritten(Self.payload, at: 0, with: Self.marker)
@@ -150,7 +150,7 @@ struct StalledConnectionCacheTests {
             connection.attachCache(cache)
             try await connection.setTimeout(1)
 
-            let handle = try await connection.openFile(at: path, accessMode: .writeOnly, options: [.create])
+            let handle = try await connection.openFile([.write, .create], path: path)
             try await handle.write(Self.payload.prefix(1000))
 
             let stall = try await Stall.begin(connection, owner: owner, directory: directory)
@@ -162,15 +162,15 @@ struct StalledConnectionCacheTests {
                 try await stall.locking.value
                 Issue.record("Expected the blocking lock to time out")
             }
-            catch let SMB.Error.ntStatus(status, _, _, _) {
+            catch let SMBError.ntStatus(status, _, _, _) {
                 #expect(status == .ioTimeout)
             }
             try await closing.value
             try await stall.stalledFile.close()
             try await stall.ownerFile.close()
-            try? await owner.disconnect()
+            try? await owner.close()
 
-            #expect(!handle.isOpen)
+            #expect(handle.closed)
             #expect(await cache.events.contains(.storeStat(path: path, size: 1000)))
             #expect(await cache.requestContractViolations() == [])
         }

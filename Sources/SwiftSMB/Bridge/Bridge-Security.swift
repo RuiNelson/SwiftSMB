@@ -129,24 +129,24 @@ extension Bridge {
 
     private static func validate(_ sid: SecurityIdentifier) throws {
         guard sid.identifierAuthority <= 0xFFFF_FFFF_FFFF else {
-            throw SMB.Error.invalidArgument(
+            throw SMBError.invalidArgument(
                 cause: .securityIdentifierAuthorityOutOfRange,
-                onOperation: .smbConnectionSetSecurityDescriptor
+                onOperation: .smbClientSetSecurityDescriptor
             )
         }
         guard sid.subauthorities.count <= 15 else {
-            throw SMB.Error.invalidArgument(
+            throw SMBError.invalidArgument(
                 cause: .securityIdentifierHasTooManySubauthorities(sid.subauthorities.count),
-                onOperation: .smbConnectionSetSecurityDescriptor
+                onOperation: .smbClientSetSecurityDescriptor
             )
         }
     }
 
     private static func validate(_ descriptor: SecurityDescriptor) throws {
         guard descriptor.owner != nil || descriptor.group != nil || descriptor.discretionaryAccessControlList != nil else {
-            throw SMB.Error.invalidArgument(
+            throw SMBError.invalidArgument(
                 cause: .securityDescriptorHasNoComponents,
-                onOperation: .smbConnectionSetSecurityDescriptor
+                onOperation: .smbClientSetSecurityDescriptor
             )
         }
         if let owner = descriptor.owner {
@@ -157,9 +157,9 @@ extension Bridge {
         }
         if let entries = descriptor.discretionaryAccessControlList?.entries {
             guard entries.count <= Int(UInt16.max) else {
-                throw SMB.Error.invalidArgument(
+                throw SMBError.invalidArgument(
                     cause: .accessControlListHasTooManyEntries(entries.count),
-                    onOperation: .smbConnectionSetSecurityDescriptor
+                    onOperation: .smbClientSetSecurityDescriptor
                 )
             }
             for entry in entries {
@@ -171,9 +171,9 @@ extension Bridge {
                 size + 16 + entry.trustee.subauthorities.count * 4
             }
             guard wireSize <= Int(UInt16.max) else {
-                throw SMB.Error.posix(
+                throw SMBError.posix(
                     code: POSIXErrorCode.EINVAL.rawValue,
-                    operation: "SMB.Connection.setSecurityDescriptor",
+                    operation: "SMBClient.setSecurityDescriptor",
                     message: "Access-control list exceeds the maximum SMB wire size"
                 )
             }
@@ -227,7 +227,7 @@ extension Bridge {
                 setSecurityCreateCallback,
                 callbackData
             ) else {
-                throw SMB.Error.fromBridge(context, operation: "smb2_cmd_create_async")
+                throw SMBError.fromBridge(context, operation: "smb2_cmd_create_async")
             }
 
             var setInfoRequest = smb2_set_info_request()
@@ -243,7 +243,7 @@ extension Bridge {
                 callbackData
             ) else {
                 smb2_free_pdu(context.raw, pdu)
-                throw SMB.Error.fromBridge(context, operation: "smb2_cmd_set_info_async")
+                throw SMBError.fromBridge(context, operation: "smb2_cmd_set_info_async")
             }
             smb2_add_compound_pdu(context.raw, pdu, setInfoPDU)
 
@@ -255,7 +255,7 @@ extension Bridge {
                 callbackData
             ) else {
                 smb2_free_pdu(context.raw, pdu)
-                throw SMB.Error.fromBridge(context, operation: "smb2_cmd_close_async")
+                throw SMBError.fromBridge(context, operation: "smb2_cmd_close_async")
             }
             smb2_add_compound_pdu(context.raw, pdu, closePDU)
             smb2_queue_pdu(context.raw, pdu)
@@ -264,7 +264,7 @@ extension Bridge {
         }
 
         if state.status != SMB2_STATUS_SUCCESS {
-            throw SMB.Error.fromBridge(context, operation: "SMB2_0_INFO_SECURITY", status: state.status)
+            throw SMBError.fromBridge(context, operation: "SMB2_0_INFO_SECURITY", status: state.status)
         }
     }
 

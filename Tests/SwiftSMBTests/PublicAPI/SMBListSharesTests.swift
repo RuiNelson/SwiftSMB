@@ -4,13 +4,13 @@ import Testing
 
 @Suite(.tags(.integration), .serverConcurrencyLimit)
 struct SMBListSharesTests {
-    private let server = SMB.Server(host: testServerHost)
-    private let credentials = SMB.Credentials(user: TestCredentials.user, password: TestCredentials.password)
+    private let server = SMBLocation(host: testServerHost)
+    private let credentials = SMBCredentials(user: TestCredentials.user, password: TestCredentials.password)
 
     @Test("standard detail is the default and leaves the full information unset")
     func standardDetailIsTheDefaultAndLeavesFullInformationUnset() async throws {
-        let shares = try await SMB.listShares(server: server, credentials: credentials)
-        let explicit = try await SMB.listShares(server: server, credentials: credentials, detail: .standard)
+        let shares = try await SMBClient.listShares(server, credentials: credentials)
+        let explicit = try await SMBClient.listShares(server, credentials: credentials, detail: .standard)
 
         #expect(shares == explicit)
         #expect(shares.contains { $0.name == TestShare.public })
@@ -24,7 +24,7 @@ struct SMBListSharesTests {
 
     @Test("full detail reports path, permissions and user counts")
     func fullDetailReportsPathPermissionsAndUserCounts() async throws {
-        let shares = try await SMB.listShares(server: server, credentials: credentials, detail: .full)
+        let shares = try await SMBClient.listShares(server, credentials: credentials, detail: .full)
 
         #expect(shares.contains { $0.name == TestShare.public })
         for share in shares {
@@ -39,8 +39,8 @@ struct SMBListSharesTests {
 
     @Test("full detail returns the same shares as standard detail")
     func fullDetailReturnsTheSameSharesAsStandardDetail() async throws {
-        let standard = try await SMB.listShares(server: server, credentials: credentials, detail: .standard)
-        let full = try await SMB.listShares(server: server, credentials: credentials, detail: .full)
+        let standard = try await SMBClient.listShares(server, credentials: credentials, detail: .standard)
+        let full = try await SMBClient.listShares(server, credentials: credentials, detail: .full)
 
         #expect(full.map(\.name) == standard.map(\.name))
         #expect(full.map(\.kind) == standard.map(\.kind))
@@ -48,10 +48,10 @@ struct SMBListSharesTests {
     }
 
     @Test("full detail counts an open connection") func fullDetailCountsAnOpenConnection() async throws {
-        let connection = try await SMB.connect(server: server, credentials: credentials, share: TestShare.private)
-        defer { try? await connection.disconnect() }
+        let connection = try await SMBClient(server, share: TestShare.private, credentials: credentials)
+        defer { try? await connection.close() }
 
-        let shares = try await SMB.listShares(server: server, credentials: credentials, detail: .full)
+        let shares = try await SMBClient.listShares(server, credentials: credentials, detail: .full)
         let privateShare = try #require(shares.first { $0.name == TestShare.private })
 
         // Other suites connect to this share too, so only a lower bound is stable.

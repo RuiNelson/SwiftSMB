@@ -2,12 +2,12 @@ import Foundation
 import SwiftSMB
 import SwiftSMBEXIFKit
 
-let server = SMB.Server(host: "RASPBERRYPI.local")
-let credentials = SMB.Credentials(user: "Anna", password: "1987")
-let connection = try await SMB.connect(server: server, credentials: credentials, share: "Photos")
-defer { try? await connection.disconnect() }
+let server = SMBLocation(host: "RASPBERRYPI.local")
+let credentials = SMBCredentials(user: "Anna", password: "1987")
+let connection = try await SMBClient(server, share: "Photos", credentials: credentials)
+defer { try? await connection.close() }
 
-let metadata = try await connection.imageMetadata(at: "2026/IMG_0001.JPG")
+let metadata = try await connection.imageMetadata(path: "2026/IMG_0001.JPG")
 
 print("Camera: \(metadata.make ?? "unknown") \(metadata.model ?? "")")
 print("Taken: \(metadata.dateTimeOriginal ?? "unknown")")

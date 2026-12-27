@@ -9,7 +9,7 @@ Play audio and video straight from an SMB share with AVFoundation.
 
 ## Overview
 
-`SwiftSMBAVFoundation` adds two methods to `SMB.Connection`: one that returns an `AVPlayerItem` and one that
+`SwiftSMBAVFoundation` adds two methods to `SMBClient`: one that returns an `AVPlayerItem` and one that
 returns the underlying `AVURLAsset`. Both are backed by positional reads on the share, so playback starts as soon as
 AVFoundation has the bytes it needs and seeking only fetches the ranges around the new position.
 
@@ -18,7 +18,7 @@ import AVFoundation
 import SwiftSMB
 import SwiftSMBAVFoundation
 
-let player = AVPlayer(playerItem: connection.makePlayerItem(at: "Videos/holiday.mp4"))
+let player = AVPlayer(playerItem: connection.makePlayerItem(path: "Videos/holiday.mp4"))
 player.play()
 ```
 
@@ -34,5 +34,5 @@ This module builds on [SwiftSMB](https://ruinelson.github.io/SwiftSMB/documentat
 
 ### Creating players and assets
 
-- ``SwiftSMB/SMB/Connection/makePlayerItem(at:contentType:)``
-- ``SwiftSMB/SMB/Connection/makeAsset(at:contentType:options:)``
+- ``SwiftSMB/SMBClientProtocol/makePlayerItem(path:contentType:)``
+- ``SwiftSMB/SMBClientProtocol/makeAsset(path:contentType:options:)``

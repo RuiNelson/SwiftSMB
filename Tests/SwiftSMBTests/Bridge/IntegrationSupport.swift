@@ -146,7 +146,7 @@ func writeAllBytesChunked(context: Bridge.Context, file: Bridge.FileHandle, data
         let chunk = Array(data[offset ..< min(offset + chunkSize, data.count)])
         let n = try await writeAllBytesAt(context: context, file: file, data: chunk, offset: UInt64(offset))
         guard n > 0 else {
-            throw SMB.Error.unknown(
+            throw SMBError.unknown(
                 operation: "smb2_write",
                 message: "Write made no progress before all test data was written"
             )

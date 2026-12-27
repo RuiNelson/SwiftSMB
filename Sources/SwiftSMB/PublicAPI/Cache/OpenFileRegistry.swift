@@ -16,7 +16,7 @@
 /// share root is the empty string.
 ///
 /// A file's report and a rename of the file can overlap: the report may land in the cache on either side of
-/// ``SMB/BlockLevelReadCache/didRename(from:to:)``. Each report therefore runs between
+/// ``SMBBlockLevelReadCache/didRename(from:to:)``. Each report therefore runs between
 /// ``beginReport(_:_:since:range:)`` and ``endReport(_:_:)``, and each rename between ``beginRename(from:to:change:)``
 /// and ``finishRename(_:)``. A report that overlapped a rename names the paths its bytes may have reached wrongly,
 /// which the caller then invalidates.
@@ -61,7 +61,7 @@ final class OpenFileRegistry: Sendable {
     /// A write a report is about: the bytes it wrote, or `nil` when the server decides where they land, and its own
     /// count among the file's writes.
     struct WriteMark: Equatable, Sendable {
-        let range: Range<UInt64>?
+        let range: Range<FileOffset>?
         let count: UInt64
     }
 
@@ -183,7 +183,7 @@ final class OpenFileRegistry: Sendable {
         _ id: UInt64,
         _ kind: ReportKind,
         since snapshot: ChangeCounts?,
-        range: Range<UInt64>? = nil
+        range: Range<FileOffset>? = nil
     ) -> ReportTicket? {
         state.withLock { $0.beginReport(id, kind, since: snapshot, range: range) }
     }
@@ -381,7 +381,7 @@ private extension OpenFileRegistry {
             _ id: UInt64,
             _ kind: ReportKind,
             since snapshot: ChangeCounts?,
-            range: Range<UInt64>?
+            range: Range<FileOffset>?
         ) -> ReportTicket? {
             guard let entry = entries[id] else {
                 return nil
@@ -632,7 +632,7 @@ private extension OpenFileRegistry {
         mutating func countChange(
             atOrUnder paths: [String],
             _ counter: WritableKeyPath<ChangeCounts, UInt64>,
-            range: Range<UInt64>? = nil
+            range: Range<FileOffset>? = nil
         ) {
             let changed = paths.map(CachePath.equivalenceKey)
             for (id, entry) in entries where entry.phase != .closed && entry.paths.contains(where: { path in

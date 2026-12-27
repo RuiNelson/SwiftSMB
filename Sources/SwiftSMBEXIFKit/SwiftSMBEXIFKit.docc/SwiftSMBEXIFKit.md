@@ -18,7 +18,7 @@ as it was.
 import SwiftSMB
 import SwiftSMBEXIFKit
 
-let metadata = try await connection.imageMetadata(at: "2026/IMG_0001.HEIC")
+let metadata = try await connection.imageMetadata(path: "2026/IMG_0001.HEIC")
 print(metadata.make, metadata.model, metadata.dateTimeOriginal)
 let thumbnail = try await metadata.readThumbnail()
 ```
@@ -36,15 +36,15 @@ This module builds on [SwiftSMB](https://ruinelson.github.io/SwiftSMB/documentat
 
 ### Working with images by path
 
-- ``SwiftSMB/SMB/Connection/imageMetadata(at:format:options:)``
-- ``SwiftSMB/SMB/Connection/writeImageMetadata(_:at:to:format:options:)``
-- ``SwiftSMB/SMB/Connection/removeImageMetadata(at:to:format:options:)``
+- ``SwiftSMB/SMBClientProtocol/imageMetadata(path:format:options:)``
+- ``SwiftSMB/SMBClientProtocol/writeImageMetadata(_:path:to:format:options:)``
+- ``SwiftSMB/SMBClientProtocol/removeImageMetadata(path:to:format:options:)``
 
 ### Working with file handles
 
-- ``SwiftSMB/SMB/File/imageMetadata(format:options:)``
-- ``SwiftSMB/SMB/File/writeImageMetadata(_:to:format:options:)``
-- ``SwiftSMB/SMB/File/removeImageMetadata(to:format:options:)``
+- ``SwiftSMB/SMBFileProtocol/imageMetadata(format:options:)``
+- ``SwiftSMB/SMBFileProtocol/writeImageMetadata(_:to:format:options:)``
+- ``SwiftSMB/SMBFileProtocol/removeImageMetadata(to:format:options:)``
 
 ### Errors
 

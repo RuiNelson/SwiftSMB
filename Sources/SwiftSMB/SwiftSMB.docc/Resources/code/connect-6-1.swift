@@ -1,20 +1,20 @@
 import Foundation
 import SwiftSMB
 
-let server = SMB.Server(host: "RASPBERRYPI.local")
-let credentials = SMB.Credentials(user: "Anna", password: "1987")
+let server = SMBLocation(host: "RASPBERRYPI.local")
+let credentials = SMBCredentials(user: "Anna", password: "1987")
 
 // Give up on any single request that takes longer than 30 seconds.
-let configuration = SMB.Configuration(timeout: 30)
+let configuration = SMBConfiguration(timeout: 30)
 
 do {
-    let connection = try await SMB.connect(
-        server: server,
-        credentials: credentials,
+    let connection = try await SMBClient(
+        server,
         share: "Documents",
+        credentials: credentials,
         configuration: configuration
     )
-    defer { try? await connection.disconnect() }
+    defer { try? await connection.close() }
 
     print("Connected to \(connection.share) on \(connection.server.host)")
     try await print("Dialect: \(connection.negotiatedDialectKind)")
@@ -25,10 +25,10 @@ do {
         print("\(kind)  \(entry.name)  (\(entry.stat.size) bytes)")
     }
 }
-catch SMB.Error.ntStatus(.logonFailure, _, _, _) {
+catch SMBError.ntStatus(.logonFailure, _, _, _) {
     print("The user name or the password is wrong.")
 }
-catch SMB.Error.ntStatus(.badNetworkName, _, _, _) {
+catch SMBError.ntStatus(.badNetworkName, _, _, _) {
     print("The server has no share with that name.")
 }
 catch {

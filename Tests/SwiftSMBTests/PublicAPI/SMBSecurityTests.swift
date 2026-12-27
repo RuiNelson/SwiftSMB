@@ -5,23 +5,23 @@ import Testing
 struct SMBSecurityTests {
     @Test("sets an Everyone full-control DACL")
     func setsEveryoneFullControlDACL() async throws {
-        let connection = try await SMB.connect(server: SMB.Server(host: testServerHost), share: TestShare.public)
-        defer { try? await connection.disconnect() }
+        let connection = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
+        defer { try? await connection.close() }
 
         let path = uniquePath("security") + ".txt"
-        let file = try await connection.openFile(at: path, accessMode: .writeOnly, options: [.create, .exclusive])
+        let file = try await connection.openFile([.write, .create, .exclusive], path: path)
         try await file.close()
-        defer { try? await connection.removeFile(at: path) }
+        defer { try? await connection.deleteFile(path: path) }
 
-        let descriptor = SMB.SecurityDescriptor(
-            discretionaryAccessControlList: SMB.AccessControlList(entries: [
-                SMB.AccessControlEntry(
+        let descriptor = SMBSecurityDescriptor(
+            discretionaryAccessControlList: SMBAccessControlList(entries: [
+                SMBAccessControlEntry(
                     kind: .allowed,
                     accessMask: .genericAll,
                     trustee: .everyone
                 ),
             ])
         )
-        try await connection.setSecurityDescriptor(descriptor, at: path)
+        try await connection.setSecurityDescriptor(descriptor, path: path)
     }
 }

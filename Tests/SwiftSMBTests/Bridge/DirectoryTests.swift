@@ -105,7 +105,7 @@ struct DirectoryTests {
 
             try await Bridge.removeDir(context: ctx, path: path)
 
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.fileStatistics(context: ctx, path: path)
             }
         }
@@ -113,7 +113,7 @@ struct DirectoryTests {
 
     @Test("removing non existent directory throws") func removingNonExistentDirectoryThrows() async throws {
         try await withPublicShare { ctx in
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.removeDir(context: ctx, path: "nonexistent_\(uniquePath())")
             }
         }

@@ -13,12 +13,12 @@ struct SMBConcurrencyTests {
             try await withThrowingTaskGroup(of: Void.self) { group in
                 for _ in 0 ..< 48 {
                     group.addTask {
-                        let connection = try await SMB.connect(
-                            server: SMB.Server(host: testServerHost),
+                        let connection = try await SMBClient(
+                            SMBLocation(host: testServerHost),
                             share: TestShare.public
                         )
-                        try await connection.echo()
-                        try await connection.disconnect()
+                        _ = try await connection.latency
+                        try await connection.close()
                     }
                 }
                 try await group.waitForAll()
@@ -30,9 +30,9 @@ struct SMBConcurrencyTests {
     /// that slipped in after the close found no connection and serviced the context forever.
     @Test("disconnect while operations are in flight completes")
     func disconnectWhileOperationsAreInFlightCompletes() async throws {
-        let connection = try await SMB.connect(server: SMB.Server(host: testServerHost), share: TestShare.public)
+        let connection = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
         let path = uniquePath("in-flight") + ".txt"
-        try await connection.dumpToFile(Data("in flight".utf8), to: path)
+        try await connection.dumpToFile(Data("in flight".utf8), path: path)
 
         try await withTimeout(seconds: 20) {
             try await withThrowingTaskGroup(of: Void.self) { group in
@@ -40,19 +40,19 @@ struct SMBConcurrencyTests {
                     group.addTask {
                         for _ in 0 ..< 20 {
                             // Each call either succeeds or throws once the connection is closed; it must never hang.
-                            _ = try? await connection.attributes(at: path)
+                            _ = try? await connection.attributes(path: path)
                         }
                     }
                 }
                 group.addTask {
-                    try await connection.disconnect()
+                    try await connection.close()
                 }
                 try await group.waitForAll()
             }
         }
 
-        let cleanup = try await SMB.connect(server: SMB.Server(host: testServerHost), share: TestShare.public)
-        try? await cleanup.removeFile(at: path)
-        try? await cleanup.disconnect()
+        let cleanup = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
+        try? await cleanup.deleteFile(path: path)
+        try? await cleanup.close()
     }
 }

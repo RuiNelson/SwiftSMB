@@ -28,13 +28,13 @@
 
     @Section(title: "Attach a cache") {
         @ContentAndMedia {
-            A cache is anything that conforms to ``SMB/BlockLevelReadCache``. SwiftSMB ships ``SMB/ReferenceCache``,
+            A cache is anything that conforms to ``SMBBlockLevelReadCache``. SwiftSMB ships ``SMBReferenceCache``,
             which keeps blocks in memory and works out when they stop being valid.
         }
 
         @Steps {
             @Step {
-                Create a cache and attach it with ``SMB/Connection/attachCache(_:)``. Nothing else in your code changes:
+                Create a cache and attach it with ``SMBClient/attachCache(_:)``. Nothing else in your code changes:
                 files you open, transfers, streams, comparisons, and the AVFoundation and EXIFKit integrations all read
                 through it from now on.
 
@@ -44,7 +44,7 @@
             }
 
             @Step {
-                Choose how much the cache may keep by giving it its own storage. ``SMB/InMemoryCacheStorage`` takes a
+                Choose how much the cache may keep by giving it its own storage. ``SMBInMemoryCacheStorage`` takes a
                 budget for everything, and optionally a limit per file, so that one large video can't push everything
                 else out. It drops the files that were used least recently, and never parts of a file.
 
@@ -62,7 +62,7 @@
 
         @Steps {
             @Step {
-                Give the cache a connection of its own for checking files, and a ``SMB/ReferenceCache/Configuration``
+                Give the cache a connection of its own for checking files, and a ``SMBReferenceCache/Configuration``
                 that says how much to trust what it holds. Fork that connection, and the one that makes the changes,
                 before attaching the cache: connections forked afterwards share it.
 

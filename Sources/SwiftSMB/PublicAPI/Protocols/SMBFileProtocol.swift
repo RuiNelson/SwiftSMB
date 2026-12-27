@@ -1,0 +1,133 @@
+import Foundation
+
+/// An open file on an SMB share.
+///
+/// ``SMBFile`` is the implementation that talks to a server. Write code against this protocol to run it with another
+/// one, such as a test double.
+public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
+    /// The path used to open the file, relative to the share root.
+    var path: String { get }
+
+    // MARK: Position and I/O
+
+    /// Moves the current file offset.
+    ///
+    /// - Parameters:
+    ///   - offset: The offset to apply. It can be negative, to move backwards.
+    ///   - origin: The origin from which `offset` is interpreted.
+    /// - Returns: The resulting absolute file offset.
+    @discardableResult func seek(offset: Int64, from origin: SMBSeekOrigin) async throws -> FileOffset
+
+    /// Reads up to `upTo` bytes from the current file offset, and moves the offset past them.
+    ///
+    /// - Parameters:
+    ///   - upTo: The maximum number of bytes to read.
+    ///   - transferChunkSize: The preferred transfer block size, or `nil` for the largest the server accepts.
+    /// - Returns: The bytes read, empty at the end of the file.
+    func read(upTo: Int, transferChunkSize: Int?) async throws -> Data
+
+    /// Reads from the current file offset to the end of the file.
+    ///
+    /// - Parameter transferChunkSize: The preferred transfer block size, or `nil` for the largest the server accepts.
+    /// - Returns: The bytes read, empty at the end of the file.
+    func readAll(transferChunkSize: Int?) async throws -> Data
+
+    /// Reads up to `upTo` bytes starting at `offset`, without using or moving the current file offset.
+    ///
+    /// - Parameters:
+    ///   - upTo: The maximum number of bytes to read.
+    ///   - offset: The file offset at which reading starts.
+    ///   - transferChunkSize: The preferred transfer block size, or `nil` for the largest the server accepts.
+    /// - Returns: The bytes read, fewer than `upTo` when the end of the file is reached.
+    func pread(upTo: Int, at offset: FileOffset, transferChunkSize: Int?) async throws -> Data
+
+    /// Writes `data` at the current file offset, and moves the offset past it.
+    ///
+    /// - Parameters:
+    ///   - data: The bytes to write.
+    ///   - transferChunkSize: The preferred transfer block size, or `nil` for the largest the server accepts.
+    /// - Returns: The number of bytes written.
+    @discardableResult func write(_ data: Data, transferChunkSize: Int?) async throws -> Int
+
+    /// Writes `data` starting at `offset`, without using or moving the current file offset.
+    ///
+    /// - Parameters:
+    ///   - data: The bytes to write.
+    ///   - offset: The file offset at which writing starts.
+    ///   - transferChunkSize: The preferred transfer block size, or `nil` for the largest the server accepts.
+    /// - Returns: The number of bytes written.
+    @discardableResult func pwrite(_ data: Data, at offset: FileOffset, transferChunkSize: Int?) async throws -> Int
+
+    /// Asks the server to flush the file to stable storage.
+    func fsync() async throws
+
+    // MARK: Lifecycle
+
+    /// Closes the file handle. Calling it more than once is allowed.
+    func close() async throws
+
+    /// Whether the file handle is closed, or its client is.
+    var closed: Bool { get }
+
+    // MARK: Attributes
+
+    /// The metadata of the open file.
+    var stat: SMBStat { get async throws }
+
+    /// Truncates or extends the file.
+    ///
+    /// - Parameter newSize: The size the file is given.
+    func truncate(toSize newSize: FileSize) async throws
+
+    // MARK: Locks
+
+    /// Acquires a byte-range lock on the file.
+    ///
+    /// - Parameters:
+    ///   - mode: Whether the lock is shared or exclusive.
+    ///   - nonBlocking: Whether to fail at once when the lock conflicts with another, instead of waiting.
+    ///   - range: The byte range to lock, or `nil` for the whole file.
+    func lock(_ mode: SMBLockMode, nonBlocking: Bool, range: Range<FileOffset>?) async throws
+
+    /// Releases a byte-range lock. The range must be exactly the one locked.
+    ///
+    /// - Parameter range: The byte range to unlock, or `nil` for a lock of the whole file.
+    func unlock(range: Range<FileOffset>?) async throws
+}
+
+public extension SMBFileProtocol {
+    /// Reads up to `upTo` bytes from the current file offset, in the largest blocks the server accepts.
+    func read(upTo: Int) async throws -> Data {
+        try await read(upTo: upTo, transferChunkSize: nil)
+    }
+
+    /// Reads from the current file offset to the end of the file, in the largest blocks the server accepts.
+    func readAll() async throws -> Data {
+        try await readAll(transferChunkSize: nil)
+    }
+
+    /// Reads up to `upTo` bytes starting at `offset`, in the largest blocks the server accepts.
+    func pread(upTo: Int, at offset: FileOffset) async throws -> Data {
+        try await pread(upTo: upTo, at: offset, transferChunkSize: nil)
+    }
+
+    /// Writes `data` at the current file offset, in the largest blocks the server accepts.
+    @discardableResult func write(_ data: Data) async throws -> Int {
+        try await write(data, transferChunkSize: nil)
+    }
+
+    /// Writes `data` starting at `offset`, in the largest blocks the server accepts.
+    @discardableResult func pwrite(_ data: Data, at offset: FileOffset) async throws -> Int {
+        try await pwrite(data, at: offset, transferChunkSize: nil)
+    }
+
+    /// Locks the whole file.
+    func lock(_ mode: SMBLockMode, nonBlocking: Bool) async throws {
+        try await lock(mode, nonBlocking: nonBlocking, range: nil)
+    }
+
+    /// Releases a lock of the whole file.
+    func unlock() async throws {
+        try await unlock(range: nil)
+    }
+}

@@ -6,34 +6,30 @@ import Testing
 struct SMBConnectionLifecycleRegressionTests {
     @Test("itemExists returns false when an ancestor directory is missing")
     func missingAncestorReturnsFalse() async throws {
-        let connection = try await SMB.connect(server: SMB.Server(host: testServerHost), share: TestShare.public)
-        defer { try? await connection.disconnect() }
+        let connection = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
+        defer { try? await connection.close() }
 
         let missingPath = uniquePath("missing-parent") + "/missing-child.txt"
-        #expect(try await connection.itemExists(at: missingPath) == .false)
+        #expect(try await connection.itemExists(path: missingPath) == .false)
     }
 
     @Test("disconnect marks open file and directory handles closed")
     func disconnectClosesPublicHandles() async throws {
-        let setupConnection = try await SMB.connect(server: SMB.Server(host: testServerHost), share: TestShare.public)
-        defer { try? await setupConnection.disconnect() }
+        let setupConnection = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
+        defer { try? await setupConnection.close() }
         let root = uniquePath("handle-disconnect")
-        try await setupConnection.makeDirectory(at: root)
-        defer { try? await setupConnection.removeItem(at: root) }
+        try await setupConnection.createDirectory(path: root)
+        defer { try? await setupConnection.delete(path: root) }
 
-        let connection = try await SMB.connect(server: SMB.Server(host: testServerHost), share: TestShare.public)
-        defer { try? await connection.disconnect() }
-        let file = try await connection.openFile(
-            at: root + "/file.txt",
-            accessMode: .readWrite,
-            options: [.create, .exclusive]
-        )
-        let directory = try await connection.openDirectory(at: root)
-        #expect(file.isOpen)
-        #expect(directory.isOpen)
+        let connection = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
+        defer { try? await connection.close() }
+        let file = try await connection.openFile([.read, .write, .create, .exclusive], path: root + "/file.txt")
+        let directory = try await connection.openDirectory(path: root)
+        #expect(!file.closed)
+        #expect(!directory.closed)
 
-        try await connection.disconnect()
-        #expect(!file.isOpen)
-        #expect(!directory.isOpen)
+        try await connection.close()
+        #expect(file.closed)
+        #expect(directory.closed)
     }
 }

@@ -60,13 +60,13 @@ struct ContextConfigurationTests {
     @Test("typed encryption policy configures libsmb2 tri-state")
     func typedEncryptionPolicyConfiguresLibSMB2TriState() async throws {
         try await withFreshContext { ctx in
-            try await SMB.configure(ctx, with: SMB.Configuration(encryption: .automatic))
+            try await SMBClient.configure(ctx, with: SMBConfiguration(encryption: .automatic))
             #expect(ctx.raw.pointee.seal_requested == 0)
 
-            try await SMB.configure(ctx, with: SMB.Configuration(encryption: .disabled))
+            try await SMBClient.configure(ctx, with: SMBConfiguration(encryption: .disabled))
             #expect(ctx.raw.pointee.seal_requested == -1)
 
-            try await SMB.configure(ctx, with: SMB.Configuration(encryption: .required))
+            try await SMBClient.configure(ctx, with: SMBConfiguration(encryption: .required))
             #expect(ctx.raw.pointee.seal_requested == 1)
         }
     }
@@ -76,7 +76,7 @@ struct ContextConfigurationTests {
         let ctx = try Bridge.createContext()
         await Bridge.destroyContext(context: ctx)
 
-        await #expect(throws: SMB.Error.operationRequestedAfterConnectionClosed) {
+        await #expect(throws: SMBError.operationRequestedAfterConnectionClosed) {
             try await Bridge.user(context: ctx)
         }
         // Destroying twice is a no-op.
@@ -88,7 +88,7 @@ struct ContextConfigurationTests {
         try await withFreshContext { ctx in
             // `getFileAttributes` services the context itself; without a connection poll() ignores the descriptor.
             // Destroying the context afterwards runs the queued callbacks, which must not touch freed state.
-            await #expect(throws: SMB.Error.posix(
+            await #expect(throws: SMBError.posix(
                 code: ENOTCONN,
                 operation: "smb2_service",
                 message: "No connection exists"
@@ -155,7 +155,7 @@ struct URLParsingTests {
     }
 
     @Test("invalid URL throws") func invalidURLThrows() {
-        #expect(throws: SMB.Error.self) {
+        #expect(throws: SMBError.self) {
             try Bridge.parseURL("not-an-smb-url")
         }
     }

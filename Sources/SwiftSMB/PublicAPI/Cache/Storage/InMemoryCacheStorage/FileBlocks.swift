@@ -5,13 +5,13 @@ struct FileBlocks {
     /// A run of contiguous stored bytes.
     struct Segment: Equatable {
         /// Position of the first byte in the file.
-        var start: UInt64
+        var start: FileOffset
 
         /// The bytes, indexed from zero.
         var bytes: Data
 
         /// Position just past the last byte.
-        var end: UInt64 {
+        var end: FileOffset {
             start + UInt64(bytes.count)
         }
     }
@@ -27,21 +27,21 @@ struct FileBlocks {
     }
 
     /// The stored ranges, sorted.
-    var ranges: [Range<UInt64>] {
+    var ranges: [Range<FileOffset>] {
         segments.map { $0.start ..< $0.end }
     }
 
     // MARK: Reading
 
     /// Whether a run holds the byte at `offset`.
-    func contains(_ offset: UInt64) -> Bool {
+    func contains(_ offset: FileOffset) -> Bool {
         segmentIndex(containing: offset) != nil
     }
 
     /// A copy of the stored bytes starting exactly at `offset`, at most `upTo` of them.
     ///
     /// - Returns: The bytes, or `nil` when no run holds the byte at `offset`.
-    func run(at offset: UInt64, upTo: Int) -> Data? {
+    func run(at offset: FileOffset, upTo: Int) -> Data? {
         guard upTo > 0, let index = segmentIndex(containing: offset) else {
             return nil
         }
@@ -54,7 +54,7 @@ struct FileBlocks {
     // MARK: Writing
 
     /// Stores `data` at `offset`, over any bytes already stored there.
-    mutating func write(_ data: Data, at offset: UInt64) {
+    mutating func write(_ data: Data, at offset: FileOffset) {
         guard !data.isEmpty else {
             return
         }
@@ -117,7 +117,7 @@ struct FileBlocks {
     }
 
     /// Drops every byte outside `keptRanges`, which are sorted and neither overlap nor touch.
-    mutating func retain(_ keptRanges: [Range<UInt64>]) {
+    mutating func retain(_ keptRanges: [Range<FileOffset>]) {
         // Only cutting the end off: trim in place, so the runs before it are not copied.
         if keptRanges.count <= 1, keptRanges.first?.lowerBound ?? 0 == 0 {
             truncate(to: keptRanges.first?.upperBound ?? 0)
@@ -147,7 +147,7 @@ struct FileBlocks {
     // MARK: Private
 
     /// Drops every byte at or past `size`.
-    private mutating func truncate(to size: UInt64) {
+    private mutating func truncate(to size: FileSize) {
         while let index = segments.indices.last, segments[index].end > size {
             let count = segments[index].bytes.count
             if segments[index].start >= size {
@@ -164,7 +164,7 @@ struct FileBlocks {
     }
 
     /// Index of the run holding the byte at `offset`.
-    private func segmentIndex(containing offset: UInt64) -> Int? {
+    private func segmentIndex(containing offset: FileOffset) -> Int? {
         let index = firstSegmentIndex(endingAtOrAfter: offset)
         guard index < segments.count, segments[index].start <= offset, segments[index].end > offset else {
             return nil
@@ -173,7 +173,7 @@ struct FileBlocks {
     }
 
     /// Index of the first run that ends at or after `offset`, or the number of runs.
-    private func firstSegmentIndex(endingAtOrAfter offset: UInt64) -> Int {
+    private func firstSegmentIndex(endingAtOrAfter offset: FileOffset) -> Int {
         var low = 0
         var high = segments.count
         while low < high {
@@ -189,7 +189,7 @@ struct FileBlocks {
     }
 
     /// A copy of `count` bytes of `segment` starting at file position `offset`, in storage of its own.
-    private func copy(of segment: Segment, from offset: UInt64, count: Int) -> Data {
+    private func copy(of segment: Segment, from offset: FileOffset, count: Int) -> Data {
         let from = segment.bytes.startIndex + Int(offset - segment.start)
         return Self.copy(segment.bytes[from ..< from + count])
     }

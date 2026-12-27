@@ -177,12 +177,12 @@ extension Bridge {
             callbackData
         ) else {
             pending.isFinished = true
-            throw SMB.Error.fromBridge(context, operation: operation)
+            throw SMBError.fromBridge(context, operation: operation)
         }
         smb2_queue_pdu(context.raw, pdu)
         try serviceUntilFinished(context: context, state: pending)
         if pending.status != SMB2_STATUS_SUCCESS {
-            throw SMB.Error.fromBridge(context, operation: operation, status: pending.status)
+            throw SMBError.fromBridge(context, operation: operation, status: pending.status)
         }
     }
 
@@ -206,7 +206,7 @@ extension Bridge {
     static func fileID(context: Context, file: FileHandle) async throws -> FileID {
         try await perform(context: context) {
             guard let fileID = try smb2_get_file_id(file.requireRaw(operation: .smb2GetFileID)) else {
-                throw SMB.Error.fromBridge(context, operation: "smb2_get_file_id")
+                throw SMBError.fromBridge(context, operation: "smb2_get_file_id")
             }
             return FileID(fileID.pointee)
         }

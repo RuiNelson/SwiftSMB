@@ -22,7 +22,7 @@ extension OptionSet where Self == Self.Element {
 extension CustomDebugStringConvertible {
     /// Formats an unsigned integer as a hexadecimal string with a `0x` prefix.
     ///
-    /// Used for raw values in ``unknown``-style enum cases, for example `SMB.NodeType.unknown(0xC000_0034)`.
+    /// Used for raw values in ``unknown``-style enum cases, for example `SMBNodeType.unknown(0xC000_0034)`.
     func hex(_ value: some UnsignedInteger, uppercase: Bool = true) -> String {
         "0x\(String(value, radix: 16, uppercase: uppercase))"
     }

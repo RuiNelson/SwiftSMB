@@ -1,21 +1,22 @@
 import Foundation
 import PathWorks
 
-extension SMB {
+/// The rules for strings, share names and paths, checked before anything reaches libsmb2.
+enum SMBPathValidation {
     /// Rejects embedded terminators before a Swift string is passed to a C API.
-    static func validateCString(_ value: String, operation: SMB.Error.InvalidArgumentOperation) throws {
+    static func validateCString(_ value: String, operation: SMBError.InvalidArgumentOperation) throws {
         guard !value.utf8.contains(0) else {
-            throw SMB.Error.invalidArgument(cause: .stringContainsNUL, onOperation: operation)
+            throw SMBError.invalidArgument(cause: .stringContainsNUL, onOperation: operation)
         }
     }
 
     /// Validates a share name before passing it to libsmb2.
     static func validateShareName(
         _ share: String,
-        operation: SMB.Error.InvalidArgumentOperation
+        operation: SMBError.InvalidArgumentOperation
     ) throws {
         guard share.isValidSMBShareName else {
-            throw SMB.Error.invalidArgument(cause: .invalidShareName(share), onOperation: operation)
+            throw SMBError.invalidArgument(cause: .invalidShareName(share), onOperation: operation)
         }
     }
 
@@ -43,9 +44,9 @@ extension SMB {
     /// - Returns: The normalized path.
     @discardableResult static func validatePath(
         _ path: String,
-        operation: SMB.Error.InvalidArgumentOperation,
+        operation: SMBError.InvalidArgumentOperation,
         allowRoot: Bool = false,
-        validation: Configuration.PathValidation
+        validation: SMBConfiguration.PathValidation
     ) throws -> String {
         // PathWorks drops a leading `..` from an absolute path instead of keeping it, so the path is made relative
         // first: a `..` that would leave the share is then kept as the first component and rejected below.
@@ -55,7 +56,7 @@ extension SMB {
         }
         let components = relative.pathComponents
         if components.first == ".." {
-            throw SMB.Error.invalidArgument(cause: .invalidPathComponent(".."), onOperation: operation)
+            throw SMBError.invalidArgument(cause: .invalidPathComponent(".."), onOperation: operation)
         }
         let path = components.path
 
@@ -64,12 +65,12 @@ extension SMB {
         }
 
         guard !path.isEmpty else {
-            throw SMB.Error.invalidArgument(cause: .pathMustNotBeEmpty, onOperation: operation)
+            throw SMBError.invalidArgument(cause: .pathMustNotBeEmpty, onOperation: operation)
         }
 
         for component in components {
             guard component.isValidPathComponent(for: validation) else {
-                throw SMB.Error.invalidArgument(
+                throw SMBError.invalidArgument(
                     cause: .invalidPathComponent(component),
                     onOperation: operation
                 )
@@ -78,21 +79,21 @@ extension SMB {
 
         let length = path.utf16.count
         guard length <= maximumPathLength else {
-            throw SMB.Error.invalidArgument(cause: .pathTooLong(length), onOperation: operation)
+            throw SMBError.invalidArgument(cause: .pathTooLong(length), onOperation: operation)
         }
 
         return path
     }
 }
 
-extension SMB.Connection {
-    /// Validates and normalizes a share-relative path with this connection's ``SMB/Configuration/pathValidation``.
+extension SMBClient {
+    /// Validates and normalizes a share-relative path with this connection's ``SMBConfiguration/pathValidation``.
     @discardableResult func validatePath(
         _ path: String,
-        operation: SMB.Error.InvalidArgumentOperation,
+        operation: SMBError.InvalidArgumentOperation,
         allowRoot: Bool = false
     ) throws -> String {
-        try SMB.validatePath(
+        try SMBPathValidation.validatePath(
             path,
             operation: operation,
             allowRoot: allowRoot,
@@ -111,7 +112,7 @@ private let forbiddenCharactersForSMBFilenames: CharacterSet = {
 
 private extension String {
     /// Whether the string is a valid path component under `validation`.
-    func isValidPathComponent(for validation: SMB.Configuration.PathValidation) -> Bool {
+    func isValidPathComponent(for validation: SMBConfiguration.PathValidation) -> Bool {
         guard isValidSMBFilename else {
             return false
         }
@@ -122,15 +123,15 @@ private extension String {
         case .ntfsOverSMB:
             return isSafeFilenameForNTFSIncludingLength
         case .unixOverSMB:
-            return utf8.count <= SMB.maximumUnixComponentByteCount
+            return utf8.count <= SMBPathValidation.maximumUnixComponentByteCount
         }
     }
 
     /// Whether the string is a valid SMB filename ([MS-FSCC] 2.1.5.2): 1 to 255 UTF-16 code units and none of the
     /// forbidden characters. Dot directory names never get here:
-    /// ``SMB/validatePath(_:operation:allowRoot:validation:)`` resolves them first.
+    /// ``SMBPathValidation/validatePath(_:operation:allowRoot:validation:)`` resolves them first.
     var isValidSMBFilename: Bool {
-        guard !isEmpty, utf16.count <= SMB.maximumComponentLength else {
+        guard !isEmpty, utf16.count <= SMBPathValidation.maximumComponentLength else {
             return false
         }
 

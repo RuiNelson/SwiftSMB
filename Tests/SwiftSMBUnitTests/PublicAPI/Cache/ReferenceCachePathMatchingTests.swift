@@ -240,7 +240,7 @@ struct ReferenceCacheExactMatchingTests {
 
 @Suite("ReferenceCache: case-insensitive path matching")
 struct ReferenceCacheCaseInsensitiveMatchingTests {
-    static func makeCache(metadata: SMB.ReferenceCache.MetadataPolicy = .neverAnswer) -> SMB.ReferenceCache {
+    static func makeCache(metadata: SMBReferenceCache.MetadataPolicy = .neverAnswer) -> SMBReferenceCache {
         Fuzz.makeCache(metadata: metadata, pathMatching: .caseInsensitive)
     }
 
@@ -336,7 +336,7 @@ struct ReferenceCacheEquivalenceCostTests {
         }
 
         let few = await cost(tracking: 10)
-        let many = await cost(tracking: SMB.ReferenceCache.entryLimit)
+        let many = await cost(tracking: SMBReferenceCache.entryLimit)
 
         // Generous, so that a busy machine does not fail it: a scan of every tracked file per change costs far more.
         #expect(many < few * 20 + .milliseconds(200), "\(many) with every file tracked, \(few) with ten")

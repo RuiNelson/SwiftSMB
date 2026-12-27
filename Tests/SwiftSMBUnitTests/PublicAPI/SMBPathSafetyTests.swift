@@ -2,12 +2,12 @@
 import Testing
 
 struct SMBPathSafetyTests {
-    typealias Validation = SMB.Configuration.PathValidation
+    typealias Validation = SMBConfiguration.PathValidation
 
     static let allValidations = Validation.allCases
 
     static func validate(_ path: String, _ validation: Validation) throws -> String {
-        try SMB.validatePath(path, operation: .smb2Open, validation: validation)
+        try SMBPathValidation.validatePath(path, operation: .smb2Open, validation: validation)
     }
 
     /// Whether the two strings have the same Unicode scalars. `String.==` treats canonically equivalent spellings, such
@@ -16,7 +16,7 @@ struct SMBPathSafetyTests {
         lhs.unicodeScalars.elementsEqual(rhs.unicodeScalars)
     }
 
-    static func rejection(_ component: String) -> SMB.Error {
+    static func rejection(_ component: String) -> SMBError {
         .invalidArgument(cause: .invalidPathComponent(component), onOperation: .smb2Open)
     }
 
@@ -25,8 +25,8 @@ struct SMBPathSafetyTests {
         let character = try String(#require(Unicode.Scalar(scalar)))
         let path = "dir/file\(character)suffix.txt"
 
-        #expect(throws: SMB.Error.self) {
-            try SMB.validatePath(path, operation: .smb2Unlink, validation: validation)
+        #expect(throws: SMBError.self) {
+            try SMBPathValidation.validatePath(path, operation: .smb2Unlink, validation: validation)
         }
     }
 
@@ -52,14 +52,14 @@ struct SMBPathSafetyTests {
             try Self.validate(path, validation)
         }
         #expect(throws: Self.rejection("..")) {
-            try SMB.validatePath(path, operation: .smb2Open, allowRoot: true, validation: validation)
+            try SMBPathValidation.validatePath(path, operation: .smb2Open, allowRoot: true, validation: validation)
         }
     }
 
     @Test("a path that resolves to the share root is the root", arguments: ["a/..", "/a/b/../..", ".", "/", "//./"])
     func resolvesToRoot(_ path: String) throws {
-        #expect(try SMB.validatePath(path, operation: .smb2Open, allowRoot: true, validation: .smb) == "")
-        #expect(throws: SMB.Error.invalidArgument(cause: .pathMustNotBeEmpty, onOperation: .smb2Open)) {
+        #expect(try SMBPathValidation.validatePath(path, operation: .smb2Open, allowRoot: true, validation: .smb) == "")
+        #expect(throws: SMBError.invalidArgument(cause: .pathMustNotBeEmpty, onOperation: .smb2Open)) {
             try Self.validate(path, .smb)
         }
     }
@@ -130,7 +130,7 @@ struct SMBPathSafetyTests {
         #expect(try Self.validate(fitting, validation) == fitting)
 
         let overlong = fitting + "b"
-        #expect(throws: SMB.Error.invalidArgument(cause: .pathTooLong(32761), onOperation: .smb2Open)) {
+        #expect(throws: SMBError.invalidArgument(cause: .pathTooLong(32761), onOperation: .smb2Open)) {
             try Self.validate(overlong, validation)
         }
     }

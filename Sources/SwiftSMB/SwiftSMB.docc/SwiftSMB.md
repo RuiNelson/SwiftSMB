@@ -17,21 +17,21 @@ and no C pointers to manage.
 ```swift
 import SwiftSMB
 
-let server = SMB.Server(host: "RASPBERRYPI.local")
-let credentials = SMB.Credentials(user: "Anna", password: "1987")
+let server = SMBLocation(host: "RASPBERRYPI.local")
+let credentials = SMBCredentials(user: "Anna", password: "1987")
 
-let shares = try await SMB.listShares(server: server, credentials: credentials)
+let shares = try await SMBClient.listShares(server, credentials: credentials)
 
-let connection = try await SMB.connect(server: server, credentials: credentials, share: "Documents")
-defer { try? await connection.disconnect() }
+let connection = try await SMBClient(server, share: "Documents", credentials: credentials)
+defer { try? await connection.close() }
 
-for entry in try await connection.listDirectory(at: "Anna/Inbox") {
+for entry in try await connection.listDirectory(path: "Anna/Inbox") {
     print(entry.name, entry.stat.size)
 }
 ```
 
-Everything that talks to the server is `async` and cancellable. The handles (``SMB/Connection``, ``SMB/File``,
-``SMB/Directory``, ``SMB/NotifyWatcher``) are `Sendable`, and the library runs on macOS, iOS, tvOS, watchOS, visionOS,
+Everything that talks to the server is `async` and cancellable. The handles (``SMBClient``, ``SMBFile``,
+``SMBDirectory``, ``SMBNotifyWatcher``) are `Sendable`, and the library runs on macOS, iOS, tvOS, watchOS, visionOS,
 Linux, Android, and Windows.
 
 Two optional products build on the core library, and have documentation of their own:
@@ -59,72 +59,87 @@ downloading the image.
 
 ### Entry points
 
-- ``SMB``
-- ``SMB/listShares(server:credentials:configuration:includeHidden:detail:)``
-- ``SMB/connect(server:credentials:share:configuration:)``
-- ``SMB/parseURL(_:)``
+- ``SMBClient``
+- ``SMBClient/listShares(_:credentials:configuration:includeHidden:detail:)``
+- ``SMBClient/init(_:share:credentials:configuration:)``
+- ``SMBClient/parseURL(_:)``
+- ``SMBClientProtocol``
+- ``SMBFileProtocol``
+- ``SMBClientWithCache``
 
 ### Servers, shares, and connections
 
-- ``SMB/Server``
-- ``SMB/Credentials``
-- ``SMB/Configuration``
-- ``SMB/Share``
-- ``SMB/ParsedURL``
-- ``SMB/Connection``
-- ``SMB/KeepAliveConfiguration``
-- ``SMB/KeepAliveProblem``
+- ``SMBLocation``
+- ``SMBCredentials``
+- ``SMBConfiguration``
+- ``SMBShare``
+- ``SMBParsedURL``
+- ``SMBKeepAliveConfiguration``
+- ``SMBKeepAliveProblem``
 
 ### Files and directories
 
-- ``SMB/File``
-- ``SMB/Directory``
-- ``SMB/DirectoryEntry``
-- ``SMB/Stat``
-- ``SMB/FilesystemStat``
-- ``SMB/FileAttributes``
-- ``SMB/NodeType``
-- ``SMB/ItemExistence``
-- ``SMB/FileCompareScan``
-- ``SMB/Offset``
+- ``SMBFile``
+- ``SMBDirectory``
+- ``SMBDirectoryEntry``
+- ``SMBStat``
+- ``SMBFilesystemStat``
+- ``SMBFileAttributes``
+- ``SMBNodeType``
+- ``SMBItemExistence``
+- ``SMBFileCompareScan``
+- ``SMBOpenFlags``
+- ``SMBSeekOrigin``
+- ``SMBLockMode``
+- ``SMBOpLock``
+- ``SMBLeaseState``
+- ``SMBOpLockBreak``
+- ``SMBOpLockBreaks``
+- ``FileOffset``
+- ``FileSize``
+
+### Transferring files
+
+- ``SMBTransferProgress``
+- ``SMBFileTransferErrors``
 
 ### Watching for changes
 
-- ``SMB/NotifyWatcher``
-- ``SMB/NotifyChange``
-- ``SMB/NotifyFilter``
-- ``SMB/NotifyOptions``
+- ``SMBNotifyWatcher``
+- ``SMBNotifyChange``
+- ``SMBNotifyFilter``
+- ``SMBNotifyOptions``
 
 ### Caching reads
 
-- ``SMB/ReferenceCache``
-- ``SMB/InMemoryCacheStorage``
-- ``SMB/BlockLevelReadCache``
-- ``SMB/CacheStorage``
-- ``SMB/CacheFileID``
-- ``SMB/CacheRequestID``
-- ``SMB/CachedStat``
-- ``SMB/CacheBlockSource``
+- ``SMBReferenceCache``
+- ``SMBInMemoryCacheStorage``
+- ``SMBBlockLevelReadCache``
+- ``SMBCacheStorage``
+- ``SMBCacheFileID``
+- ``SMBCacheRequestID``
+- ``SMBCachedStat``
+- ``SMBCacheBlockSource``
 
 ### Security and negotiation
 
-- ``SMB/Dialect``
-- ``SMB/NegotiatedDialect``
-- ``SMB/AuthenticationMethod``
-- ``SMB/SecurityMode``
-- ``SMB/SecurityDescriptor``
-- ``SMB/SecurityIdentifier``
-- ``SMB/AccessControlList``
-- ``SMB/AccessControlEntry``
-- ``SMB/AccessMask``
+- ``SMBDialect``
+- ``SMBNegotiatedDialect``
+- ``SMBAuthenticationMethod``
+- ``SMBSecurityMode``
+- ``SMBSecurityDescriptor``
+- ``SMBSecurityIdentifier``
+- ``SMBAccessControlList``
+- ``SMBAccessControlEntry``
+- ``SMBAccessMask``
 
 ### Errors
 
-- ``SMB/Error``
-- ``SMB/SMBStatus``
-- ``SMB/SMBStatusSeverity``
+- ``SMBError``
+- ``SMBStatus``
+- ``SMBStatusSeverity``
 
 ### Library information
 
-- ``SMB/libsmb2Version``
-- ``SMB/LibraryVersion``
+- ``SMBClient/libsmb2Version``
+- ``SMBLibraryVersion``

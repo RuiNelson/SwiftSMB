@@ -13,7 +13,7 @@ Add SwiftSMB to your package dependencies:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "5.4.0"),
+    .package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "6.0.0"),
 ]
 ```
 
@@ -34,7 +34,7 @@ Then add the products you need to your target:
 use it never resolve or fetch EXIFKit. Enable it on the dependency:
 
 ```swift
-.package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "5.4.0", traits: ["EXIFKit"])
+.package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "6.0.0", traits: ["EXIFKit"])
 ```
 
 In Xcode, choose **File ▸ Add Package Dependencies…**, enter the repository URL, and add the products to your target.
@@ -55,38 +55,37 @@ Every operation that talks to the server is `async`, so call it from an asynchro
 import Foundation
 import SwiftSMB
 
-let server = SMB.Server(host: "RASPBERRYPI.local") // An IP address or a host name.
-let credentials = SMB.Credentials(user: "Anna", password: "1987")
+let server = SMBLocation(host: "RASPBERRYPI.local") // An IP address or a host name.
+let credentials = SMBCredentials(user: "Anna", password: "1987")
 
 // 1. Discover what the server shares.
-let shares = try await SMB.listShares(server: server, credentials: credentials)
+let shares = try await SMBClient.listShares(server, credentials: credentials)
 print(shares.map(\.name))
 
 // 2. Connect to one of the shares.
-let connection = try await SMB.connect(server: server, credentials: credentials, share: "Documents")
-defer { try? await connection.disconnect() }
+let connection = try await SMBClient(server, share: "Documents", credentials: credentials)
+defer { try? await connection.close() }
 
 // 3. Work with its files.
-for entry in try await connection.listDirectory(at: "Anna/Inbox") {
+for entry in try await connection.listDirectory(path: "Anna/Inbox") {
     print("\(entry.name): \(entry.stat.size) bytes")
 }
 ```
 
-``SMB/listShares(server:credentials:configuration:includeHidden:detail:)`` connects, asks for the disk shares, and
-disconnects before returning. ``SMB/connect(server:credentials:share:configuration:)`` opens a ``SMB/Connection`` to one
-of them.
+``SMBClient/listShares(_:credentials:configuration:includeHidden:detail:)`` connects, asks for the disk shares, and
+disconnects before returning. ``SMBClient/init(_:share:credentials:configuration:)`` connects to one of them.
 
 ### Paths
 
 Paths are relative to the root of the share. They use forward slashes and no leading `/`, whatever the server's
 operating system, and the library checks them before they are sent. The root of the share is the empty string, which
-is the default for ``SMB/Connection/listDirectory(at:)``.
+is the default for ``SMBClient/listDirectory(path:)``.
 
 ### Concurrency
 
 The handles are `Sendable` and the library is built with strict concurrency checking. Operations on one
-``SMB/Connection`` run one at a time, in the order they were requested; to run work in parallel, open more connections
-with ``SMB/Connection/fork()``. Cancelling a task stops the operation it is running, and
+``SMBClient`` run one at a time, in the order they were requested; to run work in parallel, open more connections
+with ``SMBClient/fork()``. Cancelling a task stops the operation it is running, and
 long operations such as transfers check for cancellation between blocks.
 
 ## Where to go next

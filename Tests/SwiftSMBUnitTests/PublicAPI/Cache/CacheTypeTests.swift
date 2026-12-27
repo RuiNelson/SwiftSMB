@@ -6,10 +6,10 @@ import Testing
 struct CacheIdentifierTests {
     @Test("request identifiers never repeat, even when made concurrently")
     func requestIDsAreUnique() async {
-        let ids = await withTaskGroup(of: [SMB.CacheRequestID].self) { group in
+        let ids = await withTaskGroup(of: [SMBCacheRequestID].self) { group in
             for _ in 0 ..< 8 {
                 group.addTask {
-                    (0 ..< 1000).map { _ in SMB.CacheRequestID() }
+                    (0 ..< 1000).map { _ in SMBCacheRequestID() }
                 }
             }
             return await group.reduce(into: []) { $0 += $1 }
@@ -20,10 +20,10 @@ struct CacheIdentifierTests {
 
     @Test("file identifiers never repeat, even when made concurrently")
     func fileIDsAreUnique() async {
-        let ids = await withTaskGroup(of: [SMB.CacheFileID].self) { group in
+        let ids = await withTaskGroup(of: [SMBCacheFileID].self) { group in
             for _ in 0 ..< 8 {
                 group.addTask {
-                    (0 ..< 1000).map { _ in SMB.CacheFileID() }
+                    (0 ..< 1000).map { _ in SMBCacheFileID() }
                 }
             }
             return await group.reduce(into: []) { $0 += $1 }
@@ -34,14 +34,14 @@ struct CacheIdentifierTests {
 
     @Test("an identifier equals only itself")
     func identifierEquality() {
-        let request = SMB.CacheRequestID()
+        let request = SMBCacheRequestID()
         let copy = request
         #expect(request == copy)
-        #expect(request != SMB.CacheRequestID())
+        #expect(request != SMBCacheRequestID())
 
-        let file = SMB.CacheFileID()
+        let file = SMBCacheFileID()
         #expect(file == file)
-        #expect(file != SMB.CacheFileID())
+        #expect(file != SMBCacheFileID())
     }
 
     @Test("the counter hands out increasing values")
@@ -54,11 +54,11 @@ struct CacheIdentifierTests {
 
     @Test("identifiers describe themselves")
     func descriptions() {
-        #expect(SMB.CacheRequestID().debugDescription.hasPrefix("SMB.CacheRequestID("))
-        #expect(SMB.CacheFileID().debugDescription.hasPrefix("SMB.CacheFileID("))
-        #expect(SMB.CacheFileID().description.hasPrefix("CacheFileID("))
-        #expect(SMB.CacheBlockSource.download.debugDescription == "SMB.CacheBlockSource.download")
-        #expect(SMB.CachedStat.doesNotExist.debugDescription == "SMB.CachedStat.doesNotExist")
+        #expect(SMBCacheRequestID().debugDescription.hasPrefix("SMBCacheRequestID("))
+        #expect(SMBCacheFileID().debugDescription.hasPrefix("SMBCacheFileID("))
+        #expect(SMBCacheFileID().description.hasPrefix("CacheFileID("))
+        #expect(SMBCacheBlockSource.download.debugDescription == "SMBCacheBlockSource.download")
+        #expect(SMBCachedStat.doesNotExist.debugDescription == "SMBCachedStat.doesNotExist")
     }
 }
 
@@ -66,7 +66,7 @@ struct CacheIdentifierTests {
 struct ReferenceCacheConfigurationTests {
     @Test("defaults trust reports, keep uploads, and match paths exactly")
     func defaults() {
-        let configuration = SMB.ReferenceCache.Configuration()
+        let configuration = SMBReferenceCache.Configuration()
         #expect(configuration.keepsUploads)
         #expect(configuration.trustPolicy == .trustReports)
         #expect(configuration.revalidationInterval == 30)
@@ -77,10 +77,10 @@ struct ReferenceCacheConfigurationTests {
 
     @Test("checks against the server need a control connection")
     func controlConnection() {
-        #expect(SMB.ReferenceCache.Configuration(trustPolicy: .statOnServer).needsControlConnection)
-        #expect(SMB.ReferenceCache.Configuration(trustPolicy: .sampleBlocks(count: 4)).needsControlConnection)
+        #expect(SMBReferenceCache.Configuration(trustPolicy: .statOnServer).needsControlConnection)
+        #expect(SMBReferenceCache.Configuration(trustPolicy: .sampleBlocks(count: 4)).needsControlConnection)
         #expect(
-            !SMB.ReferenceCache.Configuration(
+            !SMBReferenceCache.Configuration(
                 metadata: .answer(for: 5, includingMissing: true),
                 pathMatching: .caseInsensitive
             ).needsControlConnection
@@ -90,28 +90,28 @@ struct ReferenceCacheConfigurationTests {
     @Test("sampling scans by bisection unless told otherwise")
     func sampleBlocksDefaultScan() {
         #expect(
-            SMB.ReferenceCache.TrustPolicy.sampleBlocks(count: 2)
+            SMBReferenceCache.TrustPolicy.sampleBlocks(count: 2)
                 == .sampleBlocks(count: 2, scan: .bisection)
         )
         #expect(
-            SMB.ReferenceCache.TrustPolicy.sampleBlocks(count: 2, scan: .startToEnd)
+            SMBReferenceCache.TrustPolicy.sampleBlocks(count: 2, scan: .startToEnd)
                 != .sampleBlocks(count: 2, scan: .bisection)
         )
     }
 
     @Test("valid configurations pass validation")
     func validation() {
-        SMB.ReferenceCache.Configuration(
+        SMBReferenceCache.Configuration(
             trustPolicy: .sampleBlocks(count: 1, scan: .endToStart),
             revalidationInterval: 0,
             metadata: .answer(for: 0, includingMissing: false)
         ).validate()
-        SMB.ReferenceCache.Configuration(revalidationInterval: nil).validate()
+        SMBReferenceCache.Configuration(revalidationInterval: nil).validate()
     }
 
     @Test("debug descriptions name every value")
     func debugDescription() {
-        let configuration = SMB.ReferenceCache.Configuration(
+        let configuration = SMBReferenceCache.Configuration(
             keepsUploads: false,
             trustPolicy: .sampleBlocks(count: 3, scan: .startToEnd),
             revalidationInterval: nil,
@@ -120,7 +120,7 @@ struct ReferenceCacheConfigurationTests {
         )
         #expect(
             configuration.debugDescription
-                == "SMB.ReferenceCache.Configuration(keepsUploads: false, trustPolicy: SMB.ReferenceCache.TrustPolicy.sampleBlocks(count: 3, scan: SMB.FileCompareScan.startToEnd), revalidationInterval: nil, metadata: SMB.ReferenceCache.MetadataPolicy.answer(for: 5.0, includingMissing: true), pathMatching: SMB.ReferenceCache.PathMatching.caseInsensitive)"
+                == "SMBReferenceCache.Configuration(keepsUploads: false, trustPolicy: SMBReferenceCache.TrustPolicy.sampleBlocks(count: 3, scan: SMBFileCompareScan.startToEnd), revalidationInterval: nil, metadata: SMBReferenceCache.MetadataPolicy.answer(for: 5.0, includingMissing: true), pathMatching: SMBReferenceCache.PathMatching.caseInsensitive)"
         )
     }
 }
@@ -128,11 +128,11 @@ struct ReferenceCacheConfigurationTests {
 @Suite("Cache: attaching to a connection")
 struct ConnectionCacheAttachmentTests {
     /// A connection around a context that never connected, which is all attaching needs.
-    private func makeConnection() throws -> SMB.Connection {
-        try SMB.Connection(
-            server: SMB.Server(host: "localhost"),
+    private func makeConnection() throws -> SMBClient {
+        try SMBClient(
+            server: SMBLocation(host: "localhost"),
             share: "share",
-            configuration: SMB.Configuration(),
+            configuration: SMBConfiguration(),
             credentials: nil,
             context: Bridge.createContext(),
             maxReadSize: 65536,
@@ -161,7 +161,7 @@ struct ConnectionCacheAttachmentTests {
         connection.detachCache()
         #expect(!connection.hasCacheAttached())
 
-        try? await connection.disconnect()
+        try? await connection.close()
     }
 
     @Test("disconnecting detaches the cache, and a disconnected connection takes none")
@@ -170,7 +170,7 @@ struct ConnectionCacheAttachmentTests {
         connection.attachCache(RecordingCache())
         #expect(connection.hasCacheAttached())
 
-        try? await connection.disconnect()
+        try? await connection.close()
         #expect(!connection.hasCacheAttached())
 
         connection.attachCache(RecordingCache())
@@ -182,7 +182,7 @@ struct ConnectionCacheAttachmentTests {
         let connection = try makeConnection()
         connection.attachCache(RecordingCache())
 
-        try? await connection.disconnectGracefully()
+        try? await connection.closeGracefully()
         #expect(!connection.hasCacheAttached())
     }
 
@@ -197,52 +197,52 @@ struct ConnectionCacheAttachmentTests {
         let second = try #require(connection.cacheAttachment)
         #expect(first.cache as? RecordingCache === second.cache as? RecordingCache)
 
-        try? await connection.disconnect()
+        try? await connection.close()
     }
 }
 
 /// A cache that answers nothing and records what it was told, to check that the protocol can be adopted.
-private actor RecordingCache: SMB.BlockLevelReadCache {
+private actor RecordingCache: SMBBlockLevelReadCache {
     private(set) var calls: [String] = []
 
     func storeBlock(
         _ data: Data,
         path: String,
         offset: UInt64,
-        source: SMB.CacheBlockSource,
-        request: SMB.CacheRequestID?
+        source: SMBCacheBlockSource,
+        request: SMBCacheRequestID?
     ) {
         calls.append("storeBlock(\(path), \(offset), \(data.count))")
     }
 
-    func retrieveBlock(path: String, offset: UInt64, upTo: Int, request: SMB.CacheRequestID) -> Data? {
+    func retrieveBlock(path: String, offset: UInt64, upTo: Int, request: SMBCacheRequestID) -> Data? {
         calls.append("retrieveBlock(\(path), \(offset), \(upTo))")
         return nil
     }
 
-    func storeStat(_ result: SMB.Stat?, path: String, request: SMB.CacheRequestID) {
+    func storeStat(_ result: SMBStat?, path: String, request: SMBCacheRequestID) {
         calls.append("storeStat(\(path))")
     }
 
-    func storeDirectoryListing(_ entries: [SMB.DirectoryEntry], path: String, request: SMB.CacheRequestID) {
+    func storeDirectoryListing(_ entries: [SMBDirectoryEntry], path: String, request: SMBCacheRequestID) {
         calls.append("storeDirectoryListing(\(path), \(entries.count))")
     }
 
-    func retrieveStat(path: String, request: SMB.CacheRequestID) -> SMB.CachedStat? {
+    func retrieveStat(path: String, request: SMBCacheRequestID) -> SMBCachedStat? {
         calls.append("retrieveStat(\(path))")
         return nil
     }
 
-    func retrieveDirectoryListing(path: String, request: SMB.CacheRequestID) -> [SMB.DirectoryEntry]? {
+    func retrieveDirectoryListing(path: String, request: SMBCacheRequestID) -> [SMBDirectoryEntry]? {
         calls.append("retrieveDirectoryListing(\(path))")
         return nil
     }
 
-    func beginRequest(_ request: SMB.CacheRequestID) {
+    func beginRequest(_ request: SMBCacheRequestID) {
         calls.append("beginRequest")
     }
 
-    func requestEnded(_ request: SMB.CacheRequestID) {
+    func requestEnded(_ request: SMBCacheRequestID) {
         calls.append("requestEnded")
     }
 

@@ -26,15 +26,16 @@
 
     @Section(title: "Upload a file") {
         @ContentAndMedia {
-            ``SMB/Connection/uploadFile(local:remote:from:options:maxBlockSize:makePath:atomic:continuation:)-(_,_,_,_,_,_,_,SMB.Connection.FileProgress)``
+            ``SMBClient/upload(from:to:resume:overwrite:atomic:makePath:maxBlockSize:continuation:)``
             copies a local file to the share.
         }
 
         @Steps {
             @Step {
                 Upload the file. By default the data goes to a temporary file next to the destination, which is
-                renamed into place when the transfer succeeds, so nobody ever sees a half-written `archive.bin`. With
-                `makePath: true`, missing folders on the way are created.
+                renamed into place when the transfer succeeds, so nobody ever sees a half-written `archive.bin`. Missing
+                folders on the way are created. A file that already exists is an error, unless you pass
+                `overwrite: true`, as here, so that you can run every step again.
 
                 The closure runs after each block with the bytes transferred so far and the total. Return `false` from
                 it to stop the transfer.
@@ -43,14 +44,14 @@
             }
 
             @Step {
-                The last two arguments are the speed of the latest block and the average speed, in bytes per second.
-                Combine them for a figure that is steady and still responsive.
+                The last two arguments are the size of the latest block and the seconds since the previous call. Divide
+                one by the other for the current speed.
 
                 @Code(name: "main.swift", file: transfer-2-2.swift)
             }
 
             @Step {
-                Make sure the file arrived intact. ``SMB/Connection/compareFiles(local:remote:scan:maximumBlockSize:minimumCoverage:)``
+                Make sure the file arrived intact. ``SMBClient/compareFiles(local:remote:scan:maximumBlockSize:minimumCoverage:)``
                 reads the local file and the remote one, block by block, and answers whether they are identical.
 
                 @Code(name: "main.swift", file: transfer-2-3.swift)
@@ -82,8 +83,8 @@
         @Steps {
             @Step {
                 Run the download in a task and cancel it. The transfer notices between blocks, removes its temporary
-                file, and throws `CancellationError`. Returning `false` from the closure also stops it, but the call
-                then returns normally.
+                file, and throws `CancellationError`. Returning `false` from the closure also stops it,
+                and throws ``SMBFileTransferErrors/transferCancelled``.
 
                 @Code(name: "main.swift", file: transfer-4-1.swift)
             }
@@ -104,8 +105,8 @@
 
         @Steps {
             @Step {
-                ``SMB/Connection/streamToRemote(remote:stream:length:from:options:maxBlockSize:makePath:atomic:continuation:)``
-                uploads an `InputStream`, and ``SMB/Connection/streamFromRemote(remote:stream:from:options:maxBlockSize:continuation:)``
+                ``SMBClient/upload(from:to:length:startFromFileOffset:overwrite:atomic:makePath:maxBlockSize:continuation:)``
+                uploads an `InputStream`, and ``SMBClient/download(from:to:startFromFileOffset:maxBlockSize:continuation:)``
                 downloads into an `OutputStream`. They open a stream that isn't open yet, and never close it: the stream
                 is yours.
 
@@ -159,8 +160,9 @@
             @Choice(isCorrect: false) {
                 The call returns normally, with the bytes transferred so far.
 
-                @Justification(reaction: "That is what returning `false` does.") {
-                    Returning `false` from the progress closure stops the transfer and returns normally.
+                @Justification(reaction: "A stopped transfer always throws.") {
+                    Returning `false` from the progress closure stops the transfer and throws
+                    ``SMBFileTransferErrors/transferCancelled``. No way of stopping it returns normally.
                 }
             }
 

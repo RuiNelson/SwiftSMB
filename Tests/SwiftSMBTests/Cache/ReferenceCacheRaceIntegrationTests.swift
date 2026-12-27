@@ -18,7 +18,7 @@ struct ReferenceCacheRaceIntegrationTests {
     static let other = Data(cachePayload(byteCount: 64 * 1024).reversed())
     static let marker = Data(repeating: 0xEE, count: 1000)
 
-    static let matchings: [SMB.ReferenceCache.PathMatching] = [.exact, .caseInsensitive]
+    static let matchings: [SMBReferenceCache.PathMatching] = [.exact, .caseInsensitive]
 
     // MARK: Reports held across changes
 
@@ -28,9 +28,9 @@ struct ReferenceCacheRaceIntegrationTests {
             let path = "\(connections.directory)/file.bin"
             try await writeRemote(connections.truth, path, Self.payload)
 
-            let reader = try await connections.connection.openFile(at: path)
+            let reader = try await connections.connection.openFile([.read], path: path)
             let gate = connections.gated.hold(.storeDownload, path: path)
-            let reading = Task { try await reader.read(upTo: 8192, atOffset: 0) }
+            let reading = Task { try await reader.pread(upTo: 8192, at: 0) }
             try await gate.waitUntilReached()
 
             try await overwriteRemote(connections.fork, path, at: 1000, with: Self.marker)
@@ -49,28 +49,28 @@ struct ReferenceCacheRaceIntegrationTests {
 
     @Test("a stat fetched before a delete, held until after it, is neither kept nor answered from")
     func statHeldAcrossADelete() async throws {
-        let configuration = SMB.ReferenceCache.Configuration(metadata: .answer(for: 60, includingMissing: true))
+        let configuration = SMBReferenceCache.Configuration(metadata: .answer(for: 60, includingMissing: true))
         try await withCachedConnections(configuration) { connections in
             let path = "\(connections.directory)/file.bin"
             try await writeRemote(connections.truth, path, Self.marker)
 
             let gate = connections.gated.hold(.storeStat, path: path)
             let connection = connections.connection
-            let statting = Task { try await connection.stat(at: path) }
+            let statting = Task { try await connection.stat(path: path) }
             try await gate.waitUntilReached()
 
-            try await connections.fork.removeFile(at: path)
+            try await connections.fork.deleteFile(path: path)
             gate.open()
             #expect(try await statting.value.size == UInt64(Self.marker.count))
 
-            #expect(try await connections.connection.itemExists(at: path) == .false)
-            #expect(try await connections.truth.itemExists(at: path) == .false)
+            #expect(try await connections.connection.itemExists(path: path) == .false)
+            #expect(try await connections.truth.itemExists(path: path) == .false)
         }
     }
 
     @Test("a listing fetched before a delete, held until after it, is neither kept nor answered from")
     func listingHeldAcrossADelete() async throws {
-        let configuration = SMB.ReferenceCache.Configuration(metadata: .answer(for: 60, includingMissing: true))
+        let configuration = SMBReferenceCache.Configuration(metadata: .answer(for: 60, includingMissing: true))
         try await withCachedConnections(configuration) { connections in
             let directory = connections.directory
             try await writeRemote(connections.truth, "\(directory)/deleted", Self.marker)
@@ -78,15 +78,15 @@ struct ReferenceCacheRaceIntegrationTests {
 
             let gate = connections.gated.hold(.storeDirectoryListing, path: directory)
             let connection = connections.connection
-            let listing = Task { try await connection.listDirectory(at: directory) }
+            let listing = Task { try await connection.listDirectory(path: directory) }
             try await gate.waitUntilReached()
 
-            try await connections.fork.removeFile(at: "\(directory)/deleted")
+            try await connections.fork.deleteFile(path: "\(directory)/deleted")
             gate.open()
             _ = try await listing.value
 
-            let after = try await connections.connection.listDirectory(at: directory)
-            let exists = try await connections.connection.itemExists(at: "\(directory)/deleted")
+            let after = try await connections.connection.listDirectory(path: directory)
+            let exists = try await connections.connection.itemExists(path: "\(directory)/deleted")
 
             #expect(Set(after.map(\.name)).subtracting([".", ".."]) == ["kept"])
             #expect(exists == .false)
@@ -99,15 +99,15 @@ struct ReferenceCacheRaceIntegrationTests {
             let path = "\(connections.directory)/file.bin"
             try await writeRemote(connections.truth, path, Self.payload)
 
-            let writer = try await connections.connection.openFile(at: path, accessMode: .readWrite)
-            try await writer.write(Self.marker, atOffset: 30000)
+            let writer = try await connections.connection.openFile([.read, .write], path: path)
+            try await writer.pwrite(Self.marker, at: 30000)
 
             // The final stat of the close is answered; its report waits while the file is cut short and grown back.
             let gate = connections.gated.hold(.storeStat, path: path)
             let closing = Task { try await writer.close() }
             try await gate.waitUntilReached()
-            try await connections.fork.truncateFile(at: path, toLength: 100)
-            try await connections.fork.truncateFile(at: path, toLength: UInt64(Self.payload.count))
+            try await connections.fork.truncateFile(path: path, toSize: 100)
+            try await connections.fork.truncateFile(path: path, toSize: UInt64(Self.payload.count))
             gate.open()
             try await closing.value
 
@@ -131,14 +131,14 @@ struct ReferenceCacheRaceIntegrationTests {
         try await withCachedConnections { connections in
             let path = "\(connections.directory)/file.bin"
             try await writeRemote(connections.truth, path, Self.payload)
-            let first = try await connections.connection.openFile(at: path, accessMode: .writeOnly)
-            let second = try await connections.fork.openFile(at: path, accessMode: .writeOnly)
+            let first = try await connections.connection.openFile([.write], path: path)
+            let second = try await connections.fork.openFile([.write], path: path)
 
             // The server takes the first write, whose report is held, then the second, over it.
             let gate = connections.gated.hold(.storeUpload, path: path)
-            let writing = Task { try await first.write(earlier, atOffset: 2000) }
+            let writing = Task { try await first.pwrite(earlier, at: 2000) }
             try await gate.waitUntilReached()
-            try await second.write(later, atOffset: 2000)
+            try await second.pwrite(later, at: 2000)
             gate.open()
             try await writing.value
             try await first.close()
@@ -156,7 +156,7 @@ struct ReferenceCacheRaceIntegrationTests {
         "two writes to the same bytes through handles opened under names that differ in case, reported in the other order",
         arguments: matchings
     )
-    func overlappingWritesThroughTwoSpellings(matching: SMB.ReferenceCache.PathMatching) async throws {
+    func overlappingWritesThroughTwoSpellings(matching: SMBReferenceCache.PathMatching) async throws {
         let earlier = Data(repeating: 0xA1, count: 1000)
         let later = Data(repeating: 0xB2, count: 1000)
 
@@ -166,13 +166,13 @@ struct ReferenceCacheRaceIntegrationTests {
             try await writeRemote(connections.truth, path, Self.payload)
 
             // Samba ignores case: one file, two handles.
-            let first = try await connections.connection.openFile(at: path, accessMode: .writeOnly)
-            let second = try await connections.fork.openFile(at: respelled, accessMode: .writeOnly)
+            let first = try await connections.connection.openFile([.write], path: path)
+            let second = try await connections.fork.openFile([.write], path: respelled)
 
             let gate = connections.gated.hold(.storeUpload, path: path)
-            let writing = Task { try await first.write(earlier, atOffset: 2000) }
+            let writing = Task { try await first.pwrite(earlier, at: 2000) }
             try await gate.waitUntilReached()
-            try await second.write(later, atOffset: 2000)
+            try await second.pwrite(later, at: 2000)
             gate.open()
             try await writing.value
             try await first.close()
@@ -197,11 +197,7 @@ struct ReferenceCacheRaceIntegrationTests {
             // Cached as it is now.
             _ = try await readRemote(connections.connection, path)
 
-            let appender = try await connections.connection.openFile(
-                at: path,
-                accessMode: .writeOnly,
-                options: [.append]
-            )
+            let appender = try await connections.connection.openFile([.write, .append], path: path)
             let gate = connections.gated.hold(.didAppend, path: path)
             let appending = Task { try await appender.write(Self.marker) }
             try await gate.waitUntilReached()
@@ -231,9 +227,9 @@ struct ReferenceCacheRaceIntegrationTests {
             // The server cuts the file short, then renames it. The cache hears of the rename first.
             let gate = connections.gated.hold(.invalidate, path: path)
             let connection = connections.connection
-            let truncating = Task { try await connection.truncateFile(at: path, toLength: 100) }
+            let truncating = Task { try await connection.truncateFile(path: path, toSize: 100) }
             try await gate.waitUntilReached()
-            try await connections.fork.move(from: path, to: renamed)
+            try await connections.fork.rename(from: path, to: renamed)
             gate.open()
             try await truncating.value
 
@@ -249,11 +245,11 @@ struct ReferenceCacheRaceIntegrationTests {
         "a size change under one spelling and a rename of its directory, reported in the other order",
         arguments: matchings
     )
-    func sizeChangeAndDirectoryRenameSpelledDifferently(matching: SMB.ReferenceCache.PathMatching) async throws {
+    func sizeChangeAndDirectoryRenameSpelledDifferently(matching: SMBReferenceCache.PathMatching) async throws {
         try await withCachedConnections(.init(pathMatching: matching)) { connections in
             let directory = "\(connections.directory)/inner"
             let moved = "\(connections.directory)/moved"
-            try await connections.truth.makeDirectory(at: directory)
+            try await connections.truth.createDirectory(path: directory)
             try await writeRemote(connections.truth, "\(directory)/file.bin", Self.payload)
             _ = try await readRemote(connections.connection, "\(directory)/file.bin")
 
@@ -262,9 +258,9 @@ struct ReferenceCacheRaceIntegrationTests {
             let respelled = "\(connections.directory)/INNER/file.bin"
             let gate = connections.gated.hold(.invalidate, path: respelled)
             let connection = connections.connection
-            let truncating = Task { try await connection.truncateFile(at: respelled, toLength: 100) }
+            let truncating = Task { try await connection.truncateFile(path: respelled, toSize: 100) }
             try await gate.waitUntilReached()
-            try await connections.fork.move(from: directory, to: moved)
+            try await connections.fork.rename(from: directory, to: moved)
             gate.open()
             try await truncating.value
 
@@ -278,23 +274,23 @@ struct ReferenceCacheRaceIntegrationTests {
 
     @Test("a stat of an open file that a size change overlapped is not answered from before the client invalidates it")
     func overlappedStatIsNotAnswered() async throws {
-        let configuration = SMB.ReferenceCache.Configuration(metadata: .answer(for: 60, includingMissing: false))
+        let configuration = SMBReferenceCache.Configuration(metadata: .answer(for: 60, includingMissing: false))
         try await withCachedConnections(configuration) { connections in
             let path = "\(connections.directory)/file.bin"
             try await writeRemote(connections.truth, path, Self.payload)
-            let handle = try await connections.connection.openFile(at: path, accessMode: .readWrite)
+            let handle = try await connections.connection.openFile([.read, .write], path: path)
 
             // The server answers the stat. Before its report reaches the cache, the file is cut to nothing.
             let report = connections.gated.hold(.storeStat, path: path)
-            let statting = Task { try await handle.stat() }
+            let statting = Task { try await handle.stat }
             try await report.waitUntilReached()
-            try await connections.fork.truncateFile(at: path, toLength: 0)
+            try await connections.fork.truncateFile(path: path, toSize: 0)
 
             // The report arrives, and the connection is about to invalidate what it now knows to be stale.
             let invalidation = connections.gated.hold(.invalidate, path: path)
             report.open()
             try await invalidation.waitUntilReached()
-            let answered = try await connections.fork.stat(at: path)
+            let answered = try await connections.fork.stat(path: path)
             invalidation.open()
             _ = try await statting.value
             try await handle.close()
@@ -307,8 +303,8 @@ struct ReferenceCacheRaceIntegrationTests {
         "a stat held while another spelling of the path is changed is neither kept nor answered from",
         arguments: matchings
     )
-    func statHeldAcrossAChangeByAnotherSpelling(matching: SMB.ReferenceCache.PathMatching) async throws {
-        let configuration = SMB.ReferenceCache.Configuration(
+    func statHeldAcrossAChangeByAnotherSpelling(matching: SMBReferenceCache.PathMatching) async throws {
+        let configuration = SMBReferenceCache.Configuration(
             metadata: .answer(for: 60, includingMissing: true),
             pathMatching: matching
         )
@@ -319,14 +315,14 @@ struct ReferenceCacheRaceIntegrationTests {
 
             let gate = connections.gated.hold(.storeStat, path: path)
             let connection = connections.connection
-            let statting = Task { try await connection.stat(at: path) }
+            let statting = Task { try await connection.stat(path: path) }
             try await gate.waitUntilReached()
-            try await connections.fork.truncateFile(at: respelled, toLength: 10)
+            try await connections.fork.truncateFile(path: respelled, toSize: 10)
             gate.open()
             _ = try await statting.value
 
-            #expect(try await connections.connection.stat(at: path).size == 10)
-            #expect(try await connections.connection.stat(at: respelled).size == 10)
+            #expect(try await connections.connection.stat(path: path).size == 10)
+            #expect(try await connections.connection.stat(path: respelled).size == 10)
             #expect(try await readRemote(connections.connection, path) == Self.payload.prefix(10))
         }
     }
@@ -338,22 +334,22 @@ struct ReferenceCacheRaceIntegrationTests {
         try await withCachedConnections { connections in
             let path = "\(connections.directory)/file.bin"
             try await writeRemote(connections.truth, path, Self.payload)
-            let writer = try await connections.connection.openFile(at: path, accessMode: .readWrite)
+            let writer = try await connections.connection.openFile([.read, .write], path: path)
 
             // Samba refuses to rename an open file: the connection reports the rename as failed, which may have
             // happened, and the file stops reporting.
             await #expect(throws: (any Error).self) {
-                try await connections.fork.move(from: path, to: "\(connections.directory)/moved.bin")
+                try await connections.fork.rename(from: path, to: "\(connections.directory)/moved.bin")
             }
             #expect(writer.cachePath == nil)
 
-            let reader = try await connections.connection.openFile(at: path)
-            let first = try await reader.read(upTo: Int64(Self.payload.count), atOffset: 0)
+            let reader = try await connections.connection.openFile([.read], path: path)
+            let first = try await reader.pread(upTo: Self.payload.count, at: 0)
 
-            try await writer.write(Self.marker, atOffset: 0)
+            try await writer.pwrite(Self.marker, at: 0)
             try await writer.close()
 
-            let second = try await reader.read(upTo: Int64(Self.payload.count), atOffset: 0)
+            let second = try await reader.pread(upTo: Self.payload.count, at: 0)
             try await reader.close()
             let held = try await readRemote(connections.truth, path)
 
@@ -368,18 +364,18 @@ struct ReferenceCacheRaceIntegrationTests {
         try await withCachedConnections { connections in
             let directory = "\(connections.directory)/inner"
             let path = "\(directory)/file.bin"
-            try await connections.truth.makeDirectory(at: directory)
+            try await connections.truth.createDirectory(path: directory)
             try await writeRemote(connections.truth, path, Self.payload)
-            let writer = try await connections.connection.openFile(at: path, accessMode: .readWrite)
-            _ = try await writer.read(upTo: Int64(Self.payload.count), atOffset: 0)
+            let writer = try await connections.connection.openFile([.read, .write], path: path)
+            _ = try await writer.pread(upTo: Self.payload.count, at: 0)
 
             await #expect(throws: (any Error).self) {
-                try await connections.connection.move(from: directory, to: "\(connections.directory)/moved")
+                try await connections.connection.rename(from: directory, to: "\(connections.directory)/moved")
             }
 
             _ = try await readRemote(connections.fork, path)
-            try await writer.write(Self.marker, atOffset: 5000)
-            let throughHandle = try await writer.read(upTo: 8192, atOffset: 4096)
+            try await writer.pwrite(Self.marker, at: 5000)
+            let throughHandle = try await writer.pread(upTo: 8192, at: 4096)
             try await writer.close()
 
             let cached = try await readRemote(connections.fork, path)
@@ -397,7 +393,7 @@ struct ReferenceCacheRaceIntegrationTests {
         "files whose names differ only in Unicode normalization are read as the two files they are",
         arguments: matchings
     )
-    func normalizationForms(matching: SMB.ReferenceCache.PathMatching) async throws {
+    func normalizationForms(matching: SMBReferenceCache.PathMatching) async throws {
         try await withCachedConnections(.init(pathMatching: matching)) { connections in
             let composed = "\(connections.directory)/caf\u{E9}.bin"
             let decomposed = "\(connections.directory)/cafe\u{301}.bin"
@@ -413,7 +409,7 @@ struct ReferenceCacheRaceIntegrationTests {
             #expect(try await readRemote(connections.connection, composed) == Self.payload)
             #expect(try await readRemote(connections.connection, decomposed) == Self.other)
             #expect(try await readRemote(connections.connection, composed) == Self.payload)
-            #expect(try await connections.connection.stat(at: decomposed).size == UInt64(Self.other.count))
+            #expect(try await connections.connection.stat(path: decomposed).size == UInt64(Self.other.count))
 
             // A change to one form drops what is cached of the other, which some shares take to be the same file, and
             // leaves the other as it is on this one.
@@ -430,7 +426,7 @@ struct ReferenceCacheRaceIntegrationTests {
         "names that differ only in case lead to one file, and a change under one is seen under the other",
         arguments: matchings
     )
-    func caseVariants(matching: SMB.ReferenceCache.PathMatching) async throws {
+    func caseVariants(matching: SMBReferenceCache.PathMatching) async throws {
         try await withCachedConnections(.init(pathMatching: matching)) { connections in
             let path = "\(connections.directory)/Photo.jpg"
             let lower = "\(connections.directory)/photo.JPG"
@@ -440,10 +436,10 @@ struct ReferenceCacheRaceIntegrationTests {
             #expect(try await readRemote(connections.connection, lower) == Self.payload)
 
             // Written under one spelling, by the fork, while a handle under the other stays open.
-            let reader = try await connections.connection.openFile(at: lower)
-            _ = try await reader.read(upTo: 8192, atOffset: 0)
+            let reader = try await connections.connection.openFile([.read], path: lower)
+            _ = try await reader.pread(upTo: 8192, at: 0)
             try await overwriteRemote(connections.fork, path, at: 100, with: Self.marker)
-            let throughHandle = try await reader.read(upTo: 8192, atOffset: 0)
+            let throughHandle = try await reader.pread(upTo: 8192, at: 0)
             try await reader.close()
 
             let expected = overwritten(Self.payload, at: 100, with: Self.marker)
@@ -453,13 +449,13 @@ struct ReferenceCacheRaceIntegrationTests {
 
             // A rename that changes only the case of the name.
             let respelled = "\(connections.directory)/PHOTO.jpg"
-            try await connections.connection.move(from: path, to: respelled)
-            let listed = try await connections.connection.listDirectory(at: connections.directory)
+            try await connections.connection.rename(from: path, to: respelled)
+            let listed = try await connections.connection.listDirectory(path: connections.directory)
             #expect(listed.map(\.name).contains("PHOTO.jpg"))
             #expect(try await readRemote(connections.connection, respelled) == expected)
             #expect(try await readRemote(connections.connection, path) == expected)
 
-            try await connections.fork.truncateFile(at: lower, toLength: 10)
+            try await connections.fork.truncateFile(path: lower, toSize: 10)
             #expect(try await readRemote(connections.connection, respelled) == expected.prefix(10))
             #expect(try await readRemote(connections.connection, path) == expected.prefix(10))
         }
@@ -469,15 +465,15 @@ struct ReferenceCacheRaceIntegrationTests {
         "a rename to the very path it was given, which respells the name the share kept, is not hidden by a listing",
         arguments: matchings
     )
-    func renameToTheSamePath(matching: SMB.ReferenceCache.PathMatching) async throws {
-        let configuration = SMB.ReferenceCache.Configuration(
+    func renameToTheSamePath(matching: SMBReferenceCache.PathMatching) async throws {
+        let configuration = SMBReferenceCache.Configuration(
             metadata: .answer(for: 60, includingMissing: true),
             pathMatching: matching
         )
         try await withCachedConnections(configuration) { connections in
             try await writeRemote(connections.truth, "\(connections.directory)/Photo.jpg", Self.marker)
-            func names(_ connection: SMB.Connection) async throws -> [[Unicode.Scalar]] {
-                try await connection.listDirectory(at: connections.directory)
+            func names(_ connection: SMBClient) async throws -> [[Unicode.Scalar]] {
+                try await connection.listDirectory(path: connections.directory)
                     .map { Array($0.name.unicodeScalars) }
                     .filter { $0 != ["."] && $0 != [".", "."] }
             }
@@ -485,7 +481,7 @@ struct ReferenceCacheRaceIntegrationTests {
 
             // Samba keeps the name as created; a rename to the path as given takes the case it is given in.
             let path = "\(connections.directory)/photo.jpg"
-            try await connections.connection.move(from: path, to: path)
+            try await connections.connection.rename(from: path, to: path)
 
             let held = try await names(connections.truth)
             #expect(try await names(connections.connection) == held)

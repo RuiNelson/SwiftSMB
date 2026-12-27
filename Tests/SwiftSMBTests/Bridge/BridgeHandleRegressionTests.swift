@@ -10,7 +10,7 @@ struct BridgeHandleRegressionTests {
             let directory = try await Bridge.openDir(context: context, path: "")
             defer { try? await Bridge.closeDir(context: context, directory: directory) }
             #expect(try await Bridge.tellDir(context: context, directory: directory) == 0)
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.seekDir(context: context, directory: directory, location: -1)
             }
             #expect(try await Bridge.tellDir(context: context, directory: directory) == 0)
@@ -76,17 +76,17 @@ struct BridgeHandleRegressionTests {
         try await withPublicShare { context in
             let file = try await Bridge.open(context: context, path: TestContent.helloPath)
             defer { try? await Bridge.close(context: context, file: file) }
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.seek(context: context, file: file, offset: -1, whence: SEEK_CUR)
             }
             #expect(try await Bridge.seek(context: context, file: file, offset: 0, whence: SEEK_CUR) == 0)
             #expect(try await Bridge.read(context: context, file: file, count: 1) == Data([TestContent.helloBytes[0]]))
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.seek(context: context, file: file, offset: -100, whence: SEEK_END)
             }
             #expect(try await Bridge.seek(context: context, file: file, offset: 0, whence: SEEK_CUR) == 1)
             _ = try await Bridge.seek(context: context, file: file, offset: Int64.max, whence: SEEK_SET)
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.seek(context: context, file: file, offset: 1, whence: SEEK_CUR)
             }
             #expect(try await Bridge

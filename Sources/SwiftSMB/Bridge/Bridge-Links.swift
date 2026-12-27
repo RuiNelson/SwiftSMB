@@ -29,7 +29,7 @@ extension Bridge {
         bufferSize: Int = 4096
     ) throws -> String {
         guard bufferSize > 0 else {
-            throw SMB.Error.invalidArgument(
+            throw SMBError.invalidArgument(
                 cause: .bufferSizeMustBeGreaterThanZero,
                 onOperation: .smb2Readlink
             )
@@ -42,12 +42,12 @@ extension Bridge {
         let status = path.withCString { smb2_readlink_async(context.raw, $0, readLinkCallback, callbackData) }
         guard status == 0 else {
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: "smb2_readlink", status: status)
+            throw SMBError.fromBridge(context, operation: "smb2_readlink", status: status)
         }
         try serviceUntilFinished(context: context, state: state)
         try check(state.status, context: context, operation: "smb2_readlink")
         guard let destination = state.destination else {
-            throw SMB.Error.unknown(operation: "smb2_readlink", message: "Server returned no link destination")
+            throw SMBError.unknown(operation: "smb2_readlink", message: "Server returned no link destination")
         }
         return .init(decoding: destination.utf8.prefix(bufferSize), as: UTF8.self)
     }
@@ -85,7 +85,7 @@ extension Bridge {
         // UTF-16. libsmb2 prefixes an absolute substitute name with `\??\` (4 more code units).
         let nameBytes = destination.utf16.count * 2
         guard 12 + 2 * nameBytes + 8 <= Int(UInt16.max) else {
-            throw SMB.Error.posix(
+            throw SMBError.posix(
                 code: POSIXErrorCode.ENAMETOOLONG.rawValue,
                 operation: "smb2_symlink",
                 message: "Link destination is too long"
@@ -110,7 +110,7 @@ extension Bridge {
         }
         guard status == 0 else {
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: "smb2_symlink", status: status)
+            throw SMBError.fromBridge(context, operation: "smb2_symlink", status: status)
         }
         try serviceUntilFinished(context: context, state: state)
         try check(state.status, context: context, operation: "smb2_symlink")

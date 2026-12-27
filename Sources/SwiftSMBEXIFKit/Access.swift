@@ -19,9 +19,9 @@
         ///   - format: The image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for the read.
         /// - Returns: The image's metadata.
-        /// - Throws: `SMB.Error`, or EXIFKit's `FileAccessError` and parsing errors.
+        /// - Throws: `SMBError`, or EXIFKit's `FileAccessError` and parsing errors.
         static func read(
-            file: SMB.File,
+            file: any SMBFileProtocol,
             format: ImageFormat? = nil,
             options: ReadOptions = ReadOptions(readAheadBytes: 128 * 1024)
         ) async throws -> TIFFStructure {
@@ -33,7 +33,7 @@
         /// EXIFKit plans and validates the whole edit before touching `destination`, then truncates it, writes the new
         /// image from the start, copying every byte of `source` that is not metadata, and flushes it: editing a remote
         /// image reads all of it once. An I/O failure or cancellation can leave a partial image in `destination`. To
-        /// replace a file safely, use ``SwiftSMB/SMB/Connection/writeImageMetadata(_:at:to:format:options:)``.
+        /// replace a file safely, use ``SwiftSMB/SMBClientProtocol/writeImageMetadata(_:path:to:format:options:)``.
         ///
         /// - Parameters:
         ///   - metadata: The metadata to write, usually read from `source` and then changed. The handle it was read
@@ -44,11 +44,11 @@
         ///   - format: The source's image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for reading the source.
         /// - Throws: ``SMBFileHandleForEXIFKitError/sameSourceAndDestination`` when `source` and `destination` are the
-        /// same handle, `SMB.Error`, or EXIFKit's errors, such as for an edit the format cannot hold.
+        /// same handle, `SMBError`, or EXIFKit's errors, such as for an edit the format cannot hold.
         static func write(
             _ metadata: TIFFStructure,
-            from source: SMB.File,
-            to destination: SMB.File,
+            from source: any SMBFileProtocol,
+            to destination: any SMBFileProtocol,
             format: ImageFormat? = nil,
             options: ReadOptions = ReadOptions(readAheadBytes: 128 * 1024)
         ) async throws {
@@ -76,10 +76,10 @@
         ///   - format: The source's image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for reading the source.
         /// - Throws: ``SMBFileHandleForEXIFKitError/sameSourceAndDestination`` when `source` and `destination` are the
-        /// same handle, `SMB.Error`, or EXIFKit's errors.
+        /// same handle, `SMBError`, or EXIFKit's errors.
         static func strip(
-            from source: SMB.File,
-            to destination: SMB.File,
+            from source: any SMBFileProtocol,
+            to destination: any SMBFileProtocol,
             format: ImageFormat? = nil,
             options: ReadOptions = ReadOptions(readAheadBytes: 128 * 1024)
         ) async throws {
@@ -95,7 +95,7 @@
         }
     }
 
-    public extension SMB.File {
+    public extension SMBFileProtocol {
         /// Reads the metadata of the image in this remote file.
         ///
         /// The same as `EXIFKit.read(file:format:options:)` with this file handle, which the returned structure keeps
@@ -105,7 +105,7 @@
         ///   - format: The image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for the read.
         /// - Returns: The image's metadata.
-        /// - Throws: `SMB.Error`, or EXIFKit's `FileAccessError` and parsing errors.
+        /// - Throws: `SMBError`, or EXIFKit's `FileAccessError` and parsing errors.
         func imageMetadata(
             format: ImageFormat? = nil,
             options: ReadOptions = ReadOptions(readAheadBytes: 128 * 1024)
@@ -123,10 +123,10 @@
         ///   - format: This file's image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for reading this file.
         /// - Throws: ``SMBFileHandleForEXIFKitError/sameSourceAndDestination`` when `destination` is this handle,
-        /// `SMB.Error`, or EXIFKit's errors.
+        /// `SMBError`, or EXIFKit's errors.
         func writeImageMetadata(
             _ metadata: TIFFStructure,
-            to destination: SMB.File,
+            to destination: any SMBFileProtocol,
             format: ImageFormat? = nil,
             options: ReadOptions = ReadOptions(readAheadBytes: 128 * 1024)
         ) async throws {
@@ -142,9 +142,9 @@
         ///   - format: This file's image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for reading this file.
         /// - Throws: ``SMBFileHandleForEXIFKitError/sameSourceAndDestination`` when `destination` is this handle,
-        /// `SMB.Error`, or EXIFKit's errors.
+        /// `SMBError`, or EXIFKit's errors.
         func removeImageMetadata(
-            to destination: SMB.File,
+            to destination: any SMBFileProtocol,
             format: ImageFormat? = nil,
             options: ReadOptions = ReadOptions(readAheadBytes: 128 * 1024)
         ) async throws {
@@ -152,7 +152,7 @@
         }
     }
 
-    public extension SMB.Connection {
+    public extension SMBClientProtocol {
         /// Opens a remote image read-only, reads its metadata, and closes the file.
         ///
         /// The file is closed before this returns, also when reading fails. The embedded thumbnail, if the image has
@@ -164,14 +164,14 @@
         ///   - format: The image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for the read; see `EXIFKit.read(file:format:options:)`.
         /// - Returns: The image's metadata.
-        /// - Throws: `SMB.Error`, for example when the file doesn't exist, or EXIFKit's `FileAccessError` and parsing
+        /// - Throws: `SMBError`, for example when the file doesn't exist, or EXIFKit's `FileAccessError` and parsing
         /// errors.
         func imageMetadata(
-            at path: String,
+            path: String,
             format: ImageFormat? = nil,
             options: ReadOptions = ReadOptions(readAheadBytes: 128 * 1024)
         ) async throws -> TIFFStructure {
-            let file = try await openFile(at: path)
+            let file = try await openFile([.read], path: path)
             let metadata: TIFFStructure
             do {
                 metadata = try await file.imageMetadata(format: format, options: options).loadingThumbnail()
@@ -194,25 +194,25 @@
         /// image.
         ///
         /// ```swift
-        /// var metadata = try await connection.imageMetadata(at: "Photos/IMG_0001.JPG")
+        /// var metadata = try await connection.imageMetadata(path: "Photos/IMG_0001.JPG")
         /// metadata.ifd0.set(tagID: Tag.artist, value: .ascii("Photographer"))
-        /// try await connection.writeImageMetadata(metadata, at: "Photos/IMG_0001.JPG")
+        /// try await connection.writeImageMetadata(metadata, path: "Photos/IMG_0001.JPG")
         /// ```
         ///
         /// - Parameters:
         ///   - metadata: The metadata to write. EXIFKit copies the embedded thumbnail from the handle the metadata was
         /// read from, so keep that handle open, unless the metadata holds its thumbnail, as metadata from
-        /// ``imageMetadata(at:format:options:)`` or `loadingThumbnail()` does.
+        /// ``imageMetadata(path:format:options:)`` or `loadingThumbnail()` does.
         ///   - path: The path of the image, relative to the share root.
         ///   - destinationPath: Where to put the new image, replacing any file there, or `nil` to replace the image at
         /// `path`.
         ///   - format: The image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for reading the image.
-        /// - Throws: `SMB.Error`, for example when a path is invalid or the destination is a directory, or EXIFKit's
+        /// - Throws: `SMBError`, for example when a path is invalid or the destination is a directory, or EXIFKit's
         /// errors, such as for an edit the format cannot hold.
         func writeImageMetadata(
             _ metadata: TIFFStructure,
-            at path: String,
+            path: String,
             to destinationPath: String? = nil,
             format: ImageFormat? = nil,
             options: ReadOptions = ReadOptions(readAheadBytes: 128 * 1024)
@@ -224,7 +224,7 @@
 
         /// Removes the EXIF metadata of a remote image, in place or into another file.
         ///
-        /// Like ``writeImageMetadata(_:at:to:format:options:)``, the new image goes through a temporary file that is
+        /// Like ``writeImageMetadata(_:path:to:format:options:)``, the new image goes through a temporary file that is
         /// renamed over the destination.
         ///
         /// - Parameters:
@@ -233,9 +233,9 @@
         /// `path`.
         ///   - format: The image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for reading the image.
-        /// - Throws: `SMB.Error`, or EXIFKit's errors.
+        /// - Throws: `SMBError`, or EXIFKit's errors.
         func removeImageMetadata(
-            at path: String,
+            path: String,
             to destinationPath: String? = nil,
             format: ImageFormat? = nil,
             options: ReadOptions = ReadOptions(readAheadBytes: 128 * 1024)
@@ -246,7 +246,7 @@
         }
     }
 
-    private extension SMB.Connection {
+    private extension SMBClientProtocol {
         /// Opens the image at `sourcePath`, lets `edit` write the new image into a temporary file next to
         /// `destinationPath`, and renames the temporary file over `destinationPath`.
         ///
@@ -254,16 +254,16 @@
         func replaceImage(
             at destinationPath: String,
             with sourcePath: String,
-            _ edit: (_ source: SMB.File, _ temporary: SMB.File) async throws -> Void
+            _ edit: (_ source: any SMBFileProtocol, _ temporary: any SMBFileProtocol) async throws -> Void
         ) async throws {
             let temporaryPath = try Self.siblingPath(of: destinationPath, suffix: "tmp")
 
-            let source = try await openFile(at: sourcePath)
-            var openSource: SMB.File? = source
-            var temporary: SMB.File?
+            let source = try await openFile([.read], path: sourcePath)
+            var openSource: any SMBFileProtocol? = source
+            var temporary: any SMBFileProtocol?
             var createdTemporary = false
             do {
-                let file = try await openFile(at: temporaryPath, accessMode: .readWrite, options: [.create, .exclusive])
+                let file = try await openFile([.read, .write, .create, .exclusive], path: temporaryPath)
                 temporary = file
                 createdTemporary = true
 
@@ -280,7 +280,7 @@
                 try? await temporary?.close()
                 try? await openSource?.close()
                 if createdTemporary {
-                    try? await removeFile(at: temporaryPath)
+                    try? await deleteFile(path: temporaryPath)
                 }
                 throw error
             }
@@ -293,33 +293,33 @@
         /// fail.
         func moveReplacing(from sourcePath: String, to destinationPath: String) async throws {
             let backup: String?
-            switch try await itemExists(at: destinationPath) {
+            switch try await itemExists(path: destinationPath) {
             case .file, .link:
                 let path = try Self.siblingPath(of: destinationPath, suffix: "bak")
-                try await move(from: destinationPath, to: path)
+                try await rename(from: destinationPath, to: path)
                 backup = path
             case .false, .directory, .other:
                 backup = nil
             }
 
             do {
-                try await move(from: sourcePath, to: destinationPath)
+                try await rename(from: sourcePath, to: destinationPath)
             }
             catch {
                 if let backup {
-                    try? await move(from: backup, to: destinationPath)
+                    try? await rename(from: backup, to: destinationPath)
                 }
                 throw error
             }
             if let backup {
-                try? await removeFile(at: backup)
+                try? await deleteFile(path: backup)
             }
         }
 
         /// A unique path in the directory of `path`, named after its last component.
         static func siblingPath(of path: String, suffix: String) throws -> String {
             guard let name = path.lastPathComponent, !name.isEmpty else {
-                throw SMB.Error.invalidArgument(cause: .pathMustContainAtLeastOneComponent, onOperation: .smb2Open)
+                throw SMBError.invalidArgument(cause: .pathMustContainAtLeastOneComponent, onOperation: .smb2Open)
             }
             let sibling = ".\(name).\(UUID().uuidString.prefix(8)).exifkit.\(suffix)"
             let directory = path.removingLastPathComponent

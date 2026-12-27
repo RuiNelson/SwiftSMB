@@ -17,7 +17,7 @@ final class ProtectedHandle<Handle>: @unchecked Sendable {
     }
 
     /// Returns the live handle, or throws the error produced by `makeError` if it has already been taken.
-    func require(orThrow makeError: () -> SMB.Error) throws -> Handle {
+    func require(orThrow makeError: () -> SMBError) throws -> Handle {
         guard let handle = current else {
             throw makeError()
         }

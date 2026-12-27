@@ -19,14 +19,14 @@
 
         @Steps {
             @Step {
-                Create a folder. With `makePath: true`, ``SMB/Connection/makeDirectory(at:makePath:)`` also creates the
+                Create a folder. With `makePath: true`, ``SMBClient/createDirectory(path:makePath:)`` also creates the
                 folders on the way, like `mkdir -p`. Without it, a missing parent is an error.
 
                 @Code(name: "main.swift", file: files-1-1.swift)
             }
 
             @Step {
-                Ask what is at a path. ``SMB/Connection/itemExists(at:)`` answers with an ``SMB/ItemExistence``: nothing,
+                Ask what is at a path. ``SMBClient/itemExists(path:)`` answers with an ``SMBItemExistence``: nothing,
                 a file, a directory, a link, or something else. It is the way to check without catching an error.
 
                 @Code(name: "main.swift", file: files-1-2.swift)
@@ -34,7 +34,7 @@
         }
     }
 
-    @Section(title: "Create, copy, and move files") {
+    @Section(title: "Create, copy, and rename files") {
         @ContentAndMedia {
             Small files are easiest to handle whole. Larger ones are better served by the transfers in
             <doc:TransferringFiles>.
@@ -42,23 +42,23 @@
 
         @Steps {
             @Step {
-                Write a value from memory to a path and read it back. ``SMB/Connection/dumpToFile(_:to:options:chunkSize:)``
-                creates the file, or replaces its content, and ``SMB/Connection/loadFile(at:chunkSize:)`` reads all of it.
+                Write a value from memory to a path and read it back. ``SMBClient/dumpToFile(_:path:flags:chunkSize:)``
+                creates the file, or replaces its content, and ``SMBClient/loadFile(path:chunkSize:)`` reads all of it.
 
                 @Code(name: "main.swift", file: files-2-1.swift)
             }
 
             @Step {
-                Copy the file on the server. ``SMB/Connection/copyFile(from:to:overwrite:)`` asks the server to do the
+                Copy the file on the server. ``SMBClient/copyFile(from:to:overwrite:)`` asks the server to do the
                 work, so no data travels through your computer. SMB has no command to hash a file, so
-                ``SMB/Connection/compareFiles(_:_:scan:maximumBlockSize:minimumCoverage:)`` reads both files, block by
+                ``SMBClient/compareFiles(_:_:scan:maximumBlockSize:minimumCoverage:)`` reads both files, block by
                 block, to tell you whether they are the same.
 
                 @Code(name: "main.swift", file: files-2-2.swift)
             }
 
             @Step {
-                Rename or move a file with ``SMB/Connection/move(from:to:)``. List the folder to see the result. A
+                Rename or move a file with ``SMBClient/rename(from:to:)``. List the folder to see the result. A
                 listing includes the `.` and `..` entries that servers report below the root of a share, so skip them.
 
                 @Code(name: "main.swift", file: files-2-3.swift)
@@ -73,8 +73,8 @@
 
         @Steps {
             @Step {
-                Read the metadata with ``SMB/Connection/stat(at:)``. Then change an attribute:
-                ``SMB/Connection/changeAttributes(at:_:)`` hands your closure the current attributes and stores what it
+                Read the metadata with ``SMBClient/stat(path:)``. Then change an attribute:
+                ``SMBClient/changeAttributes(path:_:)`` hands your closure the current attributes and stores what it
                 returns, so the attributes you don't touch stay as they were.
 
                 @Code(name: "main.swift", file: files-3-1.swift)
@@ -84,7 +84,7 @@
 
     @Section(title: "Open a file handle") {
         @ContentAndMedia {
-            A ``SMB/File`` is an open file on the server. It keeps an offset, like a file descriptor, and lets you read
+            A ``SMBFile`` is an open file on the server. It keeps an offset, like a file descriptor, and lets you read
             and write exactly the bytes you want.
         }
 
@@ -115,21 +115,21 @@
 
     @Section(title: "Walk a directory with a handle") {
         @ContentAndMedia {
-            ``SMB/Connection/listDirectory(at:)`` reads a whole folder into an array. For a very large folder, a
-            ``SMB/Directory`` streams the entries one at a time instead.
+            ``SMBClient/listDirectory(path:)`` reads a whole folder into an array. For a very large folder, a
+            ``SMBDirectory`` streams the entries one at a time instead.
         }
 
         @Steps {
             @Step {
-                Open the folder and read entries until ``SMB/Directory/readNext()`` returns `nil`. A raw stream
+                Open the folder and read entries until ``SMBDirectory/readNext()`` returns `nil`. A raw stream
                 reports every entry the server sends, including `.` and `..`.
 
                 @Code(name: "main.swift", file: files-5-1.swift)
             }
 
             @Step {
-                Move around the stream. ``SMB/Directory/tell()`` bookmarks a position, ``SMB/Directory/seek(to:)``
-                returns to it, and ``SMB/Directory/rewind()`` starts over. ``SMB/Directory/contains(where:)`` stops at the
+                Move around the stream. ``SMBDirectory/tell()`` bookmarks a position, ``SMBDirectory/seek(to:)``
+                returns to it, and ``SMBDirectory/rewind()`` starts over. ``SMBDirectory/contains(where:)`` stops at the
                 first entry that matches, and its closure may `await`.
 
                 @Code(name: "main.swift", file: files-5-2.swift)
@@ -144,7 +144,7 @@
 
         @Steps {
             @Step {
-                Close the handles, then remove the workspace. ``SMB/Connection/removeItem(at:)`` removes a folder
+                Close the handles, then remove the workspace. ``SMBClient/delete(path:)`` removes a folder
                 together with everything in it.
 
                 @Code(name: "main.swift", file: files-6-1.swift)
@@ -166,7 +166,7 @@
             }
 
             @Choice(isCorrect: true) {
-                Use ``SMB/File/read(upTo:atOffset:transferChunkSize:)`` with an explicit offset in each task.
+                Use ``SMBFile/pread(upTo:at:transferChunkSize:)`` with an explicit offset in each task.
 
                 @Justification(reaction: "That's right!") {
                     A positional read neither uses nor moves the handle's offset, so tasks don't interfere.
@@ -194,7 +194,7 @@
             }
 
             @Choice(isCorrect: false) {
-                ``SMB/Connection/removeItem(at:)`` can't remove folders that have files in them.
+                ``SMBClient/delete(path:)`` can't remove folders that have files in them.
 
                 @Justification(reaction: "Not quite.") {
                     It removes folders recursively. The open file is what stops it.

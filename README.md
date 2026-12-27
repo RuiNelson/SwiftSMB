@@ -33,17 +33,17 @@ asynchronous context with `try await`:
 import Foundation
 import SwiftSMB
 
-let server = SMB.Server(host: "RASPBERRYPI.local") // IP or hostname
-let credentials = SMB.Credentials(user: "Anna", password: "1987")
+let server = SMBLocation(host: "RASPBERRYPI.local") // IP or hostname
+let credentials = SMBCredentials(user: "Anna", password: "1987")
 ```
 
 ### Listing shares
 
-`listShares(server:credentials:...)` connects to the server, asks it for its disk shares, and disconnects before returning:
+`SMBClient.listShares(_:credentials:...)` connects to the server, asks it for its disk shares, and disconnects before returning:
 
 ```swift
-let shares = try await SMB.listShares(
-    server: server,
+let shares = try await SMBClient.listShares(
+    server,
     credentials: credentials
 )
 
@@ -56,39 +56,39 @@ By default, hidden shares are filtered out. Pass `includeHidden: true` if you ne
 
 ### Connecting to a share
 
-Use one of the returned share names to open a connection:
+Use one of the returned share names to connect. A client that exists is connected:
 
 ```swift
-let connection = try await SMB.connect(
-    server: server,
-    credentials: credentials,
-    share: "Documents"
+let connection = try await SMBClient(
+    server,
+    share: "Documents",
+    credentials: credentials
 )
-defer { try? await connection.disconnect() }
+defer { try? await connection.close() }
 ```
 
 To set timeouts or encryption, or to run operations in parallel, see [Connections](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/connections).
 
 ### Listing a directory
 
-`listDirectory(at:)` returns an array with the entries in a directory:
+`listDirectory(path:)` returns an array with the entries in a directory:
 
 ```swift
-let entries = try await connection.listDirectory(at: "Anna/Inbox")
+let entries = try await connection.listDirectory(path: "Anna/Inbox")
 ```
 
 Paths use forward slashes and are relative to the root of the share, without a leading `/`.
 
 ### Uploading a file
 
-`uploadFile(local:remote:...)` copies a local file to the connected share. It can create missing parent directories and, by default, stages the upload through a temporary remote file before renaming it into place:
+`upload(from:to:...)` copies a local file to the connected share. It creates missing parent directories and, by default, stages the upload through a temporary remote file before renaming it into place:
 
 ```swift
 let localURL = URL(fileURLWithPath: "/Users/Anna/Desktop/report.pdf")
 
-try await connection.uploadFile(
-    local: localURL,
-    remote: "Anna/Inbox/report.pdf"
+try await connection.upload(
+    from: localURL,
+    to: "Anna/Inbox/report.pdf"
 ) { completed, total, _, _ in
     print("Uploaded \(completed) of \(total) bytes")
     return true
@@ -97,29 +97,29 @@ try await connection.uploadFile(
 
 ### Downloading a file
 
-`downloadFile(remote:local:...)` copies a file from the connected share to local storage. The download is written to a temporary local file first and then moved into place after the transfer succeeds:
+`download(from:to:...)` copies a file from the connected share to local storage. The download is written to a temporary local file first and then moved into place after the transfer succeeds:
 
 ```swift
 let localURL = URL(fileURLWithPath: "/Users/Anna/Downloads/report.pdf")
 
-try await connection.downloadFile(
-    remote: "Anna/Inbox/report.pdf",
-    local: localURL
+try await connection.download(
+    from: "Anna/Inbox/report.pdf",
+    to: localURL
 ) { completed, total, _, _ in
     print("Downloaded \(completed) of \(total) bytes")
     return true
 }
 ```
 
-The last two progress arguments are the speed of the latest block and the average speed, in bytes per second. Return
-`false` from the progress closure to cancel the transfer. Cancelling the task that runs it also stops it, and the call
-then throws `CancellationError`.
+The last two progress arguments are the size of the latest block and the seconds since the previous call. The closure may
+use `await`, for example to report progress to an actor. Return `false` from it to stop the transfer, which then throws
+`SMBFileTransferErrors.transferCancelled`. Cancelling the task that runs the transfer stops it too, and throws
+`CancellationError`.
 
-Both methods also accept a progress closure that uses `await` (`SMB.Connection.AsyncFileProgress`), for example to
-report progress to an actor. The transfer waits for it before moving on to the next block.
+A transfer refuses a destination that already exists. Pass `overwrite: true` to replace it, or `resume: true` to continue
+an interrupted transfer.
 
-To transfer without a local file, `streamToRemote(remote:stream:...)` uploads the contents of an `InputStream` and
-`streamFromRemote(remote:stream:...)` downloads into an `OutputStream`. See
+To transfer without a local file, pass an `InputStream` to `upload` or an `OutputStream` to `download`. See
 [Uploads and Downloads](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/uploadsanddownloads#Streaming-to-and-from-the-share).
 
 ### Playing videos with AVPlayer
@@ -131,7 +131,7 @@ the player asks for:
 import AVFoundation
 import SwiftSMBAVFoundation
 
-let player = AVPlayer(playerItem: connection.makePlayerItem(at: "Videos/holiday.mp4"))
+let player = AVPlayer(playerItem: connection.makePlayerItem(path: "Videos/holiday.mp4"))
 player.play()
 ```
 
@@ -147,7 +147,7 @@ image:
 import SwiftSMBEXIFKit // Re-exports EXIFKit.
 import UIKit
 
-let metadata = try await connection.imageMetadata(at: "Photos/IMG_0001.JPG")
+let metadata = try await connection.imageMetadata(path: "Photos/IMG_0001.JPG")
 print(metadata.make, metadata.dateTimeOriginal)
 
 if let data = try await metadata.readThumbnail(), let thumbnail = UIImage(data: data) {
@@ -160,11 +160,11 @@ To edit or remove metadata, see [Reading and editing image metadata](https://rui
 ### Caching what you read
 
 An optional block-level cache keeps what a connection reads from the share so that reading it again costs nothing.
-Attach an `SMB.ReferenceCache` and files, transfers, streams, `compareFiles`, and the AVFoundation and EXIFKit
+Attach an `SMBReferenceCache` and files, transfers, streams, `compareFiles`, and the AVFoundation and EXIFKit
 integrations read through it:
 
 ```swift
-let cache = SMB.ReferenceCache(configuration: .init()) // Up to 256 MiB in memory.
+let cache = SMBReferenceCache(configuration: .init()) // Up to 256 MiB in memory.
 connection.attachCache(cache)
 ```
 
@@ -196,7 +196,7 @@ Add SwiftSMB to your package dependencies:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "5.4.0"),
+    .package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "6.0.0"),
 ]
 ```
 
@@ -218,7 +218,7 @@ To read and edit image metadata, enable the `EXIFKit` trait and also add
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "5.4.0", traits: ["EXIFKit"]),
+    .package(url: "https://github.com/RuiNelson/SwiftSMB.git", from: "6.0.0", traits: ["EXIFKit"]),
 ]
 ```
 

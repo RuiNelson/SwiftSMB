@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Connects to an SMB share and plays one of its audio or video files with `AVPlayer`.
 ///
-/// The interesting part is `PlayerModel.play()`: once connected, `SMB.Connection.makePlayerItem(at:)` returns an
+/// The interesting part is `PlayerModel.play()`: once connected, `SMBClient.makePlayerItem(path:)` returns an
 /// `AVPlayerItem` that streams the file from the share, so playback starts without downloading it first.
 struct ContentView: View {
     @State private var model = PlayerModel()
@@ -76,7 +76,7 @@ final class PlayerModel {
     private(set) var errorMessage: String?
 
     /// The connection must stay open for as long as the player item streams from it.
-    private var connection: SMB.Connection?
+    private var connection: SMBClient?
     private var statusObservation: NSKeyValueObservation?
 
     var isPlaying: Bool {
@@ -94,16 +94,16 @@ final class PlayerModel {
         defer { isLoading = false }
 
         do {
-            let credentials = user.isEmpty ? nil : SMB.Credentials(user: user, password: password)
-            let connection = try await SMB.connect(
-                server: SMB.Server(host: host),
-                credentials: credentials,
-                share: share
+            let credentials = user.isEmpty ? nil : SMBCredentials(user: user, password: password)
+            let connection = try await SMBClient(
+                SMBLocation(host: host),
+                share: share,
+                credentials: credentials
             )
             self.connection = connection
 
             // Nothing is read from the server yet; AVFoundation asks for byte ranges as it needs them.
-            let item = connection.makePlayerItem(at: path)
+            let item = connection.makePlayerItem(path: path)
             // Errors such as a missing file or an unsupported format surface through the item's status.
             statusObservation = item.observe(\.status) { [weak self] item, _ in
                 guard item.status == .failed else { return }
@@ -129,7 +129,7 @@ final class PlayerModel {
 
         let connection = connection
         self.connection = nil
-        try? await connection?.disconnect()
+        try? await connection?.close()
     }
 }
 

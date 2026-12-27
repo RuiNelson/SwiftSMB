@@ -6,8 +6,8 @@ import Testing
 struct InMemoryCacheStorageTests {
     @Test("writes are read back from their offset, merged, and counted")
     func writeAndRead() {
-        let storage = SMB.InMemoryCacheStorage(byteBudget: 1000)
-        let file = SMB.CacheFileID()
+        let storage = SMBInMemoryCacheStorage(byteBudget: 1000)
+        let file = SMBCacheFileID()
 
         #expect(storage.write(CacheFuzz.bytes(10), at: 0, of: file))
         #expect(storage.write(CacheFuzz.bytes(10, from: 10), at: 10, of: file))
@@ -19,16 +19,16 @@ struct InMemoryCacheStorageTests {
         #expect(storage.read(file, at: 5, upTo: 100) == CacheFuzz.bytes(15, from: 5))
         #expect(storage.read(file, at: 5, upTo: 3) == CacheFuzz.bytes(3, from: 5))
         #expect(storage.read(file, at: 20, upTo: 100) == nil)
-        #expect(storage.read(SMB.CacheFileID(), at: 0, upTo: 100) == nil)
-        #expect(storage.ranges(of: SMB.CacheFileID()) == [])
+        #expect(storage.read(SMBCacheFileID(), at: 0, upTo: 100) == nil)
+        #expect(storage.ranges(of: SMBCacheFileID()) == [])
         #expect(storage.invariantViolations() == [])
     }
 
     @Test("retaining and removing drop bytes, and a file left without bytes is no longer held")
     func retainAndRemove() {
-        let storage = SMB.InMemoryCacheStorage(byteBudget: 1000)
-        let file = SMB.CacheFileID()
-        let other = SMB.CacheFileID()
+        let storage = SMBInMemoryCacheStorage(byteBudget: 1000)
+        let file = SMBCacheFileID()
+        let other = SMBCacheFileID()
         storage.write(CacheFuzz.bytes(100), at: 0, of: file)
         storage.write(CacheFuzz.bytes(10), at: 0, of: other)
 
@@ -38,7 +38,7 @@ struct InMemoryCacheStorageTests {
 
         storage.retain([], of: file)
         #expect(!storage.storedFiles.contains(file))
-        storage.retain([0 ..< 5], of: SMB.CacheFileID())
+        storage.retain([0 ..< 5], of: SMBCacheFileID())
 
         storage.remove(other)
         storage.remove(other)
@@ -49,15 +49,15 @@ struct InMemoryCacheStorageTests {
 
     @Test("the budget drops whole files, least recently used first, and never the file being written")
     func leastRecentlyUsed() {
-        let storage = SMB.InMemoryCacheStorage(byteBudget: 100)
-        let files = (0 ..< 3).map { _ in SMB.CacheFileID() }
+        let storage = SMBInMemoryCacheStorage(byteBudget: 100)
+        let files = (0 ..< 3).map { _ in SMBCacheFileID() }
         for file in files {
             storage.write(CacheFuzz.bytes(30), at: 0, of: file)
         }
 
         // Reading the first makes the second the least recently used.
         #expect(storage.read(files[0], at: 0, upTo: 1) != nil)
-        let fourth = SMB.CacheFileID()
+        let fourth = SMBCacheFileID()
         storage.write(CacheFuzz.bytes(30), at: 0, of: fourth)
         #expect(storage.storedFiles == [files[0], files[2], fourth])
 
@@ -70,9 +70,9 @@ struct InMemoryCacheStorageTests {
 
     @Test("a file that alone goes over the budget is dropped, and the write reports it")
     func fileOverBudget() {
-        let storage = SMB.InMemoryCacheStorage(byteBudget: 100)
-        let kept = SMB.CacheFileID()
-        let large = SMB.CacheFileID()
+        let storage = SMBInMemoryCacheStorage(byteBudget: 100)
+        let kept = SMBCacheFileID()
+        let large = SMBCacheFileID()
         storage.write(CacheFuzz.bytes(50), at: 0, of: kept)
 
         #expect(storage.write(CacheFuzz.bytes(60), at: 0, of: large))
@@ -81,31 +81,31 @@ struct InMemoryCacheStorageTests {
         #expect(storage.storedFiles.isEmpty)
         #expect(storage.invariantViolations() == [])
 
-        let none = SMB.InMemoryCacheStorage(byteBudget: 0)
+        let none = SMBInMemoryCacheStorage(byteBudget: 0)
         #expect(!none.write(CacheFuzz.bytes(1), at: 0, of: kept))
         #expect(none.byteCount == 0)
     }
 
     @Test("files are accepted up to the budget and the maximum file size")
     func accepts() {
-        let budgeted = SMB.InMemoryCacheStorage(byteBudget: 100)
+        let budgeted = SMBInMemoryCacheStorage(byteBudget: 100)
         #expect(budgeted.accepts(fileSize: 100))
         #expect(!budgeted.accepts(fileSize: 101))
         #expect(budgeted.maximumFileSize == nil)
 
-        let limited = SMB.InMemoryCacheStorage(byteBudget: 100, maximumFileSize: 40)
+        let limited = SMBInMemoryCacheStorage(byteBudget: 100, maximumFileSize: 40)
         #expect(limited.accepts(fileSize: 0))
         #expect(limited.accepts(fileSize: 40))
         #expect(!limited.accepts(fileSize: 41))
         #expect(!limited.accepts(fileSize: .max))
 
-        #expect(SMB.InMemoryCacheStorage().byteBudget == 256 * 1024 * 1024)
+        #expect(SMBInMemoryCacheStorage().byteBudget == 256 * 1024 * 1024)
     }
 
     @Test("a memory warning halves what is held, least recently used first, and a critical one drops everything")
     func memoryPressure() {
-        let storage = SMB.InMemoryCacheStorage(byteBudget: 100)
-        let files = (0 ..< 3).map { _ in SMB.CacheFileID() }
+        let storage = SMBInMemoryCacheStorage(byteBudget: 100)
+        let files = (0 ..< 3).map { _ in SMBCacheFileID() }
         for file in files {
             storage.write(CacheFuzz.bytes(30), at: 0, of: file)
         }
@@ -119,12 +119,12 @@ struct InMemoryCacheStorageTests {
 
     @Test("several threads at once leave the books straight and the budget kept")
     func concurrentUse() async {
-        let storage = SMB.InMemoryCacheStorage(byteBudget: 5000)
+        let storage = SMBInMemoryCacheStorage(byteBudget: 5000)
         await withTaskGroup(of: Void.self) { group in
             for task in 0 ..< 8 {
                 group.addTask {
                     var generator = SeededGenerator(seed: UInt64(task))
-                    let files = (0 ..< 4).map { _ in SMB.CacheFileID() }
+                    let files = (0 ..< 4).map { _ in SMBCacheFileID() }
                     for _ in 0 ..< 500 {
                         let file = generator.pick(files)
                         switch generator.int(0 ... 9) {

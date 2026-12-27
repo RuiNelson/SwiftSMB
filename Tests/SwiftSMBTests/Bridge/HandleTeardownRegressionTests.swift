@@ -14,12 +14,12 @@ struct HandleTeardownRegressionTests {
 
             // Late explicit closes must remain safe even though shutdown already freed the C allocations.
             for file in files {
-                await #expect(throws: SMB.Error.operationRequestedAfterConnectionClosed) {
+                await #expect(throws: SMBError.operationRequestedAfterConnectionClosed) {
                     try await Bridge.close(context: context, file: file)
                 }
             }
             for directory in directories {
-                await #expect(throws: SMB.Error.operationRequestedAfterConnectionClosed) {
+                await #expect(throws: SMBError.operationRequestedAfterConnectionClosed) {
                     try await Bridge.closeDir(context: context, directory: directory)
                 }
             }
@@ -94,7 +94,7 @@ private func assertTeardownRegressionHandlesClosed(
     on context: Bridge.Context
 ) async throws {
     for file in files {
-        await #expect(throws: SMB.Error.invalidArgument(cause: .fileAlreadyClosed, onOperation: .smb2Read)) {
+        await #expect(throws: SMBError.invalidArgument(cause: .fileAlreadyClosed, onOperation: .smb2Read)) {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Swift.Error>) in
                 context.queue.async {
                     continuation.resume(with: Result { _ = try file.requireRaw(operation: .smb2Read) })
@@ -103,7 +103,7 @@ private func assertTeardownRegressionHandlesClosed(
         }
     }
     for directory in directories {
-        await #expect(throws: SMB.Error.invalidArgument(cause: .directoryAlreadyClosed, onOperation: .smb2Readdir)) {
+        await #expect(throws: SMBError.invalidArgument(cause: .directoryAlreadyClosed, onOperation: .smb2Readdir)) {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Swift.Error>) in
                 context.queue.async {
                     continuation.resume(with: Result { _ = try directory.requireRaw(operation: .smb2Readdir) })

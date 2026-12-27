@@ -1,10 +1,10 @@
 import Foundation
 import SwiftSMB
 
-let server = SMB.Server(host: "RASPBERRYPI.local")
-let credentials = SMB.Credentials(user: "Anna", password: "1987")
+let server = SMBLocation(host: "RASPBERRYPI.local")
+let credentials = SMBCredentials(user: "Anna", password: "1987")
 
-let shares = try await SMB.listShares(server: server, credentials: credentials, includeHidden: true)
+let shares = try await SMBClient.listShares(server, credentials: credentials, includeHidden: true)
 
 for share in shares {
     let hidden = share.isHidden ? " (hidden)" : ""
@@ -13,7 +13,7 @@ for share in shares {
 }
 
 // Opens a connection to one share. Disconnect when you are done with it.
-let connection = try await SMB.connect(server: server, credentials: credentials, share: "Documents")
-defer { try? await connection.disconnect() }
+let connection = try await SMBClient(server, share: "Documents", credentials: credentials)
+defer { try? await connection.close() }
 
 print("Connected to \(connection.share) on \(connection.server.host)")

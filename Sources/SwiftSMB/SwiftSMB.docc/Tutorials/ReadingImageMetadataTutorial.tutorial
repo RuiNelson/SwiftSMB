@@ -29,7 +29,7 @@
 
     @Section(title: "Read a photo's metadata") {
         @ContentAndMedia {
-            `imageMetadata(at:)` opens the image read-only, reads what it needs, and closes the file before it
+            `imageMetadata(path:)` opens the image read-only, reads what it needs, and closes the file before it
             returns, also when reading fails. The image format is detected from the file's contents.
         }
 
@@ -52,7 +52,7 @@
         @Steps {
             @Step {
                 Ask the metadata for its thumbnail. `readThumbnail()` returns the bytes of the embedded JPEG, or `nil`
-                for an image without one. `imageMetadata(at:)` has already read the thumbnail, so this doesn't touch
+                for an image without one. `imageMetadata(path:)` has already read the thumbnail, so this doesn't touch
                 the network again.
 
                 @Code(name: "main.swift", file: image-3-1.swift)
@@ -77,14 +77,14 @@
 
         @Steps {
             @Step {
-                The metadata is a value. Change it, and write it back with `writeImageMetadata(_:at:to:)`. Leave out
+                The metadata is a value. Change it, and write it back with `writeImageMetadata(_:path:to:)`. Leave out
                 `to:` to replace the image in place; pass it to write a copy and leave the original untouched.
 
                 @Code(name: "main.swift", file: image-5-1.swift)
             }
 
             @Step {
-                Remove the metadata with `removeImageMetadata(at:to:)`. It drops the EXIF, GPS, and interoperability
+                Remove the metadata with `removeImageMetadata(path:to:)`. It drops the EXIF, GPS, and interoperability
                 structures that the format allows, and keeps the image readable. Use it before you share a photo, to
                 leave out where it was taken.
 
@@ -95,7 +95,7 @@
 
     @Section(title: "Work with file handles") {
         @ContentAndMedia {
-            Everything above also exists on ``SMB/File``, for the times you already hold the handles.
+            Everything above also exists on ``SMBFile``, for the times you already hold the handles.
         }
 
         @Steps {
@@ -118,7 +118,7 @@
                 Each read is a network round trip, so the conveniences read aligned blocks of 128 KiB, twice EXIFKit's
                 default. A typical JPEG, HEIF, or RAW file needs one to four reads. Pass `ReadOptions` to change that.
 
-                Failures come from two places: ``SMB/Error`` for what the share reports, and EXIFKit's own errors for a
+                Failures come from two places: ``SMBError`` for what the share reports, and EXIFKit's own errors for a
                 file that isn't an image or is damaged.
 
                 @Code(name: "main.swift", file: image-7-1.swift)
@@ -128,7 +128,7 @@
 
     @Assessments {
         @MultipleChoice {
-            How much of a photo does `imageMetadata(at:)` download?
+            How much of a photo does `imageMetadata(path:)` download?
 
             @Choice(isCorrect: false) {
                 All of it. EXIFKit needs the whole file.
@@ -148,7 +148,7 @@
         }
 
         @MultipleChoice {
-            What happens to the original photo if `writeImageMetadata(_:at:to:)` fails halfway?
+            What happens to the original photo if `writeImageMetadata(_:path:to:)` fails halfway?
 
             @Choice(isCorrect: true) {
                 Nothing: the new image was going to a temporary file, which is removed.

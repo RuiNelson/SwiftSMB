@@ -11,13 +11,13 @@
 
     @Section(title: "Start a watcher") {
         @ContentAndMedia {
-            A ``SMB/NotifyWatcher`` belongs to the connection that created it. The loop that reads it runs in a task
+            A ``SMBNotifyWatcher`` belongs to the connection that created it. The loop that reads it runs in a task
             of its own, so that your code can carry on while it waits.
         }
 
         @Steps {
             @Step {
-                Create a folder to watch and call ``SMB/Connection/watchDirectory(at:options:filter:)``. The watcher is
+                Create a folder to watch and call ``SMBClient/watchDirectory(path:options:filter:)``. The watcher is
                 already armed when the call returns, so every change made from then on is reported.
 
                 Iterating the watcher yields arrays: each one is the batch of changes that a single notification
@@ -28,14 +28,14 @@
 
             @Step {
                 Operations on a connection run one after another, and a watcher waits on the server without holding the
-                connection. Make the changes through a second connection with ``SMB/Connection/fork()``, the way another
+                connection. Make the changes through a second connection with ``SMBClient/fork()``, the way another
                 client on the network would.
 
                 @Code(name: "main.swift", file: watch-1-2.swift)
             }
 
             @Step {
-                Give the server a moment to report, then stop the watcher with ``SMB/NotifyWatcher/cancel()``. Cancelling
+                Give the server a moment to report, then stop the watcher with ``SMBNotifyWatcher/cancel()``. Cancelling
                 ends the loop normally, and so does cancelling the task that iterates it, or disconnecting.
 
                 Run the program and watch the events arrive. A watcher stays armed after every batch, so it keeps
@@ -48,8 +48,8 @@
 
     @Section(title: "Tell the actions apart") {
         @ContentAndMedia {
-            Each ``SMB/NotifyChange`` has a name, relative to the watched folder, and an
-            ``SMB/NotifyChange/Action``.
+            Each ``SMBNotifyChange`` has a name, relative to the watched folder, and an
+            ``SMBNotifyChange/Action``.
         }
 
         @Steps {
@@ -70,7 +70,7 @@
 
         @Steps {
             @Step {
-                Pass ``SMB/NotifyOptions/recursive`` to watch the whole subtree, and a ``SMB/NotifyFilter`` to ask the
+                Pass ``SMBNotifyOptions/recursive`` to watch the whole subtree, and a ``SMBNotifyFilter`` to ask the
                 server only for the kinds of change you care about. Names in a recursive watch are relative to the
                 watched folder, with `/` separators, for example `Archive/old.txt`.
 
@@ -86,7 +86,7 @@
 
         @Steps {
             @Step {
-                That shows up as an error that ends the loop: ``SMB/SMBStatus/notifyEnumDir``. The way to recover is to
+                That shows up as an error that ends the loop: ``SMBStatus/notifyEnumDir``. The way to recover is to
                 read the folder again, to learn what changed, and start a new watcher.
 
                 @Code(name: "main.swift", file: watch-4-1.swift)
@@ -96,7 +96,7 @@
 
     @Assessments {
         @MultipleChoice {
-            A change happens right after `watchDirectory(at:options:filter:)` returns. Is it reported?
+            A change happens right after `watchDirectory(path:options:filter:)` returns. Is it reported?
 
             @Choice(isCorrect: true) {
                 Yes. The call returns after the server has registered the watch.

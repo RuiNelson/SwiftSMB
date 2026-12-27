@@ -6,10 +6,10 @@ import Testing
 struct CookbookReadmeTests {
     @Test("listShares compiles and runs")
     func listSharesCompilesAndRuns() async throws {
-        let server = SMB.Server(host: cookbookServerHost)
-        let credentials = SMB.Credentials(user: "Anna", password: "1987")
-        let shares = try await SMB.listShares(
-            server: server,
+        let server = SMBLocation(host: cookbookServerHost)
+        let credentials = SMBCredentials(user: "Anna", password: "1987")
+        let shares = try await SMBClient.listShares(
+            server,
             credentials: credentials
         )
         for share in shares {
@@ -19,80 +19,80 @@ struct CookbookReadmeTests {
 
     @Test("connect compiles and runs")
     func connectCompilesAndRuns() async throws {
-        let server = SMB.Server(host: cookbookServerHost)
-        let credentials = SMB.Credentials(user: "Anna", password: "1987")
-        let connection = try await SMB.connect(
-            server: server,
-            credentials: credentials,
-            share: "Documents"
+        let server = SMBLocation(host: cookbookServerHost)
+        let credentials = SMBCredentials(user: "Anna", password: "1987")
+        let connection = try await SMBClient(
+            server,
+            share: "Documents",
+            credentials: credentials
         )
-        defer { try? await connection.disconnect() }
-        _ = connection.isConnected
+        defer { try? await connection.close() }
+        _ = connection.closed
     }
 
     @Test("fork compiles and runs")
     func forkCompilesAndRuns() async throws {
         let connection = try await cookbookConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
 
         let secondConnection = try await connection.fork()
-        defer { try? await secondConnection.disconnect() }
-        _ = secondConnection.isConnected
+        defer { try? await secondConnection.close() }
+        _ = secondConnection.closed
     }
 
     @Test("listDirectory compiles and runs")
     func listDirectoryCompilesAndRuns() async throws {
         let connection = try await cookbookConnection()
-        defer { try? await connection.disconnect() }
-        let entries = try await connection.listDirectory(at: "Anna/Inbox")
+        defer { try? await connection.close() }
+        let entries = try await connection.listDirectory(path: "Anna/Inbox")
         for entry in entries {
             _ = entry.name
         }
     }
 
-    @Test("uploadFile compiles and runs")
-    func uploadFileCompilesAndRuns() async throws {
+    @Test("upload compiles and runs")
+    func uploadCompilesAndRuns() async throws {
         let connection = try await cookbookConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
 
         let localURL = try cookbookTemporaryFileURL()
         defer { try? FileManager.default.removeItem(at: localURL) }
         try Data("report".utf8).write(to: localURL)
 
         let remote = uniquePath("cookbook-readme-upload") + ".pdf"
-        defer { try? await connection.removeFile(at: remote) }
+        defer { try? await connection.deleteFile(path: remote) }
 
-        try await connection.uploadFile(
-            local: localURL,
-            remote: remote
-        ) { completed, total, lastBlockSpeed, averageSpeed in
-            let speed = 0.5 * lastBlockSpeed + 0.5 * averageSpeed
+        try await connection.upload(
+            from: localURL,
+            to: remote
+        ) { completed, total, blockSize, elapsed in
+            let speed = Double(blockSize) / elapsed
             _ = speed
             return true
         }
     }
 
-    @Test("downloadFile compiles and runs")
-    func downloadFileCompilesAndRuns() async throws {
+    @Test("download compiles and runs")
+    func downloadCompilesAndRuns() async throws {
         let connection = try await cookbookConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
 
         let remote = uniquePath("cookbook-readme-download") + ".pdf"
-        defer { try? await connection.removeFile(at: remote) }
-        try await connection.dumpToFile(Data("report".utf8), to: remote)
+        defer { try? await connection.deleteFile(path: remote) }
+        try await connection.dumpToFile(Data("report".utf8), path: remote)
 
         let localURL = try cookbookTemporaryFileURL()
         try? FileManager.default.removeItem(at: localURL)
         defer { try? FileManager.default.removeItem(at: localURL) }
 
-        try await connection.downloadFile(
-            remote: remote,
-            local: localURL
-        ) { completed, total, latestSpeed, averageSpeed in
+        try await connection.download(
+            from: remote,
+            to: localURL
+        ) { completed, total, blockSize, elapsed in
             _ = completed
             _ = total
-            _ = latestSpeed
-            _ = averageSpeed
+            _ = blockSize
+            _ = elapsed
             return true
         }
     }

@@ -11,7 +11,7 @@
         @available(macOS 13, iOS 16, tvOS 16, macCatalyst 16, visionOS 1, *)
         @Test("asset loads duration and tracks from an SMB file") func assetLoadsDurationAndTracks() async throws {
             try await withUploadedMovie { connection, path in
-                let asset = connection.makeAsset(at: path)
+                let asset = connection.makeAsset(path: path)
                 let duration = try await asset.load(.duration)
                 #expect(abs(duration.seconds - Double(TestMovie.frameCount) / Double(TestMovie.framesPerSecond)) < 0.2)
 
@@ -24,7 +24,7 @@
         @Test("asset reader decodes every frame through byte-range requests") func assetReaderDecodesEveryFrame()
         async throws {
             try await withUploadedMovie { connection, path in
-                let asset = connection.makeAsset(at: path)
+                let asset = connection.makeAsset(path: path)
                 let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
                 let reader = try AVAssetReader(asset: asset)
                 let output = AVAssetReaderTrackOutput(
@@ -48,7 +48,7 @@
         @available(macOS 13, iOS 16, tvOS 16, macCatalyst 16, visionOS 1, *)
         @Test("player item becomes ready to play") func playerItemBecomesReadyToPlay() async throws {
             try await withUploadedMovie { connection, path in
-                let item = connection.makePlayerItem(at: path)
+                let item = connection.makePlayerItem(path: path)
                 let player = AVPlayer(playerItem: item)
                 defer { player.replaceCurrentItem(with: nil) }
 
@@ -64,7 +64,7 @@
         @Test("explicit content type is used for files without an extension") func explicitContentType()
         async throws {
             try await withUploadedMovie(fileExtension: nil) { connection, path in
-                let asset = connection.makeAsset(at: path, contentType: .mpeg4Movie)
+                let asset = connection.makeAsset(path: path, contentType: .mpeg4Movie)
                 let tracks = try await asset.loadTracks(withMediaType: .video)
                 #expect(tracks.count == 1)
             }
@@ -73,20 +73,20 @@
         @available(macOS 13, iOS 16, tvOS 16, macCatalyst 16, visionOS 1, *)
         @Test("content type is inferred from registered extensions only") func contentTypeInference() async throws {
             let connection = try await mediaConnection()
-            defer { try? await connection.disconnect() }
+            defer { try? await connection.close() }
 
-            #expect(try contentType(of: connection.makeAsset(at: "Videos/holiday.MP4")) == .mpeg4Movie)
-            #expect(try contentType(of: connection.makeAsset(at: "Videos/holiday")) == .movie)
+            #expect(try contentType(of: connection.makeAsset(path: "Videos/holiday.MP4")) == .mpeg4Movie)
+            #expect(try contentType(of: connection.makeAsset(path: "Videos/holiday")) == .movie)
             // `UTType(filenameExtension:)` returns a dynamic type, not `nil`, for an extension it doesn't know.
-            #expect(try contentType(of: connection.makeAsset(at: "Videos/holiday.mp4.part")) == .movie)
+            #expect(try contentType(of: connection.makeAsset(path: "Videos/holiday.mp4.part")) == .movie)
         }
 
         @available(macOS 13, iOS 16, tvOS 16, macCatalyst 16, visionOS 1, *)
         @Test("missing file fails with a file-not-found error") func missingFileFailsToLoad() async throws {
             let connection = try await mediaConnection()
-            defer { try? await connection.disconnect() }
+            defer { try? await connection.close() }
 
-            let asset = connection.makeAsset(at: uniquePath("missing") + ".mp4")
+            let asset = connection.makeAsset(path: uniquePath("missing") + ".mp4")
             do {
                 _ = try await asset.load(.duration)
                 Issue.record("Expected loading a missing file to fail")
@@ -99,8 +99,8 @@
         @available(macOS 13, iOS 16, tvOS 16, macCatalyst 16, visionOS 1, *)
         @Test("closed connection fails with a not-connected error") func closedConnectionFailsToLoad() async throws {
             let connection = try await mediaConnection()
-            let asset = connection.makeAsset(at: uniquePath("closed") + ".mp4")
-            try await connection.disconnect()
+            let asset = connection.makeAsset(path: uniquePath("closed") + ".mp4")
+            try await connection.close()
 
             do {
                 _ = try await asset.load(.duration)
@@ -115,7 +115,7 @@
         @Test("releasing a player item stops serving its requests", .timeLimit(.minutes(1)))
         func releasingPlayerItemStopsServingRequests() async throws {
             let connection = try await mediaConnection()
-            defer { try? await connection.disconnect() }
+            defer { try? await connection.close() }
 
             // Five minutes long, so a seek near the end needs data the player hasn't buffered.
             let path = uniquePath("long-movie") + ".mp4"
@@ -125,18 +125,18 @@
             // Another connection holds a lock that a blocking lock on the media connection waits for. Every later
             // operation on the media connection, including the loader's reads, waits behind it.
             let owner = try await mediaConnection()
-            defer { try? await owner.disconnect() }
+            defer { try? await owner.close() }
             let lockPath = uniquePath("stall") + ".txt"
-            defer { try? await owner.removeFile(at: lockPath) }
-            try await owner.dumpToFile(Data("stall".utf8), to: lockPath)
-            let ownerFile = try await owner.openFile(at: lockPath, accessMode: .readWrite)
+            defer { try? await owner.deleteFile(path: lockPath) }
+            try await owner.dumpToFile(Data("stall".utf8), path: lockPath)
+            let ownerFile = try await owner.openFile([.read, .write], path: lockPath)
             defer { try? await ownerFile.close() }
-            let stalledFile = try await connection.openFile(at: lockPath, accessMode: .readWrite)
+            let stalledFile = try await connection.openFile([.read, .write], path: lockPath)
             defer { try? await stalledFile.close() }
             try await ownerFile.lock(.exclusive, nonBlocking: true)
 
             // No local may hold the asset or the loader strongly: the test checks that releasing the item frees them.
-            var asset: AVURLAsset? = connection.makeAsset(at: path)
+            var asset: AVURLAsset? = connection.makeAsset(path: path)
             weak let loader = (asset as? SMBMediaAsset)?.loader
             try #require(loader != nil)
             var item: AVPlayerItem? = asset.map { AVPlayerItem(asset: $0) }
@@ -170,10 +170,10 @@
         @available(macOS 13, iOS 16, tvOS 16, macCatalyst 16, visionOS 1, *)
         private func withUploadedMovie(
             fileExtension: String? = "mp4",
-            _ body: (SMB.Connection, String) async throws -> Void
+            _ body: (SMBClient, String) async throws -> Void
         ) async throws {
             let connection = try await mediaConnection()
-            defer { try? await connection.disconnect() }
+            defer { try? await connection.close() }
 
             let path = uniquePath("movie") + (fileExtension.map { "." + $0 } ?? "")
             try await TestMovie.upload(to: path, on: connection)
@@ -187,9 +187,9 @@
     ///
     /// The asset's loader keeps one read handle open until AVFoundation releases it, and the server refuses to delete a
     /// file that is open (`STATUS_SHARING_VIOLATION`).
-    private func removeWhenReleased(_ path: String, on connection: SMB.Connection) async {
+    private func removeWhenReleased(_ path: String, on connection: SMBClient) async {
         for _ in 0 ..< 30 {
-            if await (try? connection.removeFile(at: path)) != nil {
+            if await (try? connection.deleteFile(path: path)) != nil {
                 return
             }
             try? await Task.sleep(nanoseconds: 100_000_000)
@@ -197,11 +197,11 @@
     }
 
     /// A small transfer block size makes AVFoundation's requests span several positional reads.
-    private func mediaConnection() async throws -> SMB.Connection {
-        try await SMB.connect(
-            server: SMB.Server(host: testServerHost),
+    private func mediaConnection() async throws -> SMBClient {
+        try await SMBClient(
+            SMBLocation(host: testServerHost),
             share: TestShare.public,
-            configuration: SMB.Configuration(transferBlockSize: 16 * 1024)
+            configuration: SMBConfiguration(transferBlockSize: 16 * 1024)
         )
     }
 

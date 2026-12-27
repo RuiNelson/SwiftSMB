@@ -1,6 +1,6 @@
 # Working with File and Directory Handles
 
-Use ``SMB/File`` and ``SMB/Directory`` for streaming, random access, byte-range locks, and oplocks.
+Use ``SMBFile`` and ``SMBDirectory`` for streaming, random access, byte-range locks, and oplocks.
 
 ## Overview
 
@@ -8,34 +8,30 @@ Handles are the low-level layer under the convenience methods. Reach for them wh
 or fine-grained control over reads and writes. Connecting, configuring, and disconnecting are covered in
 <doc:Connections>.
 
-All examples assume you already have an open ``SMB/Connection``:
+All examples assume you already have an open ``SMBClient``:
 
 ```swift
-let server = SMB.Server(host: "RASPBERRYPI.local")
-let credentials = SMB.Credentials(user: "Anna", password: "1987")
-let connection = try await SMB.connect(server: server, credentials: credentials, share: "Documents")
-defer { try? await connection.disconnect() }
+let server = SMBLocation(host: "RASPBERRYPI.local")
+let credentials = SMBCredentials(user: "Anna", password: "1987")
+let connection = try await SMBClient(server, share: "Documents", credentials: credentials)
+defer { try? await connection.close() }
 ```
 
 ## Opening a file handle
 
-``SMB/Connection/openFile(at:accessMode:options:opLock:)`` returns an ``SMB/File`` handle:
+``SMBClient/openFile(_:path:opLock:)`` returns an ``SMBFile`` handle:
 
 ```swift
-let file = try await connection.openFile(at: "Anna/Inbox/report.pdf")
+let file = try await connection.openFile([.read], path: "Anna/Inbox/report.pdf")
 defer { try? await file.close() }
 ```
 
-### Access modes
+### Open flags
 
-- ``SMB/File/AccessMode/readOnly`` — read only (default)
-- ``SMB/File/AccessMode/writeOnly`` — write only
-- ``SMB/File/AccessMode/readWrite`` — read and write
+Combine flags from ``SMBOpenFlags``. They must include `.read`, `.write`, or both:
 
-### Open options
-
-Combine flags from ``SMB/File/OpenOptions``:
-
+- `.read` — open for reading
+- `.write` — open for writing
 - `.create` — create the file if it does not exist
 - `.exclusive` — fail if the file already exists
 - `.truncate` — truncate the file on open
@@ -43,11 +39,7 @@ Combine flags from ``SMB/File/OpenOptions``:
 - `.synchronous` — open in synchronous mode
 
 ```swift
-let file = try await connection.openFile(
-    at: "Anna/Inbox/log.txt",
-    accessMode: .readWrite,
-    options: [.create, .append]
-)
+let file = try await connection.openFile([.read, .write, .create, .append], path: "Anna/Inbox/log.txt")
 ```
 
 Append refreshes the file's length before each write. If multiple connections append to the same file, coordinate
@@ -59,10 +51,10 @@ automatically.
 Read from the current offset until end of file:
 
 ```swift
-let file = try await connection.openFile(at: "report.pdf")
+let file = try await connection.openFile([.read], path: "report.pdf")
 defer { try? await file.close() }
 
-let data = try await file.read()
+let data = try await file.readAll()
 ```
 
 Read a specific number of bytes from the current offset:
@@ -74,20 +66,20 @@ let chunk = try await file.read(upTo: 65536)
 Read at an explicit offset using `seek` first:
 
 ```swift
-let info = try await file.stat()
+let info = try await file.stat
 try await file.seek(offset: 0, from: .start)
 let header = try await file.read(upTo: 1024)
 try await file.seek(offset: Int64(info.size - 1024), from: .start)
 let footer = try await file.read(upTo: 1024)
 ```
 
-Or pass the offset to `read(upTo:atOffset:)`, which neither uses nor moves the current offset. Concurrent tasks can
+Or pass the offset to ``SMBFile/pread(upTo:at:transferChunkSize:)``, which neither uses nor moves the current offset. Concurrent tasks can
 read different ranges of the same handle this way without coordinating seeks:
 
 ```swift
-let info = try await file.stat()
-async let header = file.read(upTo: 1024, atOffset: 0)
-async let footer = file.read(upTo: 1024, atOffset: info.size - 1024)
+let info = try await file.stat
+async let header = file.pread(upTo: 1024, at: 0)
+async let footer = file.pread(upTo: 1024, at: info.size - 1024)
 let (first, last) = try await (header, footer)
 ```
 
@@ -98,11 +90,7 @@ The result is shorter than `upTo` when the end of the file is reached, and empty
 Write all data:
 
 ```swift
-let file = try await connection.openFile(
-    at: "output.bin",
-    accessMode: .writeOnly,
-    options: [.create, .truncate]
-)
+let file = try await connection.openFile([.write, .create, .truncate], path: "output.bin")
 defer { try? await file.close() }
 
 try await file.write(largeData)
@@ -115,16 +103,16 @@ try await file.seek(offset: 4096, from: .start)
 try await file.write(data)
 ```
 
-Or pass the offset to `write(_:atOffset:)`, which, like `read(upTo:atOffset:)`, neither uses nor moves the current
+Or pass the offset to ``SMBFile/pwrite(_:at:transferChunkSize:)``, which, like `pread`, neither uses nor moves the current
 offset. Writing past the end of the file extends it, and the gap reads back as zeros on Windows and Samba servers:
 
 ```swift
-try await file.write(data, atOffset: 4096)
+try await file.pwrite(data, at: 4096)
 ```
 
 ## Seeking
 
-``SMB/File/seek(offset:from:)`` moves the current file offset:
+``SMBFile/seek(offset:from:)`` moves the current file offset:
 
 ```swift
 // Seek to the beginning
@@ -142,7 +130,7 @@ The method returns the new absolute offset.
 ## File metadata from a handle
 
 ```swift
-let info = try await file.stat()
+let info = try await file.stat
 print("Size: \(info.size)")
 print("Modified: \(info.modificationTime)")
 ```
@@ -150,21 +138,21 @@ print("Modified: \(info.modificationTime)")
 ## Truncating a file handle
 
 ```swift
-try await file.truncate(toLength: 1024)
+try await file.truncate(toSize: 1024)
 ```
 
 ## Flushing writes
 
 ```swift
-try await file.sync()
+try await file.fsync()
 ```
 
 ## Opening a directory handle
 
-``SMB/Connection/openDirectory(at:)`` returns an ``SMB/Directory`` handle:
+``SMBClient/openDirectory(path:)`` returns an ``SMBDirectory`` handle:
 
 ```swift
-let directory = try await connection.openDirectory(at: "Anna/Inbox")
+let directory = try await connection.openDirectory(path: "Anna/Inbox")
 defer { await directory.close() }
 ```
 
@@ -240,10 +228,7 @@ Both handles close automatically when they go out of scope, but explicit close i
 Acquire an exclusive (write) lock on the entire file:
 
 ```swift
-let file = try await connection.openFile(
-    at: "Anna/Inbox/draft.txt",
-    accessMode: .readWrite,
-)
+let file = try await connection.openFile([.read, .write], path: "Anna/Inbox/draft.txt")
 defer { try? await file.close() }
 
 try await file.lock(.exclusive, nonBlocking: false)
@@ -254,11 +239,11 @@ try await file.unlock()
 Acquire a shared (read) lock that allows concurrent readers:
 
 ```swift
-let file = try await connection.openFile(at: "report.pdf")
+let file = try await connection.openFile([.read], path: "report.pdf")
 defer { try? await file.close() }
 
 try await file.lock(.shared, nonBlocking: false)
-let data = try await file.read()
+let data = try await file.readAll()
 try await file.unlock()
 ```
 
@@ -282,11 +267,11 @@ lockTask.cancel()
 
 The connection's command timeout and disconnecting also withdraw a waiting lock.
 
-A keep-alive changes how long a blocking lock waits. While ``SMB/Connection/startKeepAlive(_:)`` runs on a connection
+A keep-alive changes how long a blocking lock waits. While ``SMBClient/startKeepAlive(_:)`` runs on a connection
 that had no command timeout, it imposes one (1 second by default), so a lock that would otherwise wait indefinitely
-fails with ``SMB/SMBStatus/ioTimeout`` after about a second. To wait for locks on a connection with a keep-alive, set a
+fails with ``SMBStatus/ioTimeout`` after about a second. To wait for locks on a connection with a keep-alive, set a
 command timeout of your own, greater than zero and long enough, before starting the keep-alive (with
-``SMB/Configuration/timeout`` or ``SMB/Connection/setTimeout(_:)``), or use non-blocking locks.
+``SMBConfiguration/timeout`` or ``SMBClient/setTimeout(_:)``), or use non-blocking locks.
 
 Lock a specific byte range instead of the entire file:
 
@@ -296,28 +281,27 @@ try await file.lock(.exclusive, nonBlocking: false, range: 1024..<2048)
 try await file.unlock(range: 1024..<2048)
 ```
 
-`lock` and `unlock` also take a `Range<SMB.Offset>` (``SMB/Offset`` is a `UInt64`, the type of every file offset), which
-can address offsets above `Int64.max`. Integer literals such as `1024..<2048` keep selecting the `Range<Int64>`
-overload; a range of `SMB.Offset` values selects the other one.
+The range is a `Range<FileOffset>` (``FileOffset`` is a `UInt64`, the type of every file offset), so it can address the whole
+64-bit range of the protocol.
 
 Only one mode can be active at a time—shared and exclusive are mutually exclusive. The lock is associated with the open handle and is automatically released when the file is closed.
 
 ## Oplocks, leases, and their breaks
 
-An oplock or a lease lets the client cache a file: reads (``SMB/File/LeaseState/readCaching``), writes
-(``SMB/File/LeaseState/writeCaching``), and the open handle itself (``SMB/File/LeaseState/handleCaching``). Ask for one
+An oplock or a lease lets the client cache a file: reads (``SMBLeaseState/readCaching``), writes
+(``SMBLeaseState/writeCaching``), and the open handle itself (``SMBLeaseState/handleCaching``). Ask for one
 when opening the file:
 
 ```swift
 let file = try await connection.openFile(
-    at: "report.docx",
-    accessMode: .readWrite,
+    [.read, .write],
+    path: "report.docx",
     opLock: .lease([.readCaching, .writeCaching, .handleCaching])
 )
 ```
 
 When another client opens the file in a way that conflicts with that caching, the server breaks the oplock or lease:
-it lowers what this client may cache. ``SMB/File/opLockBreaks`` delivers those breaks. For a lease that held write
+it lowers what this client may cache. ``SMBFile/opLockBreaks`` delivers those breaks. For a lease that held write
 caching, the server holds the other client's open back until this client has written its cached changes and
 acknowledged the break:
 
@@ -336,8 +320,8 @@ for try await opLockBreak in file.opLockBreaks {
   connection is otherwise idle.
 - Acknowledge promptly: the server waits 35 seconds at most, then lowers the lease to no caching by itself. Pass
   `keeping:` to keep less than the server allows.
-- Breaks that arrive while nobody iterates, and breaks of classic oplocks (``SMB/File/OpLock/levelII``,
-  ``SMB/File/OpLock/exclusive``, ``SMB/File/OpLock/batch``), are acknowledged by SwiftSMB with the level the server
-  asked for. They are still delivered, with ``SMB/File/OpLockBreak/requiresAcknowledgement`` set to `false`.
+- Breaks that arrive while nobody iterates, and breaks of classic oplocks (``SMBOpLock/levelII``,
+  ``SMBOpLock/exclusive``, ``SMBOpLock/batch``), are acknowledged by SwiftSMB with the level the server
+  asked for. They are still delivered, with ``SMBOpLockBreak/requiresAcknowledgement`` set to `false`.
 - Iteration ends when the file is closed or the connection is disconnected. A file opened without an oplock has no
   breaks.

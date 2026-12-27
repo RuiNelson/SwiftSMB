@@ -79,9 +79,9 @@ extension Bridge {
             self.appendsWrites = appendsWrites
         }
 
-        func requireRaw(operation: SMB.Error.InvalidArgumentOperation) throws -> OpaquePointer {
+        func requireRaw(operation: SMBError.InvalidArgumentOperation) throws -> OpaquePointer {
             guard let raw else {
-                throw SMB.Error.invalidArgument(cause: .fileAlreadyClosed, onOperation: operation)
+                throw SMBError.invalidArgument(cause: .fileAlreadyClosed, onOperation: operation)
             }
             return raw
         }
@@ -293,7 +293,7 @@ extension Bridge {
 
         /// Converts a date without trapping; `nil` leaves the timestamp unchanged.
         ///
-        /// - Throws: ``SMB/Error/posix(code:operation:message:)`` with `EINVAL` if the date is not finite or is outside
+        /// - Throws: ``SMBError/posix(code:operation:message:)`` with `EINVAL` if the date is not finite or is outside
         /// what an SMB file time can hold.
         init(date: Date?) throws {
             guard let date else {
@@ -306,7 +306,7 @@ extension Bridge {
                   interval > -11_644_473_600,
                   interval < maximumInterval,
                   let seconds = time_t(exactly: interval.rounded(.down)) else {
-                throw SMB.Error.posix(
+                throw SMBError.posix(
                     code: POSIXErrorCode.EINVAL.rawValue,
                     operation: "smb2_set_basic_info",
                     message: "Timestamp cannot be represented as an SMB file time"
@@ -347,9 +347,9 @@ extension Bridge {
             self.raw = raw
         }
 
-        func requireRaw(operation: SMB.Error.InvalidArgumentOperation) throws -> UnsafeMutablePointer<smb2dir> {
+        func requireRaw(operation: SMBError.InvalidArgumentOperation) throws -> UnsafeMutablePointer<smb2dir> {
             guard let raw else {
-                throw SMB.Error.invalidArgument(cause: .directoryAlreadyClosed, onOperation: operation)
+                throw SMBError.invalidArgument(cause: .directoryAlreadyClosed, onOperation: operation)
             }
             return raw
         }
@@ -702,7 +702,7 @@ extension Bridge {
         }
     }
 
-    typealias NotifyChangeHandler = @Sendable (Result<[NotifyChange], SMB.Error>) -> Void
+    typealias NotifyChangeHandler = @Sendable (Result<[NotifyChange], SMBError>) -> Void
 
     struct SMB2URL: Equatable, Sendable {
         let domain: String?

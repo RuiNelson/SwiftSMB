@@ -42,7 +42,7 @@ extension Bridge {
             pfd.events = SHORT(truncatingIfNeeded: smb2_which_events(context.raw))
             let rc = withUnsafeMutablePointer(to: &pfd) { WSAPoll($0, 1, timeoutMilliseconds) }
             if rc == SOCKET_ERROR {
-                throw SMB.Error.posix(code: WSAGetLastError(), operation: "poll", message: failureMessage)
+                throw SMBError.posix(code: WSAGetLastError(), operation: "poll", message: failureMessage)
             }
             return Int32(pfd.revents)
         #else
@@ -60,7 +60,7 @@ extension Bridge {
             while rc < 0 && errno == EINTR
 
             if rc < 0 {
-                throw SMB.Error.posix(code: errno, operation: "poll", message: failureMessage)
+                throw SMBError.posix(code: errno, operation: "poll", message: failureMessage)
             }
             return Int32(pfd.revents)
         #endif

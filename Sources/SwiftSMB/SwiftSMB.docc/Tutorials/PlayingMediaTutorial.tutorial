@@ -29,8 +29,8 @@
 
     @Section(title: "Play a video") {
         @ContentAndMedia {
-            The integration adds two methods to ``SMB/Connection``: `makePlayerItem(at:contentType:)` for an
-            `AVPlayerItem`, and `makeAsset(at:contentType:options:)` for the `AVURLAsset` underneath it.
+            The integration adds two methods to ``SMBClient``: `makePlayerItem(path:contentType:)` for an
+            `AVPlayerItem`, and `makeAsset(path:contentType:options:)` for the `AVURLAsset` underneath it.
         }
 
         @Steps {
@@ -111,7 +111,7 @@
 
     @Assessments {
         @MultipleChoice {
-            What happens to the file on the server while a player item made by `makePlayerItem(at:contentType:)` exists?
+            What happens to the file on the server while a player item made by `makePlayerItem(path:contentType:)` exists?
 
             @Choice(isCorrect: true) {
                 It stays open, so other clients can't delete or rename it.
@@ -134,7 +134,7 @@
             Where does a missing file show up?
 
             @Choice(isCorrect: false) {
-                `makePlayerItem(at:contentType:)` throws.
+                `makePlayerItem(path:contentType:)` throws.
 
                 @Justification(reaction: "Not quite.") {
                     The method doesn't throw, and doesn't reach the server.

@@ -1,6 +1,6 @@
 import PathWorks
 
-extension SMB.Connection {
+extension SMBClient {
     /// The share-relative path to inspect to learn whether the target of a link is a directory, or `nil` when the
     /// target cannot be looked up through the share.
     ///
@@ -44,11 +44,11 @@ extension SMB.Connection {
         }
 
         do {
-            let stat = try await stat(at: lookupPath)
+            let stat = try await stat(path: lookupPath)
             // A directory link reports as a link, with the directory attribute set.
             return stat.type == .directory || stat.attributes.contains(.directory)
         }
-        catch is SMB.Error {
+        catch is SMBError {
             return false
         }
     }

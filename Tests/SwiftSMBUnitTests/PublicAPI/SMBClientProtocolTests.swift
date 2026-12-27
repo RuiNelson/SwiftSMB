@@ -1,0 +1,336 @@
+import Foundation
+import SwiftSMB
+import Testing
+
+/// The public protocols can be implemented outside SwiftSMB, and their shorter forms reach the requirements. This file
+/// imports the module without `@testable`, as a test double in an app does.
+struct SMBClientProtocolTests {
+    @Test("a client of any type opens, writes and reads files through the protocols")
+    func fileThroughProtocols() async throws {
+        let client: any SMBClientProtocol = try await InMemoryClient(SMBLocation(host: "memory"), share: "Share")
+
+        let file: any SMBFileProtocol = try await client.openFile([.read, .write, .create], path: "a.txt")
+        try await file.write(Data("hello".utf8))
+        try await file.seek(offset: 1, from: .start)
+        #expect(try await file.read(upTo: 2) == Data("el".utf8))
+        #expect(try await file.readAll() == Data("lo".utf8))
+        #expect(try await file.pread(upTo: 10, at: 3) == Data("lo".utf8))
+        try await file.pwrite(Data("J".utf8), at: 0)
+        #expect(try await file.stat.size == 5)
+        try await file.lock(.exclusive, nonBlocking: true)
+        try await file.unlock()
+        try await file.close()
+        #expect(file.closed)
+
+        #expect(try await client.loadFile(path: "a.txt") == Data("Jello".utf8))
+    }
+
+    @Test("the shorter forms of a client pass the documented defaults")
+    func clientShorterForms() async throws {
+        let client: any SMBClientProtocol = try await InMemoryClient(SMBLocation(host: "memory"), share: "Share")
+
+        try await client.dumpToFile(Data("text".utf8), path: "b.txt")
+        try await client.copyFile(from: "b.txt", to: "c.txt")
+        #expect(try await client.compareFiles("b.txt", "c.txt"))
+        #expect(try await client.listDirectory().map(\.name) == ["b.txt", "c.txt"])
+        #expect(try await client.filesystemStat().freeBytes == 4096 * 10)
+
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await client.download(from: "b.txt", to: url) { _, _, _, _ in true }
+        try await client.upload(from: url, to: "d.txt") { _, _, _, _ in true }
+        #expect(try await client.loadFile(path: "d.txt") == Data("text".utf8))
+
+        try await client.closeGracefully()
+        #expect(client.closed)
+    }
+
+    @Test("shares are listed through the client's type")
+    func listShares() async throws {
+        let type: any SMBClientProtocol.Type = InMemoryClient.self
+        #expect(try await type.listShares(SMBLocation(host: "memory")).map(\.name) == ["Share"])
+    }
+
+    @Test("metadata made from dates gives them back")
+    func statFromDates() {
+        let modified = Date(timeIntervalSince1970: 1_700_000_000.25)
+        let beforeEpoch = Date(timeIntervalSince1970: -1.5)
+        let stat = SMBStat(type: .file, size: 7, modificationTime: modified, birthTime: beforeEpoch)
+
+        #expect(stat.modificationTime == modified)
+        #expect(stat.modificationTimeSeconds == 1_700_000_000)
+        #expect(stat.modificationTimeNanoseconds == 250_000_000)
+        #expect(stat.changeTime == modified)
+        #expect(stat.birthTime == beforeEpoch)
+        #expect(stat.birthTimeSeconds == -2)
+        #expect(stat.birthTimeNanoseconds == 500_000_000)
+    }
+}
+
+private struct Unsupported: Error {
+}
+
+private final class Storage: @unchecked Sendable {
+    private let lock = NSLock()
+    private var files: [String: Data] = [:]
+
+    subscript(path: String) -> Data? {
+        get { lock.withLock { files[path] } }
+        set { lock.withLock { files[path] = newValue } }
+    }
+
+    var paths: [String] { lock.withLock { files.keys.sorted() } }
+}
+
+private final class InMemoryFile: SMBFileProtocol, @unchecked Sendable {
+    let id = UUID()
+    let path: String
+    private let storage: Storage
+    private var offset = 0
+    private(set) var closed = false
+
+    init(path: String, storage: Storage) {
+        self.path = path
+        self.storage = storage
+    }
+
+    private var contents: Data { storage[path] ?? Data() }
+
+    func seek(offset: Int64, from _: SMBSeekOrigin) async throws -> FileOffset {
+        self.offset = Int(offset)
+        return FileOffset(offset)
+    }
+
+    func read(upTo: Int, transferChunkSize _: Int?) async throws -> Data {
+        let data = Data(contents.dropFirst(offset).prefix(upTo))
+        offset += data.count
+        return data
+    }
+
+    func readAll(transferChunkSize: Int?) async throws -> Data {
+        try await read(upTo: .max, transferChunkSize: transferChunkSize)
+    }
+
+    func pread(upTo: Int, at offset: FileOffset, transferChunkSize _: Int?) async throws -> Data {
+        Data(contents.dropFirst(Int(offset)).prefix(upTo))
+    }
+
+    func write(_ data: Data, transferChunkSize: Int?) async throws -> Int {
+        let count = try await pwrite(data, at: FileOffset(offset), transferChunkSize: transferChunkSize)
+        offset += count
+        return count
+    }
+
+    func pwrite(_ data: Data, at offset: FileOffset, transferChunkSize _: Int?) async throws -> Int {
+        let old = contents
+        storage[path] = Data(old.prefix(Int(offset))) + data + Data(old.dropFirst(Int(offset) + data.count))
+        return data.count
+    }
+
+    func fsync() async throws {
+    }
+
+    func close() async throws { closed = true }
+    var stat: SMBStat {
+        get async throws {
+            SMBStat(type: .file, size: FileSize(contents.count), modificationTime: Date(timeIntervalSince1970: 0))
+        }
+    }
+
+    func truncate(toSize newSize: FileSize) async throws { storage[path] = Data(contents.prefix(Int(newSize))) }
+    func lock(_: SMBLockMode, nonBlocking _: Bool, range _: Range<FileOffset>?) async throws {
+    }
+
+    func unlock(range _: Range<FileOffset>?) async throws {
+    }
+}
+
+private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
+    let id = UUID()
+    let server: SMBLocation
+    let share: String
+    let configuration: SMBConfiguration
+    private let storage = Storage()
+    private(set) var closed = false
+
+    init(
+        _ server: SMBLocation,
+        share: String,
+        credentials _: SMBCredentials?,
+        configuration: SMBConfiguration
+    ) async throws {
+        self.server = server
+        self.share = share
+        self.configuration = configuration
+    }
+
+    static func listShares(
+        _: SMBLocation,
+        credentials _: SMBCredentials?,
+        configuration _: SMBConfiguration,
+        includeHidden _: Bool,
+        detail _: SMBShare.Detail
+    ) async throws -> [SMBShare] {
+        [SMBShare(name: "Share", kind: .diskTree)]
+    }
+
+    func close() async throws { closed = true }
+    func closeGracefully() async throws { closed = true }
+    func fork() async throws -> InMemoryClient { self }
+
+    var negotiatedDialectKind: SMBNegotiatedDialect { .smb3_11 }
+    var latency: TimeInterval { 0 }
+    var acceptedReadBlockSize: Int { 65536 }
+    var acceptedWriteBlockSize: Int { 65536 }
+    func setTimeout(_: Int) async throws {
+    }
+
+    var isKeepAliveRunning: Bool { false }
+    func startKeepAlive(_: SMBKeepAliveConfiguration) throws {
+    }
+
+    func stopKeepAlive() {
+    }
+
+    func listDirectory(path _: String) async throws -> [SMBDirectoryEntry] {
+        storage.paths.map { path in
+            let size = FileSize(storage[path]?.count ?? 0)
+            return SMBDirectoryEntry(name: path, stat: SMBStat(type: .file, size: size, modificationTime: Date()))
+        }
+    }
+
+    func stat(path _: String) async throws -> SMBStat { throw Unsupported() }
+    func itemExists(path: String) async throws -> SMBItemExistence { storage[path] == nil ? .false : .file }
+    func attributes(path _: String) async throws -> SMBFileAttributes { [] }
+    func filesystemStat(path _: String) async throws -> SMBFilesystemStat {
+        SMBFilesystemStat(blockSize: 4096, blocks: 100, freeBlocks: 10)
+    }
+
+    func compareFiles(
+        _ pathA: String,
+        _ pathB: String,
+        scan _: SMBFileCompareScan,
+        maximumBlockSize _: FileSize,
+        minimumCoverage _: Double
+    ) async throws -> Bool {
+        storage[pathA] == storage[pathB]
+    }
+
+    func compareFiles(
+        local _: URL,
+        remote _: String,
+        scan _: SMBFileCompareScan,
+        maximumBlockSize _: FileSize,
+        minimumCoverage _: Double
+    ) async throws -> Bool {
+        throw Unsupported()
+    }
+
+    func createDirectory(path _: String, makePath _: Bool) async throws {
+    }
+
+    func rename(from _: String, to _: String) async throws { throw Unsupported() }
+    func deleteFile(path: String) async throws { storage[path] = nil }
+    func deleteDirectory(path _: String) async throws {
+    }
+
+    func delete(path: String) async throws { storage[path] = nil }
+    func truncateFile(path _: String, toSize _: FileSize) async throws { throw Unsupported() }
+    func changeDate(path _: String, creation _: Date?, change _: Date?, write _: Date?, access _: Date?) async throws {
+    }
+
+    func changeAttributes(path _: String, _: (SMBFileAttributes) -> SMBFileAttributes) async throws {
+    }
+
+    func setSecurityDescriptor(_: SMBSecurityDescriptor, path _: String) async throws {
+    }
+
+    func copyFile(
+        from sourcePath: String,
+        to destinationPath: String,
+        overwrite: Bool,
+        continuation _: @escaping SMBTransferProgress
+    ) async throws {
+        guard overwrite || storage[destinationPath] == nil else {
+            throw SMBFileTransferErrors.remoteFileAlreadyExists(path: destinationPath)
+        }
+        storage[destinationPath] = storage[sourcePath]
+    }
+
+    func followLink(path _: String, bufferSize _: Int) async throws -> String { throw Unsupported() }
+    func createSymLink(path _: String, destination _: String, isDirectory _: Bool?, isAbsolute _: Bool) async throws {
+    }
+
+    func createHardLink(path _: String, existingPath _: String) async throws {
+    }
+
+    func openFile(_ flags: SMBOpenFlags, path: String, opLock _: SMBOpLock) async throws -> InMemoryFile {
+        if flags.contains(.truncate) {
+            storage[path] = nil
+        }
+        return InMemoryFile(path: path, storage: storage)
+    }
+
+    func loadFile(path: String, chunkSize _: Int?) async throws -> Data {
+        guard let data = storage[path] else {
+            throw SMBFileTransferErrors.remoteFileNotFound(path: path)
+        }
+        return data
+    }
+
+    func dumpToFile(_ data: Data, path: String, flags: SMBOpenFlags, chunkSize _: Int?) async throws {
+        #expect(flags == [.write, .create, .truncate])
+        storage[path] = data
+    }
+
+    func upload(
+        from localURL: URL,
+        to remotePath: String,
+        resume _: Bool,
+        overwrite _: Bool,
+        atomic: Bool,
+        makePath: Bool,
+        maxBlockSize _: UInt64?,
+        continuation _: @escaping SMBTransferProgress
+    ) async throws {
+        #expect(atomic && makePath)
+        storage[remotePath] = try Data(contentsOf: localURL)
+    }
+
+    func download(
+        from remotePath: String,
+        to localURL: URL,
+        resume _: Bool,
+        overwrite _: Bool,
+        atomic: Bool,
+        maxBlockSize _: UInt64?,
+        continuation _: @escaping SMBTransferProgress
+    ) async throws {
+        #expect(atomic)
+        try (storage[remotePath] ?? Data()).write(to: localURL)
+    }
+
+    nonisolated(nonsending) func upload(
+        from _: InputStream,
+        to _: String,
+        length _: FileSize?,
+        startFromFileOffset _: FileOffset,
+        overwrite _: Bool,
+        atomic _: Bool,
+        makePath _: Bool,
+        maxBlockSize _: UInt64?,
+        continuation _: @escaping SMBTransferProgress
+    ) async throws {
+        throw Unsupported()
+    }
+
+    nonisolated(nonsending) func download(
+        from _: String,
+        to _: OutputStream,
+        startFromFileOffset _: FileOffset,
+        maxBlockSize _: UInt64?,
+        continuation _: @escaping SMBTransferProgress
+    ) async throws {
+        throw Unsupported()
+    }
+}

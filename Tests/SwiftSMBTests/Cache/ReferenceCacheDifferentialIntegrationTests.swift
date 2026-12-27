@@ -39,13 +39,13 @@ private struct OperationGenerator: RandomNumberGenerator {
 }
 
 /// The contents of the file at `path`, or `nil` when it cannot be opened or read.
-private func contents(_ connection: SMB.Connection, _ path: String) async -> Data? {
-    try? await connection.loadFile(at: path)
+private func contents(_ connection: SMBClient, _ path: String) async -> Data? {
+    try? await connection.loadFile(path: path)
 }
 
 /// Everything a handle reads from the start of its file, or `nil` when the read fails.
-private func contents(of handle: SMB.File) async -> Data? {
-    try? await handle.read(upTo: 1 << 20, atOffset: 0)
+private func contents(of handle: SMBFile) async -> Data? {
+    try? await handle.pread(upTo: 1 << 20, at: 0)
 }
 
 private func describe(_ data: Data?) -> String {
@@ -60,7 +60,7 @@ private func spell(_ name: String) -> String {
     name.unicodeScalars.map { $0.isASCII ? String($0) : "\\u{\(String($0.value, radix: 16))}" }.joined()
 }
 
-private typealias KeptPair = (cached: SMB.File, held: SMB.File, index: Int)
+private typealias KeptPair = (cached: SMBFile, held: SMBFile, index: Int)
 
 // MARK: Tests
 
@@ -81,7 +81,7 @@ private typealias KeptPair = (cached: SMB.File, held: SMB.File, index: Int)
 struct ReferenceCacheDifferentialIntegrationTests {
     struct Setup: Sendable, CustomTestStringConvertible {
         let name: String
-        let configuration: SMB.ReferenceCache.Configuration
+        let configuration: SMBReferenceCache.Configuration
 
         /// Most bytes the cache's storage keeps.
         var byteBudget = 64 * 1024 * 1024
@@ -158,8 +158,8 @@ struct ReferenceCacheDifferentialIntegrationTests {
                 return "\(spell(path)) reads as \(describe(cached)) through the cache, and the server holds \(describe(held))"
             }
 
-            let heldStat = try? await connections.truth.stat(at: real)
-            let cachedStat = try? await reader.stat(at: path)
+            let heldStat = try? await connections.truth.stat(path: real)
+            let cachedStat = try? await reader.stat(path: path)
             if cachedStat?.size != heldStat?.size || (cachedStat == nil) != (heldStat == nil) {
                 return """
                 a stat of \(spell(path)) shows \(cachedStat.map { "\($0.size) bytes" } ?? "nothing") through the \
@@ -179,8 +179,8 @@ struct ReferenceCacheDifferentialIntegrationTests {
             }
         }
 
-        func listed(_ connection: SMB.Connection) async -> [[UInt32]: UInt64]? {
-            guard let entries = try? await connection.listDirectory(at: directory) else {
+        func listed(_ connection: SMBClient) async -> [[UInt32]: UInt64]? {
+            guard let entries = try? await connection.listDirectory(path: directory) else {
                 return nil
             }
             let files = entries.filter { $0.name != "." && $0.name != ".." }
@@ -209,49 +209,49 @@ struct ReferenceCacheDifferentialIntegrationTests {
     /// Makes one random change to the file at `path` through `connection`. Calls that fail, as on a file that does not
     /// exist, are part of the run: the connection reports those too.
     private static func change(
-        _ connection: SMB.Connection,
+        _ connection: SMBClient,
         _ path: String,
         _ generator: inout OperationGenerator
     ) async -> String {
         switch generator.int(0 ... 11) {
         case 0 ..< 3:
             let data = generator.bytes(generator.pick(sizes))
-            let done = await (try? connection.dumpToFile(data, to: path)) != nil
+            let done = await (try? connection.dumpToFile(data, path: path)) != nil
             return "wrote \(data.count) bytes to \(spell(path)): \(done ? "done" : "failed")"
 
         case 3 ..< 6:
             let data = generator.bytes(generator.int(1 ... 2000))
             let offset = UInt64(generator.int(0 ... 9000))
-            let handle = try? await connection.openFile(at: path, accessMode: .writeOnly)
-            _ = try? await handle?.write(data, atOffset: offset)
+            let handle = try? await connection.openFile([.write], path: path)
+            _ = try? await handle?.pwrite(data, at: offset)
             try? await handle?.close()
             return "wrote \(data.count) bytes at \(offset) of \(spell(path))"
 
         case 6 ..< 8:
             let data = generator.bytes(generator.int(1 ... 2000))
-            let handle = try? await connection.openFile(at: path, accessMode: .writeOnly, options: [.append])
+            let handle = try? await connection.openFile([.write, .append], path: path)
             _ = try? await handle?.write(data)
             try? await handle?.close()
             return "appended \(data.count) bytes to \(spell(path))"
 
         case 8 ..< 10:
             let size = UInt64(generator.int(0 ... 12000))
-            try? await connection.truncateFile(at: path, toLength: size)
+            try? await connection.truncateFile(path: path, toSize: size)
             return "set the size of \(spell(path)) to \(size)"
 
         case 10:
             // A size change through a handle that reads.
             let size = UInt64(generator.int(0 ... 12000))
-            let handle = try? await connection.openFile(at: path, accessMode: .readWrite)
-            _ = try? await handle?.read(upTo: 4096, atOffset: 0)
-            try? await handle?.truncate(toLength: size)
+            let handle = try? await connection.openFile([.read, .write], path: path)
+            _ = try? await handle?.pread(upTo: 4096, at: 0)
+            try? await handle?.truncate(toSize: size)
             try? await handle?.close()
             return "truncated \(spell(path)) to \(size) through a handle"
 
         default:
             // An old modification time: one the file may have had before.
             let date = Date(timeIntervalSince1970: 1_700_000_000)
-            try? await connection.changeDate(at: path, write: date)
+            try? await connection.changeDate(path: path, write: date)
             return "set the modification time of \(spell(path))"
         }
     }
@@ -290,22 +290,22 @@ struct ReferenceCacheDifferentialIntegrationTests {
                     default: "\(directory)/\(generator.pick(Self.spellings[index]))"
                     }
                     let from = generator.chance(0.5) ? spelled : "\(directory)/moved\(index).bin"
-                    let renamed = await (try? actor.move(from: from, to: to)) != nil
+                    let renamed = await (try? actor.rename(from: from, to: to)) != nil
                     log.append("renamed \(spell(from)) to \(spell(to)): \(renamed ? "done" : "failed")")
                     if renamed {
                         // Follow the file under the name the server now keeps.
-                        let listed = await (try? connections.truth.listDirectory(at: directory)) ?? []
+                        let listed = await (try? connections.truth.listDirectory(path: directory)) ?? []
                         names = listed.map(\.name).filter { $0 != "." && $0 != ".." }
                     }
 
                 case 70 ..< 78:
-                    let deleted = await (try? actor.removeFile(at: spelled)) != nil
+                    let deleted = await (try? actor.deleteFile(path: spelled)) != nil
                     log.append("deleted \(spell(spelled)): \(deleted ? "done" : "failed")")
 
                 case 78 ..< 90:
                     // A handle that stays open, with one on the same file that uses no cache.
-                    let cached = try? await connections.connection.openFile(at: spelled)
-                    let held = try? await connections.truth.openFile(at: spelled)
+                    let cached = try? await connections.connection.openFile([.read], path: spelled)
+                    let held = try? await connections.truth.openFile([.read], path: spelled)
                     if let cached, let held {
                         pairs.append((cached, held, index))
                         log.append("opened \(spell(spelled)), and kept it open")
@@ -328,7 +328,7 @@ struct ReferenceCacheDifferentialIntegrationTests {
                 }
 
                 // The names the server keeps, which renames change.
-                if let listed = try? await connections.truth.listDirectory(at: directory) {
+                if let listed = try? await connections.truth.listDirectory(path: directory) {
                     names = listed.map(\.name).filter { $0 != "." && $0 != ".." }
                 }
                 if names.isEmpty {
@@ -388,8 +388,8 @@ struct ReferenceCacheDifferentialIntegrationTests {
                 var pairs: [KeptPair] = []
                 for index in 0 ..< count where generator.chance(0.5) {
                     let path = real(index, moved[index])
-                    let cached = try? await connections.connection.openFile(at: path)
-                    let held = try? await connections.truth.openFile(at: path)
+                    let cached = try? await connections.connection.openFile([.read], path: path)
+                    let held = try? await connections.truth.openFile([.read], path: path)
                     if let cached, let held {
                         pairs.append((cached, held, index))
                     }
@@ -419,7 +419,7 @@ struct ReferenceCacheDifferentialIntegrationTests {
                                 case 5:
                                     // To a name nothing has, and later back. Refused while a handle keeps it open.
                                     let other = real(index, !isMoved)
-                                    if await (try? connection.move(from: own, to: other)) != nil {
+                                    if await (try? connection.rename(from: own, to: other)) != nil {
                                         isMoved.toggle()
                                     }
 
@@ -429,10 +429,10 @@ struct ReferenceCacheDifferentialIntegrationTests {
 
                                 case 8:
                                     let other = generator.int(0 ... count - 1)
-                                    _ = try? await connection.stat(at: real(other, state[other]))
+                                    _ = try? await connection.stat(path: real(other, state[other]))
 
                                 default:
-                                    _ = try? await connection.listDirectory(at: directory)
+                                    _ = try? await connection.listDirectory(path: directory)
                                 }
                             }
                             return (index, isMoved)

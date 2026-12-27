@@ -23,7 +23,7 @@ extension Bridge {
         handler: @escaping NotifyChangeHandler
     ) throws -> PendingRequest {
         guard let fileID = try smb2_get_file_id(directory.requireRaw(operation: .smb2GetFileID)) else {
-            throw SMB.Error.invalidArgument(
+            throw SMBError.invalidArgument(
                 cause: .directoryFileHandleMissingFileID,
                 onOperation: .smb2GetFileID
             )
@@ -48,7 +48,7 @@ extension Bridge {
             callbackData
         ) else {
             Unmanaged<PendingRequestState>.fromOpaque(callbackData).release()
-            throw SMB.Error.fromBridge(context, operation: "smb2_cmd_change_notify_async")
+            throw SMBError.fromBridge(context, operation: "smb2_cmd_change_notify_async")
         }
 
         // A notify request legitimately waits until something changes. With the command timeout libsmb2 stamps on every
@@ -113,7 +113,7 @@ extension Bridge {
             )
 
             if smb2_service(context.raw, revents) < 0 {
-                throw SMB.Error.fromBridge(context, operation: "smb2_service")
+                throw SMBError.fromBridge(context, operation: "smb2_service")
             }
         }
         catch {
@@ -171,7 +171,7 @@ extension Bridge {
         handler(decodeNotifyChanges(commandData: commandData))
     }
 
-    private static func decodeNotifyChanges(commandData: UnsafeMutableRawPointer) -> Result<[NotifyChange], SMB.Error> {
+    private static func decodeNotifyChanges(commandData: UnsafeMutableRawPointer) -> Result<[NotifyChange], SMBError> {
         let reply = commandData.assumingMemoryBound(to: smb2_change_notify_reply.self).pointee
 
         guard reply.output_buffer_length > 0, let output = reply.output else {
@@ -185,7 +185,7 @@ extension Bridge {
         return decodeNotifyChanges(buffer)
     }
 
-    static func decodeNotifyChanges(_ buffer: UnsafeRawBufferPointer) -> Result<[NotifyChange], SMB.Error> {
+    static func decodeNotifyChanges(_ buffer: UnsafeRawBufferPointer) -> Result<[NotifyChange], SMBError> {
         var changes: [NotifyChange] = []
         var offset = 0
 
@@ -253,7 +253,7 @@ extension Bridge {
         return String(decoding: codeUnits, as: UTF16.self).replacingOccurrences(of: "\\", with: "/")
     }
 
-    private static func malformedNotifyChangeResponse(_ message: String) -> SMB.Error {
+    private static func malformedNotifyChangeResponse(_ message: String) -> SMBError {
         .unknown(
             operation: "smb2_decode_filenotifychangeinformation",
             message: message
@@ -264,11 +264,11 @@ extension Bridge {
         rawContext: UnsafeMutablePointer<smb2_context>,
         status: Int32,
         operation: String
-    ) -> SMB.Error {
+    ) -> SMBError {
         let rawStatus = UInt32(bitPattern: status)
         let message = smb2_get_error(rawContext).map(String.init(cString:)) ?? ""
 
-        if let knownStatus = SMB.SMBStatus(rawValue: rawStatus) {
+        if let knownStatus = SMBStatus(rawValue: rawStatus) {
             return .ntStatus(knownStatus, posixCode: nil, operation: operation, message: message)
         }
 

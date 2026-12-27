@@ -41,7 +41,7 @@
 
         @Steps {
             @Step {
-                Ask the server for its disk shares. ``SMB/listShares(server:credentials:configuration:includeHidden:detail:)``
+                Ask the server for its disk shares. ``SMBClient/listShares(_:credentials:configuration:includeHidden:detail:)``
                 connects, enumerates, and disconnects before it returns, so there is nothing to clean up.
 
                 Like everything that talks to the network, it is `async`, so it is called with `try await`. Top-level
@@ -52,7 +52,7 @@
 
             @Step {
                 Hidden shares have names that end in a dollar sign, such as `Backups$`, and are left out by default.
-                Pass `includeHidden: true` to see them, and read each share's ``SMB/Share/remark`` for the description
+                Pass `includeHidden: true` to see them, and read each share's ``SMBShare/remark`` for the description
                 its administrator gave it.
 
                 @Code(name: "main.swift", file: connect-3-2.swift)
@@ -62,7 +62,7 @@
 
     @Section(title: "Connect to a share") {
         @ContentAndMedia {
-            Listing shares is a one-off question. To work with the files in a share you open a ``SMB/Connection`` to
+            Listing shares is a one-off question. To work with the files in a share you open a ``SMBClient`` to
             it, which stays open until you disconnect.
         }
 
@@ -77,7 +77,7 @@
             @Step {
                 List the root of the share. Paths on a share use forward slashes, whatever the server's operating
                 system, and the empty path is the root. Each entry carries the metadata the server reported for it in
-                its ``SMB/DirectoryEntry/stat``.
+                its ``SMBDirectoryEntry/stat``.
 
                 @Code(name: "main.swift", file: connect-4-2.swift)
             }
@@ -87,20 +87,20 @@
     @Section(title: "Handle failures and tune the connection") {
         @ContentAndMedia {
             Servers get switched off, passwords get changed, and shares get renamed. SwiftSMB reports each of those
-            as an ``SMB/Error`` that you can match on.
+            as an ``SMBError`` that you can match on.
         }
 
         @Steps {
             @Step {
                 Wrap the work in a `do` block and match the failures you can explain to the user: a wrong password
-                is ``SMB/SMBStatus/logonFailure``, and a share that doesn't exist is ``SMB/SMBStatus/badNetworkName``.
+                is ``SMBStatus/logonFailure``, and a share that doesn't exist is ``SMBStatus/badNetworkName``.
                 Everything else falls into the last `catch`.
 
                 @Code(name: "main.swift", file: connect-5-1.swift)
             }
 
             @Step {
-                Pass an ``SMB/Configuration`` to change how the connection is negotiated. A timeout makes every
+                Pass an ``SMBConfiguration`` to change how the connection is negotiated. A timeout makes every
                 request that takes too long fail instead of waiting for the operating system to give up on the
                 network. After connecting, you can ask which dialect of the protocol the server agreed to, and which
                 server answered.
@@ -112,14 +112,14 @@
 
     @Assessments {
         @MultipleChoice {
-            What does ``SMB/listShares(server:credentials:configuration:includeHidden:detail:)`` do when it has the answer?
+            What does ``SMBClient/listShares(_:credentials:configuration:includeHidden:detail:)`` do when it has the answer?
 
             @Choice(isCorrect: false) {
                 It leaves a connection open so that you can use the first share.
 
                 @Justification(reaction: "Not quite.") {
                     It opens a connection of its own and has nothing to hand over. Use
-                    ``SMB/connect(server:credentials:share:configuration:)`` to connect to a share.
+                    ``SMBClient/init(_:share:credentials:configuration:)`` to connect to a share.
                 }
             }
 
@@ -136,7 +136,7 @@
 
                 @Justification(reaction: "Not quite.") {
                     It returns the shares themselves. To see the files, connect to a share and call
-                    ``SMB/Connection/listDirectory(at:)``.
+                    ``SMBClient/listDirectory(path:)``.
                 }
             }
         }

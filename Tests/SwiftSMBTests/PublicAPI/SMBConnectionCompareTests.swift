@@ -5,16 +5,16 @@ import Testing
 @Suite(.tags(.integration), .serverConcurrencyLimit)
 struct SMBConnectionCompareTests {
     private static let maximumBlockSize: UInt64 = 1000
-    private static let scans: [SMB.FileCompareScan] = [.startToEnd, .endToStart, .bisection]
+    private static let scans: [SMBFileCompareScan] = [.startToEnd, .endToStart, .bisection]
 
     /// 10 500 bytes: eleven blocks of 954 or 955 bytes with a 1000-byte maximum.
     private static let payload = Data((0 ..< 10500).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ 7) })
 
     @Test("identical files are equal", arguments: scans)
-    func identicalFiles(scan: SMB.FileCompareScan) async throws {
+    func identicalFiles(scan: SMBFileCompareScan) async throws {
         try await withRemoteDirectory("compare_equal") { connection, dir in
-            try await connection.dumpToFile(Self.payload, to: "\(dir)/a.bin")
-            try await connection.dumpToFile(Self.payload, to: "\(dir)/b.bin")
+            try await connection.dumpToFile(Self.payload, path: "\(dir)/a.bin")
+            try await connection.dumpToFile(Self.payload, path: "\(dir)/b.bin")
 
             let result = try await connection.compareFiles(
                 "\(dir)/a.bin",
@@ -31,8 +31,8 @@ struct SMBConnectionCompareTests {
         try await withRemoteDirectory("compare_byte") { connection, dir in
             var changed = Self.payload
             changed[position] ^= 0xFF
-            try await connection.dumpToFile(Self.payload, to: "\(dir)/a.bin")
-            try await connection.dumpToFile(changed, to: "\(dir)/b.bin")
+            try await connection.dumpToFile(Self.payload, path: "\(dir)/a.bin")
+            try await connection.dumpToFile(changed, path: "\(dir)/b.bin")
 
             for scan in Self.scans {
                 let result = try await connection.compareFiles(
@@ -51,9 +51,9 @@ struct SMBConnectionCompareTests {
         try await withRemoteDirectory("compare_default") { connection, dir in
             var changed = Self.payload
             changed[7000] ^= 0xFF
-            try await connection.dumpToFile(Self.payload, to: "\(dir)/a.bin")
-            try await connection.dumpToFile(Self.payload, to: "\(dir)/b.bin")
-            try await connection.dumpToFile(changed, to: "\(dir)/c.bin")
+            try await connection.dumpToFile(Self.payload, path: "\(dir)/a.bin")
+            try await connection.dumpToFile(Self.payload, path: "\(dir)/b.bin")
+            try await connection.dumpToFile(changed, path: "\(dir)/c.bin")
 
             #expect(try await connection.compareFiles("\(dir)/a.bin", "\(dir)/b.bin"))
             #expect(try await !connection.compareFiles("\(dir)/a.bin", "\(dir)/c.bin"))
@@ -63,8 +63,8 @@ struct SMBConnectionCompareTests {
     @Test("files of different sizes differ")
     func differentSizes() async throws {
         try await withRemoteDirectory("compare_size") { connection, dir in
-            try await connection.dumpToFile(Self.payload, to: "\(dir)/a.bin")
-            try await connection.dumpToFile(Self.payload.dropLast(), to: "\(dir)/b.bin")
+            try await connection.dumpToFile(Self.payload, path: "\(dir)/a.bin")
+            try await connection.dumpToFile(Self.payload.dropLast(), path: "\(dir)/b.bin")
 
             #expect(try await !connection.compareFiles("\(dir)/a.bin", "\(dir)/b.bin"))
         }
@@ -73,8 +73,8 @@ struct SMBConnectionCompareTests {
     @Test("empty files are equal")
     func emptyFiles() async throws {
         try await withRemoteDirectory("compare_empty") { connection, dir in
-            try await connection.dumpToFile(Data(), to: "\(dir)/a.bin")
-            try await connection.dumpToFile(Data(), to: "\(dir)/b.bin")
+            try await connection.dumpToFile(Data(), path: "\(dir)/a.bin")
+            try await connection.dumpToFile(Data(), path: "\(dir)/b.bin")
 
             #expect(try await connection.compareFiles("\(dir)/a.bin", "\(dir)/b.bin"))
         }
@@ -86,8 +86,8 @@ struct SMBConnectionCompareTests {
             var changed = Self.payload
             // A 50% bisection of eleven blocks compares blocks 0, 10, 5, 2, 7 and 1, and never reaches block 9.
             changed[9100] ^= 0xFF
-            try await connection.dumpToFile(Self.payload, to: "\(dir)/a.bin")
-            try await connection.dumpToFile(changed, to: "\(dir)/b.bin")
+            try await connection.dumpToFile(Self.payload, path: "\(dir)/a.bin")
+            try await connection.dumpToFile(changed, path: "\(dir)/b.bin")
 
             let partial = try await connection.compareFiles(
                 "\(dir)/a.bin",
@@ -111,8 +111,8 @@ struct SMBConnectionCompareTests {
     @Test("missing files and directories are not equal")
     func notRegularFiles() async throws {
         try await withRemoteDirectory("compare_irregular") { connection, dir in
-            try await connection.dumpToFile(Self.payload, to: "\(dir)/a.bin")
-            try await connection.makeDirectory(at: "\(dir)/sub")
+            try await connection.dumpToFile(Self.payload, path: "\(dir)/a.bin")
+            try await connection.createDirectory(path: "\(dir)/sub")
 
             #expect(try await !connection.compareFiles("\(dir)/a.bin", "\(dir)/missing.bin"))
             #expect(try await !connection.compareFiles("\(dir)/missing.bin", "\(dir)/a.bin"))
@@ -124,7 +124,7 @@ struct SMBConnectionCompareTests {
     @Test("a link the server follows compares as its target")
     func serverFollowedLink() async throws {
         let connection = try await publicCompareConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
 
         // Samba resolves symbolic links on the server, so the link reports as the regular file it points to.
         #expect(try await connection.compareFiles(TestContent.linkToFilePath, TestContent.helloPath))
@@ -140,9 +140,9 @@ struct SMBConnectionCompareTests {
 
             var changed = Self.payload
             changed[5500] ^= 0xFF
-            try await connection.dumpToFile(Self.payload, to: "\(dir)/same.bin")
-            try await connection.dumpToFile(changed, to: "\(dir)/changed.bin")
-            try await connection.dumpToFile(Self.payload.dropLast(), to: "\(dir)/shorter.bin")
+            try await connection.dumpToFile(Self.payload, path: "\(dir)/same.bin")
+            try await connection.dumpToFile(changed, path: "\(dir)/changed.bin")
+            try await connection.dumpToFile(Self.payload.dropLast(), path: "\(dir)/shorter.bin")
 
             for scan in Self.scans {
                 let same = try await connection.compareFiles(
@@ -179,7 +179,7 @@ struct SMBConnectionCompareTests {
                 .appendingPathComponent("swiftsmb-compare-\(UUID().uuidString).bin")
             try Data().write(to: local)
             defer { try? FileManager.default.removeItem(at: local) }
-            try await connection.dumpToFile(Data(), to: "\(dir)/empty.bin")
+            try await connection.dumpToFile(Data(), path: "\(dir)/empty.bin")
 
             #expect(try await connection.compareFiles(local: local, remote: "\(dir)/empty.bin"))
         }
@@ -188,7 +188,7 @@ struct SMBConnectionCompareTests {
     @Test("a local directory or missing file is not equal")
     func localNotRegularFile() async throws {
         try await withRemoteDirectory("compare_local_irregular") { connection, dir in
-            try await connection.dumpToFile(Self.payload, to: "\(dir)/a.bin")
+            try await connection.dumpToFile(Self.payload, path: "\(dir)/a.bin")
 
             let directory = try await connection.compareFiles(
                 local: FileManager.default.temporaryDirectory,
@@ -207,8 +207,8 @@ struct SMBConnectionCompareTests {
     @Test("cancellation throws instead of reporting a result")
     func cancellation() async throws {
         try await withRemoteDirectory("compare_cancel") { connection, dir in
-            try await connection.dumpToFile(Self.payload, to: "\(dir)/a.bin")
-            try await connection.dumpToFile(Self.payload, to: "\(dir)/b.bin")
+            try await connection.dumpToFile(Self.payload, path: "\(dir)/a.bin")
+            try await connection.dumpToFile(Self.payload, path: "\(dir)/b.bin")
 
             let task = Task {
                 withUnsafeCurrentTask { $0?.cancel() }
@@ -228,27 +228,27 @@ struct SMBConnectionCompareTests {
 
     private func withRemoteDirectory(
         _ label: String,
-        _ body: (SMB.Connection, String) async throws -> Void
+        _ body: (SMBClient, String) async throws -> Void
     ) async throws {
         let connection = try await publicCompareConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
 
         let dir = uniquePath(label)
-        try await connection.makeDirectory(at: dir)
+        try await connection.createDirectory(path: dir)
         do {
             try await body(connection, dir)
         }
         catch {
-            try? await connection.removeItem(at: dir)
+            try? await connection.delete(path: dir)
             throw error
         }
-        try await connection.removeItem(at: dir)
+        try await connection.delete(path: dir)
     }
 }
 
-private func publicCompareConnection() async throws -> SMB.Connection {
-    try await SMB.connect(
-        server: SMB.Server(host: testServerHost),
+private func publicCompareConnection() async throws -> SMBClient {
+    try await SMBClient(
+        SMBLocation(host: testServerHost),
         share: TestShare.public
     )
 }

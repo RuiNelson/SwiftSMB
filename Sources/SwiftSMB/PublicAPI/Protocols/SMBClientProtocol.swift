@@ -1,0 +1,453 @@
+import Foundation
+
+/// A client connected to an SMB share.
+///
+/// ``SMBClient`` is the implementation that talks to a server. Write code against this protocol to run it with another
+/// one, such as a test double. The members that return a type only SwiftSMB can create, such as
+/// ``SMBClient/openDirectory(path:)`` and ``SMBClient/watchDirectory(path:options:filter:)``, belong to ``SMBClient``
+/// alone.
+///
+/// Paths are relative to the share root, with `/` between their components.
+public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
+    /// The type of the files the client opens.
+    associatedtype File: SMBFileProtocol
+
+    // MARK: Initialization
+
+    /// Connects to a share. A client that exists is connected.
+    ///
+    /// - Parameters:
+    ///   - server: The server hosting the share.
+    ///   - share: The share name to connect to.
+    ///   - credentials: The credentials for the connection, or `nil` for guest access.
+    ///   - configuration: SMB negotiation and transfer options.
+    init(
+        _ server: SMBLocation,
+        share: String,
+        credentials: SMBCredentials?,
+        configuration: SMBConfiguration
+    ) async throws
+
+    /// Lists the disk shares of a server.
+    ///
+    /// - Parameters:
+    ///   - server: The server to query.
+    ///   - credentials: The credentials for the query, or `nil` for guest access.
+    ///   - configuration: SMB negotiation and connection options.
+    ///   - includeHidden: Whether to include shares marked as hidden.
+    ///   - detail: How much information to request about each share.
+    static func listShares(
+        _ server: SMBLocation,
+        credentials: SMBCredentials?,
+        configuration: SMBConfiguration,
+        includeHidden: Bool,
+        detail: SMBShare.Detail
+    ) async throws -> [SMBShare]
+
+    // MARK: Connection
+
+    /// Closes the client at once, interrupting the operations in progress. Calling it more than once is allowed.
+    func close() async throws
+
+    /// Closes the client after the operations already requested have finished.
+    func closeGracefully() async throws
+
+    /// Whether the client is closed.
+    var closed: Bool { get }
+
+    /// Opens another connection to the same share, with the same credentials and configuration.
+    func fork() async throws -> Self
+
+    // MARK: Session
+
+    /// The server the client is connected to.
+    var server: SMBLocation { get }
+
+    /// The connected share name.
+    var share: String { get }
+
+    /// The configuration used to connect.
+    var configuration: SMBConfiguration { get }
+
+    /// The negotiated SMB dialect.
+    var negotiatedDialectKind: SMBNegotiatedDialect { get async throws }
+
+    /// The round-trip time of a request to the server, in seconds.
+    var latency: TimeInterval { get async throws }
+
+    /// The block size used for reads by default, clamped to what the server accepts.
+    var acceptedReadBlockSize: Int { get async throws }
+
+    /// The block size used for writes by default, clamped to what the server accepts.
+    var acceptedWriteBlockSize: Int { get async throws }
+
+    /// Sets the command timeout for subsequent operations.
+    ///
+    /// - Parameter timeout: The timeout, in seconds, or `0` for none.
+    func setTimeout(_ timeout: Int) async throws
+
+    /// Whether a keep-alive is running.
+    var isKeepAliveRunning: Bool { get }
+
+    /// Starts sending echo requests while the client is idle, replacing a keep-alive already running.
+    func startKeepAlive(_ configuration: SMBKeepAliveConfiguration) throws
+
+    /// Stops the keep-alive, if one is running.
+    func stopKeepAlive()
+
+    // MARK: Inspection
+
+    /// Lists the entries of a directory.
+    ///
+    /// - Parameter path: The directory path. An empty path is the share root.
+    func listDirectory(path: String) async throws -> [SMBDirectoryEntry]
+
+    /// Returns the metadata of a file, directory or link, and throws if there is none at `path`.
+    func stat(path: String) async throws -> SMBStat
+
+    /// Returns whether an item exists at `path`, and what it is.
+    func itemExists(path: String) async throws -> SMBItemExistence
+
+    /// Returns the Windows attributes of a file or directory.
+    func attributes(path: String) async throws -> SMBFileAttributes
+
+    /// Returns the capacity of the file system that holds `path`.
+    ///
+    /// - Parameter path: A path on the file system. An empty path is the share root.
+    func filesystemStat(path: String) async throws -> SMBFilesystemStat
+
+    /// Compares two remote files block by block.
+    ///
+    /// - Parameters:
+    ///   - pathA: The first file.
+    ///   - pathB: The second file.
+    ///   - scan: The order in which the blocks are compared.
+    ///   - maximumBlockSize: The largest block to compare, in bytes.
+    ///   - minimumCoverage: The fraction of the file, in `0 < minimumCoverage <= 1`, to compare before declaring the
+    /// files equal.
+    /// - Returns: Whether every compared block matches. `false` when either path is missing or not a regular file.
+    func compareFiles(
+        _ pathA: String,
+        _ pathB: String,
+        scan: SMBFileCompareScan,
+        maximumBlockSize: FileSize,
+        minimumCoverage: Double
+    ) async throws -> Bool
+
+    /// Compares a local file with a remote one, block by block.
+    ///
+    /// - Parameters:
+    ///   - local: The local file.
+    ///   - remote: The remote file.
+    ///   - scan: The order in which the blocks are compared.
+    ///   - maximumBlockSize: The largest block to compare, in bytes.
+    ///   - minimumCoverage: The fraction of the file, in `0 < minimumCoverage <= 1`, to compare before declaring the
+    /// files equal.
+    /// - Returns: Whether every compared block matches. `false` when either file is missing or not a regular file.
+    func compareFiles(
+        local: URL,
+        remote: String,
+        scan: SMBFileCompareScan,
+        maximumBlockSize: FileSize,
+        minimumCoverage: Double
+    ) async throws -> Bool
+
+    // MARK: File and directory operations
+
+    /// Creates a directory.
+    ///
+    /// - Parameters:
+    ///   - path: The directory path.
+    ///   - makePath: Whether to create missing parent directories.
+    func createDirectory(path: String, makePath: Bool) async throws
+
+    /// Renames or moves an item. An existing item at `newPath` is an error.
+    func rename(from oldPath: String, to newPath: String) async throws
+
+    /// Deletes a file or link.
+    func deleteFile(path: String) async throws
+
+    /// Deletes an empty directory.
+    func deleteDirectory(path: String) async throws
+
+    /// Deletes a file, a link, or a directory with everything in it.
+    func delete(path: String) async throws
+
+    /// Truncates or extends a file.
+    func truncateFile(path: String, toSize newSize: FileSize) async throws
+
+    /// Changes the dates of a file or directory. A `nil` date is left as it is.
+    func changeDate(path: String, creation: Date?, change: Date?, write: Date?, access: Date?) async throws
+
+    /// Changes the Windows attributes of a file or directory.
+    ///
+    /// - Parameters:
+    ///   - path: The path of the item.
+    ///   - change: Receives the current attributes and returns the new ones.
+    func changeAttributes(path: String, _ change: (SMBFileAttributes) -> SMBFileAttributes) async throws
+
+    /// Sets the owner, group, or access-control list of an item. A `nil` component is left as it is.
+    func setSecurityDescriptor(_ descriptor: SMBSecurityDescriptor, path: String) async throws
+
+    /// Copies a file on the server, without transferring it to the client.
+    ///
+    /// - Parameters:
+    ///   - sourcePath: The file to copy.
+    ///   - destinationPath: The file to create.
+    ///   - overwrite: Whether to replace an existing destination.
+    ///   - continuation: Follows the copy, and decides whether it goes on.
+    func copyFile(
+        from sourcePath: String,
+        to destinationPath: String,
+        overwrite: Bool,
+        continuation: @escaping SMBTransferProgress
+    ) async throws
+
+    // MARK: Links
+
+    /// Returns the destination of a symbolic link.
+    ///
+    /// - Parameters:
+    ///   - path: The path of the link.
+    ///   - bufferSize: The most bytes the destination may take.
+    func followLink(path: String, bufferSize: Int) async throws -> String
+
+    /// Creates a symbolic link.
+    ///
+    /// - Parameters:
+    ///   - path: The path of the link.
+    ///   - destination: Where the link points.
+    ///   - isDirectory: Whether the link is to a directory, or `nil` to look the destination up.
+    ///   - isAbsolute: Whether `destination` is absolute.
+    func createSymLink(path: String, destination: String, isDirectory: Bool?, isAbsolute: Bool) async throws
+
+    /// Creates a hard link to an existing file.
+    ///
+    /// - Parameters:
+    ///   - path: The path of the new link.
+    ///   - existingPath: The file it links to.
+    func createHardLink(path: String, existingPath: String) async throws
+
+    // MARK: Files
+
+    /// Opens a file.
+    ///
+    /// - Parameters:
+    ///   - flags: What to open the file for, and whether to create or truncate it.
+    ///   - path: The path of the file.
+    ///   - opLock: The opportunistic lock to request.
+    func openFile(_ flags: SMBOpenFlags, path: String, opLock: SMBOpLock) async throws -> File
+
+    /// Reads a whole file into memory.
+    ///
+    /// - Parameters:
+    ///   - path: The path of the file.
+    ///   - chunkSize: The preferred block size, or `nil` for the largest the server accepts.
+    func loadFile(path: String, chunkSize: Int?) async throws -> Data
+
+    /// Writes data to a file.
+    ///
+    /// - Parameters:
+    ///   - data: The bytes to write.
+    ///   - path: The path of the file.
+    ///   - flags: How to open the file. They must include ``SMBOpenFlags/write``.
+    ///   - chunkSize: The preferred block size, or `nil` for the largest the server accepts.
+    func dumpToFile(_ data: Data, path: String, flags: SMBOpenFlags, chunkSize: Int?) async throws
+
+    // MARK: Transfers
+
+    /// Uploads a local file.
+    ///
+    /// See ``SMBClient/upload(from:to:resume:overwrite:atomic:makePath:maxBlockSize:continuation:)``.
+    func upload(
+        from localURL: URL,
+        to remotePath: String,
+        resume: Bool,
+        overwrite: Bool,
+        atomic: Bool,
+        makePath: Bool,
+        maxBlockSize: UInt64?,
+        continuation: @escaping SMBTransferProgress
+    ) async throws
+
+    /// Downloads a remote file to a local file.
+    ///
+    /// See ``SMBClient/download(from:to:resume:overwrite:atomic:maxBlockSize:continuation:)``.
+    func download(
+        from remotePath: String,
+        to localURL: URL,
+        resume: Bool,
+        overwrite: Bool,
+        atomic: Bool,
+        maxBlockSize: UInt64?,
+        continuation: @escaping SMBTransferProgress
+    ) async throws
+
+    /// Uploads the contents of an input stream.
+    ///
+    /// See
+    /// ``SMBClient/upload(from:to:length:startFromFileOffset:overwrite:atomic:makePath:maxBlockSize:continuation:)``.
+    nonisolated(nonsending) func upload(
+        from stream: InputStream,
+        to remotePath: String,
+        length: FileSize?,
+        startFromFileOffset: FileOffset,
+        overwrite: Bool,
+        atomic: Bool,
+        makePath: Bool,
+        maxBlockSize: UInt64?,
+        continuation: @escaping SMBTransferProgress
+    ) async throws
+
+    /// Downloads a remote file into an output stream.
+    ///
+    /// See ``SMBClient/download(from:to:startFromFileOffset:maxBlockSize:continuation:)``.
+    nonisolated(nonsending) func download(
+        from remotePath: String,
+        to stream: OutputStream,
+        startFromFileOffset: FileOffset,
+        maxBlockSize: UInt64?,
+        continuation: @escaping SMBTransferProgress
+    ) async throws
+}
+
+// MARK: - Shorter forms
+
+public extension SMBClientProtocol {
+    /// Connects to a share with the default configuration.
+    init(_ server: SMBLocation, share: String, credentials: SMBCredentials? = nil) async throws {
+        try await self.init(server, share: share, credentials: credentials, configuration: SMBConfiguration())
+    }
+
+    /// Lists the visible disk shares of a server, with the default configuration.
+    static func listShares(_ server: SMBLocation, credentials: SMBCredentials? = nil) async throws -> [SMBShare] {
+        try await listShares(
+            server,
+            credentials: credentials,
+            configuration: SMBConfiguration(),
+            includeHidden: false,
+            detail: .standard
+        )
+    }
+
+    /// Lists the entries of the share root.
+    func listDirectory() async throws -> [SMBDirectoryEntry] {
+        try await listDirectory(path: "")
+    }
+
+    /// Returns the capacity of the file system that holds the share root.
+    func filesystemStat() async throws -> SMBFilesystemStat {
+        try await filesystemStat(path: "")
+    }
+
+    /// Compares two remote files completely, in blocks of up to 1 MiB.
+    func compareFiles(_ pathA: String, _ pathB: String) async throws -> Bool {
+        try await compareFiles(
+            pathA,
+            pathB,
+            scan: .bisection,
+            maximumBlockSize: 1024 * 1024,
+            minimumCoverage: 1.0
+        )
+    }
+
+    /// Compares a local file with a remote one completely, in blocks of up to 1 MiB.
+    func compareFiles(local: URL, remote: String) async throws -> Bool {
+        try await compareFiles(
+            local: local,
+            remote: remote,
+            scan: .bisection,
+            maximumBlockSize: 1024 * 1024,
+            minimumCoverage: 1.0
+        )
+    }
+
+    /// Creates a directory, whose parent must exist.
+    func createDirectory(path: String) async throws {
+        try await createDirectory(path: path, makePath: false)
+    }
+
+    /// Copies a file on the server, without following its progress.
+    func copyFile(from sourcePath: String, to destinationPath: String, overwrite: Bool = false) async throws {
+        try await copyFile(from: sourcePath, to: destinationPath, overwrite: overwrite) { _, _, _, _ in true }
+    }
+
+    /// Copies a file on the server to a new file.
+    func copyFile(
+        from sourcePath: String,
+        to destinationPath: String,
+        continuation: @escaping SMBTransferProgress
+    ) async throws {
+        try await copyFile(from: sourcePath, to: destinationPath, overwrite: false, continuation: continuation)
+    }
+
+    /// Returns the destination of a symbolic link, of up to 16 KiB.
+    func followLink(path: String) async throws -> String {
+        try await followLink(path: path, bufferSize: 16384)
+    }
+
+    /// Creates a relative symbolic link, looking its destination up to tell whether it is a directory.
+    func createSymLink(path: String, destination: String) async throws {
+        try await createSymLink(path: path, destination: destination, isDirectory: nil, isAbsolute: false)
+    }
+
+    /// Opens a file without an opportunistic lock.
+    func openFile(_ flags: SMBOpenFlags, path: String) async throws -> File {
+        try await openFile(flags, path: path, opLock: .none)
+    }
+
+    /// Reads a whole file into memory, in the largest blocks the server accepts.
+    func loadFile(path: String) async throws -> Data {
+        try await loadFile(path: path, chunkSize: nil)
+    }
+
+    /// Writes data to a file, creating it or replacing its contents.
+    func dumpToFile(_ data: Data, path: String) async throws {
+        try await dumpToFile(data, path: path, flags: [.write, .create, .truncate], chunkSize: nil)
+    }
+
+    /// Uploads a local file in blocks of the client's default size, creating missing parent directories.
+    ///
+    /// See ``SMBClient/upload(from:to:resume:overwrite:atomic:makePath:maxBlockSize:continuation:)``.
+    func upload(
+        from localURL: URL,
+        to remotePath: String,
+        resume: Bool = false,
+        overwrite: Bool = false,
+        atomic: Bool = true,
+        continuation: @escaping SMBTransferProgress
+    ) async throws {
+        try await upload(
+            from: localURL,
+            to: remotePath,
+            resume: resume,
+            overwrite: overwrite,
+            atomic: atomic,
+            makePath: true,
+            maxBlockSize: nil,
+            continuation: continuation
+        )
+    }
+
+    /// Downloads a remote file to a local file in blocks of the client's default size.
+    ///
+    /// See ``SMBClient/download(from:to:resume:overwrite:atomic:maxBlockSize:continuation:)``.
+    func download(
+        from remotePath: String,
+        to localURL: URL,
+        resume: Bool = false,
+        overwrite: Bool = false,
+        atomic: Bool = true,
+        continuation: @escaping SMBTransferProgress
+    ) async throws {
+        try await download(
+            from: remotePath,
+            to: localURL,
+            resume: resume,
+            overwrite: overwrite,
+            atomic: atomic,
+            maxBlockSize: nil,
+            continuation: continuation
+        )
+    }
+}

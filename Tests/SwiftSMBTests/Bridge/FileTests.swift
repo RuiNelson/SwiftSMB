@@ -29,7 +29,7 @@ struct StatTests {
 
     @Test("stat non existent path throws") func statNonExistentPathThrows() async throws {
         try await withPublicShare { ctx in
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.fileStatistics(context: ctx, path: "nonexistent_\(uniquePath())")
             }
         }
@@ -166,7 +166,7 @@ struct FileReadTests {
 
     @Test("open non existent file throws") func openNonExistentFileThrows() async throws {
         try await withPublicShare { ctx in
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.open(context: ctx, path: "nonexistent_\(uniquePath()).txt")
             }
         }
@@ -294,7 +294,7 @@ struct FileWriteTests {
 
             try await Bridge.rename(context: ctx, oldPath: oldPath, newPath: newPath)
 
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.fileStatistics(context: ctx, path: oldPath)
             }
 
@@ -332,7 +332,7 @@ struct FileWriteTests {
 
             try await Bridge.unlink(context: ctx, path: path)
 
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.fileStatistics(context: ctx, path: path)
             }
         }
@@ -340,7 +340,7 @@ struct FileWriteTests {
 
     @Test("unlink non existent file throws") func unlinkNonExistentFileThrows() async throws {
         try await withPublicShare { ctx in
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.unlink(context: ctx, path: "nonexistent_\(uniquePath()).txt")
             }
         }
@@ -348,7 +348,7 @@ struct FileWriteTests {
 
     @Test("write to readonly share throws") func writeToReadonlyShareThrows() async throws {
         try await withReadonlyShare { ctx in
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.open(
                     context: ctx,
                     path: uniquePath("file") + ".txt",
@@ -379,7 +379,7 @@ struct SymlinkTests {
 
     @Test("read link on regular file throws") func readLinkOnRegularFileThrows() async throws {
         try await withPublicShare { ctx in
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.readLink(context: ctx, path: TestContent.helloPath)
             }
         }
@@ -754,7 +754,7 @@ struct SetBasicInfoTests {
 
     @Test("set basic info on nonexistent file throws") func setBasicInfoOnNonexistentFileThrows() async throws {
         try await withPublicShare { ctx in
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.setStats(
                     context: ctx,
                     path: "nonexistent_\(uniquePath()).txt",
@@ -834,7 +834,7 @@ struct ServerSideCopyTests {
             let destPath = uniquePath("copy") + ".txt"
             defer { try? await Bridge.unlink(context: ctx, path: destPath) }
 
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await copyOnServer(
                     ctx,
                     from: "nonexistent_\(uniquePath()).txt",

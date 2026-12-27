@@ -14,11 +14,11 @@ struct BlockLevelCacheTests {
             let cache = RecordingCache()
             connection.attachCache(cache)
 
-            let reader = try await connection.openFile(at: path)
+            let reader = try await connection.openFile([.read], path: path)
             try await reader.close()
-            let readWrite = try await connection.openFile(at: path, accessMode: .readWrite)
+            let readWrite = try await connection.openFile([.read, .write], path: path)
             try await readWrite.close()
-            let writer = try await connection.openFile(at: path, accessMode: .writeOnly)
+            let writer = try await connection.openFile([.write], path: path)
             try await writer.close()
 
             #expect(await cache.events == [
@@ -37,7 +37,7 @@ struct BlockLevelCacheTests {
             let cache = RecordingCache()
             connection.attachCache(cache)
 
-            let file = try await connection.openFile(at: path)
+            let file = try await connection.openFile([.read], path: path)
             let data = try await file.read(upTo: 1000)
             let offset = try await file.seek(offset: 0, from: .current)
             try await file.close()
@@ -63,7 +63,7 @@ struct BlockLevelCacheTests {
             await cache.answerBlock(cached, path: path, offset: 0)
             connection.attachCache(cache)
 
-            let file = try await connection.openFile(at: path)
+            let file = try await connection.openFile([.read], path: path)
             let first = try await file.read(upTo: 16)
             let offsetAfterHit = try await file.seek(offset: 0, from: .current)
             let second = try await file.read(upTo: 16)
@@ -92,7 +92,7 @@ struct BlockLevelCacheTests {
             await cache.answerBlock(cached, path: path, offset: 0)
             connection.attachCache(cache)
 
-            let file = try await connection.openFile(at: path)
+            let file = try await connection.openFile([.read], path: path)
             let data = try await file.read(upTo: 100, transferChunkSize: 32)
             let offsetAfterRead = try await file.seek(offset: 0, from: .current)
             try await file.close()
@@ -118,7 +118,7 @@ struct BlockLevelCacheTests {
             await cache.answerBlock(cached, path: path, offset: 0)
             connection.attachCache(cache)
 
-            let data = try await connection.loadFile(at: path, chunkSize: 1024)
+            let data = try await connection.loadFile(path: path, chunkSize: 1024)
 
             #expect(data == cached + Self.payload[100 ..< 5000])
             #expect(await cache.events.filter(\.isBlockEvent) == [
@@ -140,11 +140,11 @@ struct BlockLevelCacheTests {
             await cache.answerBlock(cached, path: path, offset: 500)
             connection.attachCache(cache)
 
-            let file = try await connection.openFile(at: path)
+            let file = try await connection.openFile([.read], path: path)
             try await file.seek(offset: 7, from: .start)
-            let miss = try await file.read(upTo: 50, atOffset: 100)
-            let hit = try await file.read(upTo: 50, atOffset: 500)
-            let atEnd = try await file.read(upTo: 50, atOffset: 1000)
+            let miss = try await file.pread(upTo: 50, at: 100)
+            let hit = try await file.pread(upTo: 50, at: 500)
+            let atEnd = try await file.pread(upTo: 50, at: 1000)
             let offset = try await file.seek(offset: 0, from: .current)
             try await file.close()
 
@@ -172,12 +172,12 @@ struct BlockLevelCacheTests {
             await cache.answerBlock(Self.payload.prefix(100), path: path, offset: 0)
             connection.attachCache(cache)
 
-            let file = try await connection.openFile(at: path, accessMode: .writeOnly)
+            let file = try await connection.openFile([.write], path: path)
             await #expect(throws: (any Error).self) {
                 _ = try await file.read(upTo: 10)
             }
             await #expect(throws: (any Error).self) {
-                _ = try await file.read(upTo: 10, atOffset: 0)
+                _ = try await file.pread(upTo: 10, at: 0)
             }
             try await file.close()
 
@@ -196,10 +196,10 @@ struct BlockLevelCacheTests {
             let cache = RecordingCache()
             connection.attachCache(cache)
 
-            let file = try await connection.openFile(at: path, accessMode: .writeOnly, options: [.create, .truncate])
+            let file = try await connection.openFile([.write, .create, .truncate], path: path)
             try await file.write(first)
             try await file.write(second, transferChunkSize: 700)
-            try await file.write(positional, atOffset: 5000)
+            try await file.pwrite(positional, at: 5000)
             try await file.close()
 
             let events = await cache.events
@@ -222,9 +222,9 @@ struct BlockLevelCacheTests {
             let cache = RecordingCache()
             connection.attachCache(cache)
 
-            let file = try await connection.openFile(at: path, accessMode: .writeOnly, options: [.append])
+            let file = try await connection.openFile([.write, .append], path: path)
             try await file.write(Data(repeating: 1, count: 50))
-            try await file.write(Data(repeating: 2, count: 5), atOffset: 0)
+            try await file.pwrite(Data(repeating: 2, count: 5), at: 0)
             try await file.close()
 
             let events = await cache.events
@@ -244,7 +244,7 @@ struct BlockLevelCacheTests {
             let cache = RecordingCache()
             connection.attachCache(cache)
 
-            let file = try await connection.openFile(at: path, accessMode: .readWrite)
+            let file = try await connection.openFile([.read, .write], path: path)
             await cache.reset()
             // A cancelled task stops before its first chunk: nothing reached the server, so nothing is reported.
             let cancelled = Task {
@@ -263,7 +263,7 @@ struct BlockLevelCacheTests {
             // as far as the connection knows, so the file is invalidated.
             await cache.reset()
             let refused = await Result {
-                try await file.write(Self.payload.prefix(20), atOffset: UInt64(Int64.max) - 10, transferChunkSize: 10)
+                try await file.pwrite(Self.payload.prefix(20), at: UInt64(Int64.max) - 10, transferChunkSize: 10)
             }
             let afterRefusal = await cache.events
             try await file.close()
@@ -282,29 +282,29 @@ struct BlockLevelCacheTests {
             let file = "\(directory)/file"
             let missing = "\(directory)/missing"
             try await makeRemoteFile(connection, path: file, contents: Self.payload.prefix(10))
-            let otherStat = try await connection.stat(at: TestContent.helloPath)
-            let otherListing = try await connection.listDirectory(at: TestContent.testdirPath)
+            let otherStat = try await connection.stat(path: TestContent.helloPath)
+            let otherListing = try await connection.listDirectory(path: TestContent.testdirPath)
             let cache = RecordingCache()
             connection.attachCache(cache)
 
-            let stat = try await connection.stat(at: file)
-            let listing = try await connection.listDirectory(at: directory)
-            let missingError = await Result { try await connection.stat(at: missing) }
+            let stat = try await connection.stat(path: file)
+            let listing = try await connection.listDirectory(path: directory)
+            let missingError = await Result { try await connection.stat(path: missing) }
 
             await cache.answerStat(.doesNotExist, path: file)
-            let cachedMissing = await Result { try await connection.stat(at: file) }
-            let existence = try await connection.itemExists(at: file)
+            let cachedMissing = await Result { try await connection.stat(path: file) }
+            let existence = try await connection.itemExists(path: file)
 
             await cache.answerStat(.exists(otherStat), path: file)
-            let cachedStat = try await connection.stat(at: file)
+            let cachedStat = try await connection.stat(path: file)
 
             await cache.answerListing(otherListing, path: directory)
-            let cachedListing = try await connection.listDirectory(at: directory)
+            let cachedListing = try await connection.listDirectory(path: directory)
 
             #expect(stat.size == 10)
             #expect(listing.map(\.name).contains("file"))
-            #expect((missingError.error as? SMB.Error)?.posixCode == ENOENT)
-            #expect((cachedMissing.error as? SMB.Error)?.posixCode == ENOENT)
+            #expect((missingError.error as? SMBError)?.posixCode == ENOENT)
+            #expect((cachedMissing.error as? SMBError)?.posixCode == ENOENT)
             #expect(existence == .false)
             #expect(cachedStat == otherStat)
             #expect(cachedListing == otherListing)
@@ -337,28 +337,28 @@ struct BlockLevelCacheTests {
             let cache = RecordingCache()
             connection.attachCache(cache)
 
-            try await connection.makeDirectory(at: subdirectory)
-            let created = try await connection.openFile(at: file, accessMode: .writeOnly, options: [.create])
+            try await connection.createDirectory(path: subdirectory)
+            let created = try await connection.openFile([.write, .create], path: file)
             try await created.close()
-            try await connection.truncateFile(at: file, toLength: 0)
-            try await connection.changeDate(at: file, write: Date(timeIntervalSince1970: 1_000_000))
-            try await connection.changeAttributes(at: file) { $0.union(.archive) }
-            _ = try? await connection.setSecurityDescriptor(SMB.SecurityDescriptor(), at: file)
+            try await connection.truncateFile(path: file, toSize: 0)
+            try await connection.changeDate(path: file, write: Date(timeIntervalSince1970: 1_000_000))
+            try await connection.changeAttributes(path: file) { $0.union(.archive) }
+            _ = try? await connection.setSecurityDescriptor(SMBSecurityDescriptor(), path: file)
             try await connection.copyFile(from: file, to: copy)
-            try await connection.move(from: file, to: renamed)
-            try await connection.makeLink(at: link, pointingTo: "renamed", isDirectory: false)
-            _ = try? await connection.makeHardLink(at: hardLink, pointingTo: renamed)
-            try? await connection.removeFile(at: hardLink)
-            try await connection.removeFile(at: link)
-            try await connection.removeFile(at: renamed)
-            try await connection.removeFile(at: copy)
-            await #expect(throws: SMB.Error.self) {
-                try await connection.removeFile(at: missing)
+            try await connection.rename(from: file, to: renamed)
+            try await connection.createSymLink(path: link, destination: "renamed", isDirectory: false)
+            _ = try? await connection.createHardLink(path: hardLink, existingPath: renamed)
+            try? await connection.deleteFile(path: hardLink)
+            try await connection.deleteFile(path: link)
+            try await connection.deleteFile(path: renamed)
+            try await connection.deleteFile(path: copy)
+            await #expect(throws: SMBError.self) {
+                try await connection.deleteFile(path: missing)
             }
-            await #expect(throws: SMB.Error.self) {
-                try await connection.move(from: missing, to: file)
+            await #expect(throws: SMBError.self) {
+                try await connection.rename(from: missing, to: file)
             }
-            try await connection.removeItem(at: subdirectory)
+            try await connection.delete(path: subdirectory)
 
             #expect(await cache.events.filter(\.isChange) == [
                 .invalidate(path: subdirectory),
@@ -395,25 +395,25 @@ struct BlockLevelCacheTests {
             connection.attachCache(cache)
             let fork = try await connection.fork()
 
-            let kept = try await connection.openFile(at: path)
+            let kept = try await connection.openFile([.read], path: path)
             connection.detachCache()
-            let uncached = try await connection.openFile(at: path)
+            let uncached = try await connection.openFile([.read], path: path)
             await cache.reset()
 
             _ = try await kept.read(upTo: 10)
             _ = try await uncached.read(upTo: 10)
-            _ = try await control.stat(at: path)
+            _ = try await control.stat(path: path)
             let eventsAfterDetach = await cache.events
 
             await cache.reset()
-            _ = try await fork.stat(at: path)
+            _ = try await fork.stat(path: path)
             let forkEvents = await cache.events
             let forkHadCache = fork.hasCacheAttached()
-            try await fork.disconnect()
+            try await fork.close()
 
             try await kept.close()
             try await uncached.close()
-            try await control.disconnect()
+            try await control.close()
 
             #expect(eventsAfterDetach == [
                 .retrieveBlock(path: path, offset: 0, upTo: 10),
@@ -444,20 +444,20 @@ struct BlockLevelCacheTests {
             let cache = RecordingCache()
             connection.attachCache(cache)
 
-            try await connection.uploadFile(local: local, remote: remote, maxBlockSize: 1000) { _, _, _, _ in true }
+            try await connection.upload(from: local, to: remote, maxBlockSize: 1000) { _, _, _, _ in true }
             let uploadEvents = await cache.events
 
             // The download is served from what the cache answers, so its bytes are told apart from the server's.
             let fake = Data(repeating: 0x5A, count: content.count)
             await cache.answerBlock(fake, path: remote, offset: 0)
             await cache.reset()
-            try await connection.downloadFile(remote: remote, local: downloaded, maxBlockSize: 8192) { _, _, _, _ in
+            try await connection.download(from: remote, to: downloaded, maxBlockSize: 8192) { _, _, _, _ in
                 true
             }
             let downloadEvents = await cache.events
 
             #expect(try Data(contentsOf: downloaded) == fake)
-            #expect(try await connection.loadFile(at: remote).count == content.count)
+            #expect(try await connection.loadFile(path: remote).count == content.count)
 
             // The atomic upload writes a temporary file, then renames it to the destination.
             let renames = uploadEvents.compactMap { event -> (String, String)? in

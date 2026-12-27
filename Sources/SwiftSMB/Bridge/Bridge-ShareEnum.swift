@@ -95,7 +95,7 @@ extension Bridge {
         let status = smb2_share_enum_async(context.raw, level.rawValue, shareEnumCallback, callbackData)
         guard status == 0 else {
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: operation, status: status)
+            throw SMBError.fromBridge(context, operation: operation, status: status)
         }
         try serviceUntilFinished(context: context, state: state)
         // libsmb2 reports the server's Win32 error as a positive status, where the errors of its own are negative.
@@ -104,7 +104,7 @@ extension Bridge {
         }
         try check(state.status, context: context, operation: operation)
         if let unsupportedLevel = state.unsupportedLevel {
-            throw SMB.Error.invalidArgument(
+            throw SMBError.invalidArgument(
                 cause: .unsupportedShareEnumerationLevel(unsupportedLevel),
                 onOperation: .smb2ShareEnumSync
             )
@@ -121,7 +121,7 @@ extension Bridge {
     ///
     /// Windows only returns the `.full` level to administrators and operators, so an access error is reported as the
     /// SMB status callers already handle.
-    static func shareEnumError(werror: Int32, operation: String) -> SMB.Error {
+    static func shareEnumError(werror: Int32, operation: String) -> SMBError {
         let message = String(format: "NetrShareEnum failed with WERROR 0x%08X", UInt32(bitPattern: werror))
         if werror == werrorAccessDenied {
             return .ntStatus(.accessDenied, posixCode: nil, operation: operation, message: message)

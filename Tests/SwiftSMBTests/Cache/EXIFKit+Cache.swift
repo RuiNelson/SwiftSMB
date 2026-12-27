@@ -10,16 +10,16 @@
         func inPlaceEdit() async throws {
             try await withCacheTestDirectory { connection, directory in
                 let path = "\(directory)/image.jpg"
-                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB"), to: path)
+                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB"), path: path)
                 let cache = RecordingCache()
                 connection.attachCache(cache)
 
-                var metadata = try await connection.imageMetadata(at: path)
+                var metadata = try await connection.imageMetadata(path: path)
                 metadata.ifd0.set(tagID: Tag.artist, value: .ascii("Photographer"))
-                try await connection.writeImageMetadata(metadata, at: path)
+                try await connection.writeImageMetadata(metadata, path: path)
 
                 connection.detachCache()
-                let edited = try await connection.imageMetadata(at: path)
+                let edited = try await connection.imageMetadata(path: path)
                 let events = await cache.events
 
                 #expect(edited.artist == "Photographer")

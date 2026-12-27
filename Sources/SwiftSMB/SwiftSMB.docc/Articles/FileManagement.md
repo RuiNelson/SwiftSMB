@@ -5,69 +5,69 @@ Create, copy, move, delete, compare, and inspect files and directories on an SMB
 ## Overview
 
 These operations work on share-relative paths, with forward slashes and no leading `/`, and run through a single
-``SMB/Connection``. For reading and writing the contents of a file, see <doc:UploadsAndDownloads> and
+``SMBClient``. For reading and writing the contents of a file, see <doc:UploadsAndDownloads> and
 <doc:FileAndDirectoryHandles>.
 
-All examples assume you already have an open ``SMB/Connection``:
+All examples assume you already have an open ``SMBClient``:
 
 ```swift
-let server = SMB.Server(host: "RASPBERRYPI.local")
-let credentials = SMB.Credentials(user: "Anna", password: "1987")
-let connection = try await SMB.connect(server: server, credentials: credentials, share: "Documents")
-defer { try? await connection.disconnect() }
+let server = SMBLocation(host: "RASPBERRYPI.local")
+let credentials = SMBCredentials(user: "Anna", password: "1987")
+let connection = try await SMBClient(server, share: "Documents", credentials: credentials)
+defer { try? await connection.close() }
 ```
 
 ## Creating directories
 
-``SMB/Connection/makeDirectory(at:makePath:)`` creates a single directory. Pass `makePath: true` to create any missing parent directories automatically:
+``SMBClient/createDirectory(path:makePath:)`` creates a single directory. Pass `makePath: true` to create any missing parent directories automatically:
 
 ```swift
 // Creates "Anna" if needed, then "Inbox"
-try await connection.makeDirectory(at: "Anna/Inbox", makePath: true)
+try await connection.createDirectory(path: "Anna/Inbox", makePath: true)
 
 // Creates just "Backups" (fails if the parent does not exist)
-try await connection.makeDirectory(at: "Backups")
+try await connection.createDirectory(path: "Backups")
 ```
 
-## Removing items
+## Deleting items
 
-``SMB/Connection/removeItem(at:)`` removes a file, link, or directory. Directories are removed **recursively**:
+``SMBClient/delete(path:)`` deletes a file, link, or directory. Directories are deleted **recursively**:
 
 ```swift
-// Remove a single file
-try await connection.removeItem(at: "Anna/Inbox/old_report.pdf")
+// Delete a single file
+try await connection.delete(path: "Anna/Inbox/old_report.pdf")
 
-// Remove a directory and everything inside it
-try await connection.removeItem(at: "Anna/Trash")
+// Delete a directory and everything inside it
+try await connection.delete(path: "Anna/Trash")
 ```
 
-If you only want to remove an empty directory, use ``SMB/Connection/removeDirectory(at:)``:
+If you only want to delete an empty directory, use ``SMBClient/deleteDirectory(path:)``:
 
 ```swift
-try await connection.removeDirectory(at: "EmptyFolder")
+try await connection.deleteDirectory(path: "EmptyFolder")
 ```
 
-Remove a single file or link with ``SMB/Connection/removeFile(at:)``:
+Delete a single file or link with ``SMBClient/deleteFile(path:)``:
 
 ```swift
-try await connection.removeFile(at: "Anna/Inbox/old_report.pdf")
+try await connection.deleteFile(path: "Anna/Inbox/old_report.pdf")
 ```
 
-## Moving and renaming
+## Renaming and moving
 
-``SMB/Connection/move(from:to:)`` moves or renames a share-relative path:
+``SMBClient/rename(from:to:)`` moves or renames a share-relative path:
 
 ```swift
 // Rename a file
-try await connection.move(from: "draft.txt", to: "final.txt")
+try await connection.rename(from: "draft.txt", to: "final.txt")
 
 // Move a file into a different folder
-try await connection.move(from: "draft.txt", to: "Archive/draft.txt")
+try await connection.rename(from: "draft.txt", to: "Archive/draft.txt")
 ```
 
 ## Copying files on the server
 
-``SMB/Connection/copyFile(from:to:overwrite:)`` copies a file directly on the server without sending its data through the client.
+``SMBClient/copyFile(from:to:overwrite:)`` copies a file directly on the server without sending its data through the client.
 This is especially efficient for large files. The server must support server-side copies.
 
 ```swift
@@ -79,38 +79,39 @@ try await connection.copyFile(from: "draft.txt", to: "Archive/draft.txt")
 ```
 
 The source file must exist and must not be a directory. If the destination file already exists, the call throws an
-``SMB/Error`` whose cause is `remoteDestinationAlreadyExists` (its `posixCode` is `EEXIST`). If the copy fails partway,
+``SMBError`` whose cause is `remoteDestinationAlreadyExists` (its `posixCode` is `EEXIST`). If the copy fails partway,
 the partially written destination is removed, so the call can simply be retried.
 
 Pass `overwrite: true` to replace an existing destination. The server truncates it when the copy starts, so a copy that
 fails or is stopped leaves the destination partially written and its previous contents lost. When that matters, copy to
-a new path and then ``SMB/Connection/move(from:to:)`` it into place. Copying a file onto itself with `overwrite: true`
+a new path and then ``SMBClient/rename(from:to:)`` it into place. Copying a file onto itself with `overwrite: true`
 throws instead of emptying it.
 
 ### Progress and cancellation
 
 A server-side copy runs in requests of up to the server's chunk limits (Samba allows 16 MiB per request). Pass a
-progress closure to be called after each request, and once more when the copy has completed:
+progress closure to be called after each request:
 
 ```swift
-try await connection.copyFile(from: "Videos/trip.mov", to: "Backups/trip.mov") { copied, total, _, averageSpeed in
-    print("\(copied) of \(total) bytes, \(Int(averageSpeed / 1_000_000)) MB/s")
-    return true // return false to stop the copy
+try await connection.copyFile(from: "Videos/trip.mov", to: "Backups/trip.mov") { copied, total, requestSize, elapsed in
+    print("\(copied) of \(total) bytes, \(Int(Double(requestSize) / elapsed / 1_000_000)) MB/s")
+    return true // Return false to stop the copy.
 }
 ```
 
-The closure has the same shape as the one `uploadFile` and `downloadFile` take, and it may be `async`. Returning `false`
-stops the copy and the call returns normally; the destination is removed if the copy created it. Cancelling the task
+The closure is an ``SMBTransferProgress``, like the one uploads and downloads take, and it may be `async`. Returning
+`false` stops the copy, which throws ``SMBFileTransferErrors/transferCancelled``; the destination is removed if the copy
+created it. Cancelling the task
 stops the copy between requests and throws `CancellationError`, with the same cleanup.
 
-A lost connection, or a `disconnect()` while the copy runs, can leave a partially written destination behind, since
+A lost connection, or a `close()` while the copy runs, can leave a partially written destination behind, since
 nothing can reach the server to remove it.
 
 ## Comparing files
 
 SMB has no command to hash a file on the server, so
-``SMB/Connection/compareFiles(_:_:scan:maximumBlockSize:minimumCoverage:)`` compares two files on the share by reading
-them block by block. ``SMB/Connection/compareFiles(local:remote:scan:maximumBlockSize:minimumCoverage:)`` compares a
+``SMBClient/compareFiles(_:_:scan:maximumBlockSize:minimumCoverage:)`` compares two files on the share by reading
+them block by block. ``SMBClient/compareFiles(local:remote:scan:maximumBlockSize:minimumCoverage:)`` compares a
 local file with a remote one, for example to verify an upload or a download:
 
 ```swift
@@ -126,7 +127,7 @@ compared first, so files of different sizes are never read.
 
 The files are divided into equal blocks of at most `maximumBlockSize` bytes (1 MiB by default). To check large files
 quickly, pass a `minimumCoverage` below `1.0`: the comparison stops once that fraction of the bytes matched, and `true`
-then only vouches for the blocks it read. The default ``SMB/FileCompareScan/bisection`` order reads the first block, then
+then only vouches for the blocks it read. The default ``SMBFileCompareScan/bisection`` order reads the first block, then
 the last, then the middle of each remaining gap, so a partial comparison spreads evenly over the file and catches
 truncated or interrupted copies first:
 
@@ -141,13 +142,13 @@ let probablySame = try await connection.compareFiles(
 
 ## Setting access control
 
-``SMB/Connection/setSecurityDescriptor(_:at:)`` updates the non-`nil` owner, group, and DACL components of a security
+``SMBClient/setSecurityDescriptor(_:path:)`` updates the non-`nil` owner, group, and DACL components of a security
 descriptor. This example grants Everyone full control:
 
 ```swift
-let descriptor = SMB.SecurityDescriptor(
-    discretionaryAccessControlList: SMB.AccessControlList(entries: [
-        SMB.AccessControlEntry(
+let descriptor = SMBSecurityDescriptor(
+    discretionaryAccessControlList: SMBAccessControlList(entries: [
+        SMBAccessControlEntry(
             kind: .allowed,
             accessMask: .genericAll,
             trustee: .everyone
@@ -155,7 +156,7 @@ let descriptor = SMB.SecurityDescriptor(
     ])
 )
 
-try await connection.setSecurityDescriptor(descriptor, at: "Shared/report.pdf")
+try await connection.setSecurityDescriptor(descriptor, path: "Shared/report.pdf")
 ```
 
 An empty access-control list installs an empty DACL and therefore denies access; it does not leave the existing DACL
@@ -163,10 +164,10 @@ unchanged. The authenticated user must have permission to change the requested o
 
 ## Checking whether a path exists
 
-``SMB/Connection/itemExists(at:)`` tells you whether something is at a path and what kind of item it is:
+``SMBClient/itemExists(path:)`` tells you whether something is at a path and what kind of item it is:
 
 ```swift
-let existence = try await connection.itemExists(at: "Anna/Inbox/report.pdf")
+let existence = try await connection.itemExists(path: "Anna/Inbox/report.pdf")
 
 switch existence {
 case .false:
@@ -184,10 +185,10 @@ case .other:
 
 ## Reading metadata
 
-``SMB/Connection/stat(at:)`` returns metadata for any path:
+``SMBClient/stat(path:)`` returns metadata for any path:
 
 ```swift
-let info = try await connection.stat(at: "Anna/Inbox/report.pdf")
+let info = try await connection.stat(path: "Anna/Inbox/report.pdf")
 
 print("Size: \(info.size) bytes")
 print("Modified: \(info.modificationTime)")
@@ -202,24 +203,24 @@ Timestamps, Windows attributes, and node types are covered in <doc:FilePropertie
 
 ## Truncating a file
 
-``SMB/Connection/truncateFile(at:toLength:)`` resizes a file by path:
+``SMBClient/truncateFile(path:toSize:)`` resizes a file by path:
 
 ```swift
 // Empty a log file
-try await connection.truncateFile(at: "app.log", toLength: 0)
+try await connection.truncateFile(path: "app.log", toSize: 0)
 
 // Shrink a file to 1024 bytes
-try await connection.truncateFile(at: "data.bin", toLength: 1024)
+try await connection.truncateFile(path: "data.bin", toSize: 1024)
 ```
 
 To truncate a file you already have open, see <doc:FileAndDirectoryHandles#Truncating-a-file-handle>.
 
 ## Creating a symbolic link
 
-``SMB/Connection/makeLink(at:pointingTo:isDirectory:isAbsolute:)`` creates a symbolic link at the given path:
+``SMBClient/createSymLink(path:destination:isDirectory:isAbsolute:)`` creates a symbolic link at the given path:
 
 ```swift
-try await connection.makeLink(at: "shortcuts/projects", pointingTo: "shared/projects")
+try await connection.createSymLink(path: "shortcuts/projects", destination: "shared/projects")
 ```
 
 Windows symbolic links are typed, so a link to a directory has to be created as one. By default the target is looked
@@ -235,28 +236,28 @@ symbolic links.
 
 ## Creating a hard link
 
-``SMB/Connection/makeHardLink(at:pointingTo:)`` creates another directory entry for an existing file on the same
+``SMBClient/createHardLink(path:existingPath:)`` creates another directory entry for an existing file on the same
 share:
 
 ```swift
-try await connection.makeHardLink(at: "Archive/report-copy.pdf", pointingTo: "Anna/Inbox/report.pdf")
+try await connection.createHardLink(path: "Archive/report-copy.pdf", existingPath: "Anna/Inbox/report.pdf")
 ```
 
 ## Reading a symbolic link
 
-``SMB/Connection/readLink(at:bufferSize:)`` returns the target of a symbolic link:
+``SMBClient/followLink(path:bufferSize:)`` returns the target of a symbolic link:
 
 ```swift
-let target = try await connection.readLink(at: "shortcuts/projects")
+let target = try await connection.followLink(path: "shortcuts/projects")
 print("Points to: \(target)")
 ```
 
 ## Filesystem statistics
 
-``SMB/Connection/statFilesystem(at:)`` reports space information for the share:
+``SMBClient/filesystemStat(path:)`` reports space information for the share:
 
 ```swift
-let fs = try await connection.statFilesystem()
+let fs = try await connection.filesystemStat()
 
 let totalBytes = UInt64(fs.blockSize) * fs.blocks
 

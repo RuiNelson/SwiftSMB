@@ -2,9 +2,9 @@
 import Foundation
 import Testing
 
-/// A client and a server in miniature, around a real ``SMB/ReferenceCache`` and a real ``OpenFileRegistry``.
+/// A client and a server in miniature, around a real ``SMBReferenceCache`` and a real ``OpenFileRegistry``.
 ///
-/// The simulated client makes, for each operation, the calls ``SMB/Connection`` and ``SMB/File`` make, in their order,
+/// The simulated client makes, for each operation, the calls ``SMBClient`` and ``SMBFile`` make, in their order,
 /// against a ``SimulatedServer``. It makes them one step at a time, where a step is one server call, one registry call,
 /// or one cache call, and the steps of the operations in flight together interleave in an order drawn from the seed,
 /// the way tasks interleave. Every change to the server goes through the client, so the cache hears of all of them.
@@ -25,7 +25,7 @@ final class CacheSimulation {
     }
 
     struct Options: CustomStringConvertible, Sendable {
-        var configuration: SMB.ReferenceCache.Configuration
+        var configuration: SMBReferenceCache.Configuration
 
         var limits = StorageLimits()
 
@@ -187,7 +187,7 @@ final class CacheSimulation {
 
     let seed: UInt64
     let options: Options
-    let cache: SMB.ReferenceCache
+    let cache: SMBReferenceCache
     let registry = OpenFileRegistry()
     private(set) var server: SimulatedServer
     private var generator: SeededGenerator
@@ -244,8 +244,8 @@ final class CacheSimulation {
             names.map { directory.isEmpty ? $0 : "\(directory)/\($0)" }
         }
 
-        cache = SMB.ReferenceCache(
-            storage: SMB.InMemoryCacheStorage(
+        cache = SMBReferenceCache(
+            storage: SMBInMemoryCacheStorage(
                 byteBudget: options.limits.byteBudget,
                 maximumFileSize: options.limits.maximumFileSize
             ),
@@ -481,13 +481,13 @@ final class CacheSimulation {
             : "directory at \(stat.modificationTime)"
     }
 
-    private static func describe(_ stat: SMB.Stat) -> String {
+    private static func describe(_ stat: SMBStat) -> String {
         stat.type == .file
             ? "file of \(stat.size) bytes at \(stat.modificationTimeSeconds)/\(stat.changeTimeSeconds)"
             : "\(stat.type) at \(stat.modificationTimeSeconds)"
     }
 
-    private static func describe(_ answer: SMB.CachedStat?) -> String {
+    private static func describe(_ answer: SMBCachedStat?) -> String {
         switch answer {
         case nil:
             "no answer"
@@ -517,7 +517,7 @@ final class CacheSimulation {
 
     // MARK: Checks
 
-    private static func smbStat(_ stat: SimulatedServer.Stat) -> SMB.Stat {
+    private static func smbStat(_ stat: SimulatedServer.Stat) -> SMBStat {
         switch stat.kind {
         case .file:
             CacheFuzz.file(size: stat.size, modificationTime: stat.modificationTime, changeTime: stat.changeTime)
@@ -528,7 +528,7 @@ final class CacheSimulation {
     }
 
     /// Whether `answer` describes an entry as `stat` does.
-    private func describes(_ answer: SMB.Stat, _ stat: SimulatedServer.Stat) -> Bool {
+    private func describes(_ answer: SMBStat, _ stat: SimulatedServer.Stat) -> Bool {
         switch stat.kind {
         case .file:
             answer.type == .file && answer.size == stat.size && answer.modificationTimeSeconds == stat.modificationTime
@@ -544,7 +544,7 @@ final class CacheSimulation {
     ///
     /// A change through an open file and a rename or a delete of its path in flight together may land in either order,
     /// so an answer may show the file as a change left it after the path stopped leading to it.
-    private func describes(_ answer: SMB.Stat, inode: Int) -> Bool {
+    private func describes(_ answer: SMBStat, inode: Int) -> Bool {
         server.stats(of: inode, since: windowStart).contains { describes(answer, $0) }
     }
 
@@ -570,7 +570,7 @@ final class CacheSimulation {
     }
 
     /// Checks a stat the cache answered against what was at `path` since ``windowStart``.
-    private func checkStat(_ answer: SMB.CachedStat, path: String, _ operation: Operation) {
+    private func checkStat(_ answer: SMBCachedStat, path: String, _ operation: Operation) {
         let key = server.key(path)
         let matches = server.snapshots(since: windowStart).contains { snapshot in
             switch answer {
@@ -598,7 +598,7 @@ final class CacheSimulation {
 
     /// Checks a listing the cache answered against what `path` listed since ``windowStart``. Names are compared by
     /// their scalars, as the server keeps them; `.` and `..` are left out.
-    private func checkListing(_ answer: [SMB.DirectoryEntry], path: String, _ operation: Operation) {
+    private func checkListing(_ answer: [SMBDirectoryEntry], path: String, _ operation: Operation) {
         let directory = server.key(path)
         let entries = answer.filter { $0.name != "." && $0.name != ".." }
         let matches = server.snapshots(since: windowStart).contains { snapshot in
@@ -967,9 +967,9 @@ final class CacheSimulation {
         }
     }
 
-    /// The steps of `SMB.Connection.stat(at:)`.
+    /// The steps of `SMBClient.stat(path:)`.
     private func makeStat(path: String) -> Operation {
-        let request = SMB.CacheRequestID()
+        let request = SMBCacheRequestID()
         var answered = false
         var stat: SimulatedServer.Stat?
 
@@ -1002,11 +1002,11 @@ final class CacheSimulation {
         ])
     }
 
-    /// The steps of `SMB.Connection.listDirectory(at:)`.
+    /// The steps of `SMBClient.listDirectory(path:)`.
     private func makeList(path: String) -> Operation {
-        let request = SMB.CacheRequestID()
+        let request = SMBCacheRequestID()
         var answered = false
-        var entries: [SMB.DirectoryEntry]?
+        var entries: [SMBDirectoryEntry]?
 
         return makeOperation("list \(Self.spell(path))", mutates: false, [
             { simulation, operation in
@@ -1051,7 +1051,8 @@ final class CacheSimulation {
         ])
     }
 
-    /// The steps of `SMB.Connection.openFile(at:accessMode:options:)`, the stat of the file that a file opened for
+    /// The steps of `SMBClient.openFile([.read], path: accessMode:options:)`, the stat of the file that a file opened
+    /// for
     /// reading makes included.
     private func makeOpen(
         path: String,
@@ -1151,14 +1152,14 @@ final class CacheSimulation {
         return operation
     }
 
-    /// The steps of `SMB.File.read(upTo:)` and `SMB.File.read(upTo:atOffset:)` on a file opened for reading with a
+    /// The steps of `SMBFile.read(upTo:)` and `SMBFile.read(upTo:atOffset:)` on a file opened for reading with a
     /// cache attached.
     private func makeRead(handle: Handle, upTo: Int, repositioning: Bool) -> Operation {
         if repositioning {
             handle.offset = UInt64(generator.int(0 ... server.content(of: handle.inode).count + 4))
         }
 
-        let request = SMB.CacheRequestID()
+        let request = SMBCacheRequestID()
         let start = handle.offset
         var ticket: OpenFileRegistry.ReportTicket?
         var cached = Data()
@@ -1298,7 +1299,7 @@ final class CacheSimulation {
         simulation.glue(operation, paths.count)
     }
 
-    /// The steps of `SMB.File.write(_:)` and `SMB.File.write(_:atOffset:)`, other than appends.
+    /// The steps of `SMBFile.write(_:)` and `SMBFile.write(_:atOffset:)`, other than appends.
     private func makeWrite(handle: Handle, data: Data) -> Operation {
         let offset = handle.offset
         var snapshot: OpenFileRegistry.ChangeCounts?
@@ -1385,7 +1386,7 @@ final class CacheSimulation {
         return operation
     }
 
-    /// The steps of `SMB.File.write(_:)` on a file opened for appending.
+    /// The steps of `SMBFile.write(_:)` on a file opened for appending.
     private func makeAppend(handle: Handle, data: Data) -> Operation {
         var snapshot: OpenFileRegistry.ChangeCounts?
         var ticket: OpenFileRegistry.ReportTicket?
@@ -1436,12 +1437,12 @@ final class CacheSimulation {
         return operation
     }
 
-    /// The steps of `SMB.File.close()`.
+    /// The steps of `SMBFile.close()`.
     private func makeClose(handle: Handle) -> Operation {
         var snapshot: OpenFileRegistry.ChangeCounts?
         var finalStat: SimulatedServer.Stat?
         var ticket: OpenFileRegistry.ReportTicket?
-        var request: SMB.CacheRequestID?
+        var request: SMBCacheRequestID?
         let statFails = generator.chance(0.1)
 
         let unregister: Operation.Step = { simulation, operation in
@@ -1457,7 +1458,7 @@ final class CacheSimulation {
             { simulation, _ in
                 // The final stat is a request of its own.
                 if handle.wroteToFile, simulation.registry.changeCounts(of: handle.registration) != nil {
-                    let begun = SMB.CacheRequestID()
+                    let begun = SMBCacheRequestID()
                     request = begun
                     await simulation.cache.beginRequest(begun)
                 }
@@ -1524,18 +1525,18 @@ final class CacheSimulation {
         return operation
     }
 
-    /// The steps of `SMB.File.stat()`.
+    /// The steps of `SMBFile.stat`.
     private func fileStatSteps(_ handle: Handle) -> [Operation.Step] {
         var snapshot: OpenFileRegistry.ChangeCounts?
         var stat: SimulatedServer.Stat?
         var ticket: OpenFileRegistry.ReportTicket?
-        var request: SMB.CacheRequestID?
+        var request: SMBCacheRequestID?
 
         return [
             { simulation, _ in
                 // A request of its own, for a file that reports.
                 if simulation.registry.changeCounts(of: handle.registration) != nil {
-                    let begun = SMB.CacheRequestID()
+                    let begun = SMBCacheRequestID()
                     request = begun
                     await simulation.cache.beginRequest(begun)
                 }
@@ -1584,7 +1585,7 @@ final class CacheSimulation {
         return operation
     }
 
-    /// The steps of `SMB.File.truncate(toLength:)`.
+    /// The steps of `SMBFile.truncate(toSize:)`.
     private func makeSetSize(handle: Handle, size: UInt64) -> Operation {
         var ticket: OpenFileRegistry.ReportTicket?
 
@@ -1623,7 +1624,7 @@ final class CacheSimulation {
         return operation
     }
 
-    /// The steps of a change by path that `SMB.Connection.reportingChange` reports, other than removals:
+    /// The steps of a change by path that `SMBClient.reportingChange` reports, other than removals:
     /// `truncate(at:toLength:)` and `changeDate(at:...)`.
     private func makeChange(
         _ name: String,
@@ -1669,7 +1670,7 @@ final class CacheSimulation {
         }
     }
 
-    /// The steps of `SMB.Connection.removeFile(at:)` and `removeDirectory(at:)`.
+    /// The steps of `SMBClient.deleteFile(path:)` and `removeDirectory(at:)`.
     private func makeRemoval(_ name: String, path: String, _ remove: @escaping (inout SimulatedServer) -> Bool)
     -> Operation {
         var change: OpenFileRegistry.ChangeTicket?
@@ -1714,7 +1715,7 @@ final class CacheSimulation {
         }
     }
 
-    /// The steps of `SMB.Connection.move(from:to:)`.
+    /// The steps of `SMBClient.move(from:to:)`.
     private func makeRename(from: String, to: String) -> Operation {
         var renamed = false
         var rename: OpenFileRegistry.Rename?

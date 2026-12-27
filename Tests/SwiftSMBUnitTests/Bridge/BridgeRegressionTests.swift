@@ -74,10 +74,10 @@ struct BridgeRegressionTests {
     func relativeSeekRejectsOverflow() throws {
         #expect(try Bridge.seekDestination(from: 10, offset: -10) == 0)
         #expect(try Bridge.seekDestination(from: 10, offset: -9) == 1)
-        #expect(throws: SMB.Error.self) { try Bridge.seekDestination(from: 0, offset: -1) }
-        #expect(throws: SMB.Error.self) { try Bridge.seekDestination(from: 0, offset: Int64.min) }
-        #expect(throws: SMB.Error.self) { try Bridge.seekDestination(from: UInt64(Int64.max), offset: 1) }
-        #expect(throws: SMB.Error.self) { try Bridge.seekDestination(from: UInt64.max, offset: 1) }
+        #expect(throws: SMBError.self) { try Bridge.seekDestination(from: 0, offset: -1) }
+        #expect(throws: SMBError.self) { try Bridge.seekDestination(from: 0, offset: Int64.min) }
+        #expect(throws: SMBError.self) { try Bridge.seekDestination(from: UInt64(Int64.max), offset: 1) }
+        #expect(throws: SMBError.self) { try Bridge.seekDestination(from: UInt64.max, offset: 1) }
     }
 
     @Test("basic information timestamps handle the Unix epoch and invalid dates")
@@ -90,7 +90,7 @@ struct BridgeRegressionTests {
         #expect(omitted.tv_sec == 0xFFFF_FFFF)
         #expect(UInt32(truncatingIfNeeded: omitted.tv_usec) == UInt32.max)
         for interval in [Double.nan, .infinity, -.infinity, Double.greatestFiniteMagnitude, -11_644_473_601] {
-            #expect(throws: SMB.Error.self) {
+            #expect(throws: SMBError.self) {
                 try Bridge.BasicInfoTime(date: Date(timeIntervalSince1970: interval))
             }
         }
@@ -114,9 +114,9 @@ struct BridgeRegressionTests {
                 entries: Array(repeating: entry, count: 4096)
             )
         )
-        await #expect(throws: SMB.Error.posix(
+        await #expect(throws: SMBError.posix(
             code: POSIXErrorCode.EINVAL.rawValue,
-            operation: "SMB.Connection.setSecurityDescriptor",
+            operation: "SMBClient.setSecurityDescriptor",
             message: "Access-control list exceeds the maximum SMB wire size"
         )) {
             try await Bridge.setSecurityDescriptor(context: context, path: "unused", descriptor: descriptor)
@@ -128,7 +128,7 @@ struct BridgeRegressionTests {
         let context = try Bridge.createContext()
         defer { await Bridge.destroyContext(context: context) }
         for count in [0, 1, 15, 17] {
-            await #expect(throws: SMB.Error.posix(
+            await #expect(throws: SMBError.posix(
                 code: POSIXErrorCode.EINVAL.rawValue,
                 operation: "smb2_open_async_with_oplock_or_lease",
                 message: "Lease key must contain exactly 16 bytes"
@@ -145,10 +145,10 @@ struct BridgeRegressionTests {
     }
 }
 
-private func closedFileError(_ operation: SMB.Error.InvalidArgumentOperation) -> SMB.Error {
+private func closedFileError(_ operation: SMBError.InvalidArgumentOperation) -> SMBError {
     .invalidArgument(cause: .fileAlreadyClosed, onOperation: operation)
 }
 
-private func closedDirectoryError(_ operation: SMB.Error.InvalidArgumentOperation) -> SMB.Error {
+private func closedDirectoryError(_ operation: SMBError.InvalidArgumentOperation) -> SMBError {
     .invalidArgument(cause: .directoryAlreadyClosed, onOperation: operation)
 }

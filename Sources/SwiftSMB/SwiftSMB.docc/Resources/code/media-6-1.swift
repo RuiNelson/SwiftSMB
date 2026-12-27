@@ -23,14 +23,14 @@ struct PlayerScreen: View {
 
     private func connectAndPlay() async {
         do {
-            let connection = try await SMB.connect(
-                server: SMB.Server(host: "RASPBERRYPI.local"),
-                credentials: SMB.Credentials(user: "Anna", password: "1987"),
-                share: "Media"
+            let connection = try await SMBClient(
+                SMBLocation(host: "RASPBERRYPI.local"),
+                share: "Media",
+                credentials: SMBCredentials(user: "Anna", password: "1987")
             )
 
             // The item reads through the connection and keeps it alive for as long as the item exists.
-            let item = connection.makePlayerItem(at: "Videos/holiday.mp4")
+            let item = connection.makePlayerItem(path: "Videos/holiday.mp4")
             player = AVPlayer(playerItem: item)
             player?.play()
         }
@@ -41,8 +41,8 @@ struct PlayerScreen: View {
 }
 
 /// Loads what AVFoundation knows about a video, and a still image from it, without downloading the file.
-func poster(for path: String, on connection: SMB.Connection) async throws -> (duration: CMTime, image: CGImage) {
-    let asset = connection.makeAsset(at: path)
+func poster(for path: String, on connection: SMBClient) async throws -> (duration: CMTime, image: CGImage) {
+    let asset = connection.makeAsset(path: path)
     let duration = try await asset.load(.duration)
 
     let generator = AVAssetImageGenerator(asset: asset)
@@ -52,8 +52,8 @@ func poster(for path: String, on connection: SMB.Connection) async throws -> (du
 }
 
 /// AVFoundation needs to know the format. SwiftSMB infers it from the file extension; say it yourself otherwise.
-func extensionlessItem(on connection: SMB.Connection) -> AVPlayerItem {
-    connection.makePlayerItem(at: "Videos/holiday", contentType: .mpeg4Movie)
+func extensionlessItem(on connection: SMBClient) -> AVPlayerItem {
+    connection.makePlayerItem(path: "Videos/holiday", contentType: .mpeg4Movie)
 }
 
 /// Problems such as a missing file show up the way AVFoundation reports any loading failure. Keep the returned
@@ -77,7 +77,7 @@ func observeFailure(of item: AVPlayerItem) -> NSKeyValueObservation {
 
 /// Operations on a connection run one after another. Play on a connection of its own, so that a large transfer started
 /// elsewhere doesn't make the video stutter.
-func playbackItem(from connection: SMB.Connection, path: String) async throws -> AVPlayerItem {
+func playbackItem(from connection: SMBClient, path: String) async throws -> AVPlayerItem {
     let playback = try await connection.fork()
-    return playback.makePlayerItem(at: path)
+    return playback.makePlayerItem(path: path)
 }

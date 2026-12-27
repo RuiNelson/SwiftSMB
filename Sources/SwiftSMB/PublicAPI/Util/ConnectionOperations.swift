@@ -18,14 +18,14 @@ struct SMBConnectionOperations: Sendable {
 
 /// Keeps an operation admitted until its entire async body and cleanup have completed.
 private final class SMBConnectionOperation: Sendable {
-    private let protectedConnection: Protected<SMB.Connection?>
+    private let protectedConnection: Protected<SMBClient?>
     private let tracksActivity: Bool
 
     var isActive: Bool {
         protectedConnection.current != nil
     }
 
-    init(connection: SMB.Connection, tracksActivity: Bool) {
+    init(connection: SMBClient, tracksActivity: Bool) {
         self.tracksActivity = tracksActivity
         protectedConnection = Protected(connection, label: "com.ruinelson.SwiftSMB.operation.connection")
     }
@@ -42,7 +42,7 @@ private final class SMBConnectionOperation: Sendable {
     }
 }
 
-extension SMB.Connection {
+extension SMBClient {
     @TaskLocal private static var operationScopes: [ObjectIdentifier: SMBConnectionOperation] = [:]
 
     /// Admits a complete operation, including calls it makes while graceful disconnection is draining.
@@ -55,12 +55,12 @@ extension SMB.Connection {
     ) async throws -> T {
         let identity = ObjectIdentifier(self)
         let inheritedOperation = Self.operationScopes[identity]
-        let admission = protectedOperations.withLock { state -> Result<SMBConnectionOperation, SMB.Error> in
+        let admission = protectedOperations.withLock { state -> Result<SMBConnectionOperation, SMBError> in
             let isNested = inheritedOperation?.isActive == true
             guard state.phase != .closed,
                   state.phase == .accepting || isNested,
-                  isConnected else {
-                return .failure(SMB.Error.operationRequestedAfterConnectionClosed)
+                  !closed else {
+                return .failure(SMBError.operationRequestedAfterConnectionClosed)
             }
             state.activeCount += 1
             if trackingActivity {

@@ -67,7 +67,7 @@ struct ConnectionTests {
         try await withFreshContext { ctx in
             try await Bridge.setUser(context: ctx, user: TestCredentials.user)
             try await Bridge.setPassword(context: ctx, password: "wrong_password")
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.connectShare(context: ctx, server: testServerHost, share: TestShare.private)
             }
         }
@@ -75,7 +75,7 @@ struct ConnectionTests {
 
     @Test("non existent share throws") func nonExistentShareThrows() async throws {
         try await withFreshContext { ctx in
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.connectShare(context: ctx, server: testServerHost, share: "doesnotexist")
             }
         }
@@ -160,7 +160,7 @@ struct ConnectionTests {
     @Test("set seal true requires encryption") func setSealTrueRequiresEncryption() async throws {
         try await withFreshContext { ctx in
             try await Bridge.setSeal(context: ctx, enabled: true)
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.connectShare(context: ctx, server: testServerHost, share: TestShare.public)
             }
         }
@@ -177,7 +177,7 @@ struct ConnectionTests {
     @Test("set sign true requires signing") func setSignTrueRequiresSigning() async throws {
         try await withFreshContext { ctx in
             try await Bridge.setSign(context: ctx, required: true)
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.connectShare(context: ctx, server: testServerHost, share: TestShare.public)
             }
         }

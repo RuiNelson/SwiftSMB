@@ -41,10 +41,10 @@ struct ReferenceCacheSimulationTests {
         }
 
         // Matching paths regardless of case is right only on a share that ignores case.
-        let pathMatching: SMB.ReferenceCache.PathMatching = server.folding != .none && generator.chance(0.5)
+        let pathMatching: SMBReferenceCache.PathMatching = server.folding != .none && generator.chance(0.5)
             ? .caseInsensitive : .exact
 
-        let configuration = SMB.ReferenceCache.Configuration(
+        let configuration = SMBReferenceCache.Configuration(
             keepsUploads: generator.chance(0.7),
             trustPolicy: .trustReports,
             metadata: answersMetadata ? .answer(for: 3600, includingMissing: generator.chance(0.5)) : .neverAnswer,

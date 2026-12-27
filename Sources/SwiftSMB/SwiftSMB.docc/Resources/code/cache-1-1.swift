@@ -1,20 +1,20 @@
 import Foundation
 import SwiftSMB
 
-let server = SMB.Server(host: "RASPBERRYPI.local")
-let credentials = SMB.Credentials(user: "Anna", password: "1987")
-let connection = try await SMB.connect(server: server, credentials: credentials, share: "Documents")
-defer { try? await connection.disconnect() }
+let server = SMBLocation(host: "RASPBERRYPI.local")
+let credentials = SMBCredentials(user: "Anna", password: "1987")
+let connection = try await SMBClient(server, share: "Documents", credentials: credentials)
+defer { try? await connection.close() }
 
 // A 4 MiB file to read, so that the timings below mean something.
-try await connection.makeDirectory(at: "Tutorial", makePath: true)
-try await connection.dumpToFile(Data(repeating: 0x2A, count: 4 * 1024 * 1024), to: "Tutorial/cache-demo.bin")
+try await connection.createDirectory(path: "Tutorial", makePath: true)
+try await connection.dumpToFile(Data(repeating: 0x2A, count: 4 * 1024 * 1024), path: "Tutorial/cache-demo.bin")
 
 let clock = ContinuousClock()
 
 for attempt in 1 ... 2 {
     let elapsed = try await clock.measure {
-        _ = try await connection.loadFile(at: "Tutorial/cache-demo.bin")
+        _ = try await connection.loadFile(path: "Tutorial/cache-demo.bin")
     }
     print("Read \(attempt) without a cache: \(elapsed)")
 }

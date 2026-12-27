@@ -20,7 +20,7 @@ import SwiftUI
 
 /// Shows the thumbnail stored in a photo on the share, without downloading the photo.
 struct ThumbnailView: View {
-    let connection: SMB.Connection
+    let connection: SMBClient
     let path: String
 
     @State private var thumbnail: PlatformImage?
@@ -39,8 +39,8 @@ struct ThumbnailView: View {
         .frame(width: 120, height: 120)
         .clipped()
         .task {
-            // `imageMetadata(at:)` reads the thumbnail along with the metadata, and keeps it in the structure.
-            guard let metadata = try? await connection.imageMetadata(at: path),
+            // `imageMetadata(path:)` reads the thumbnail along with the metadata, and keeps it in the structure.
+            guard let metadata = try? await connection.imageMetadata(path: path),
                   let data = try? await metadata.readThumbnail() else {
                 return
             }

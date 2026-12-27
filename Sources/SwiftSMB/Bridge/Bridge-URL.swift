@@ -9,7 +9,7 @@ extension Bridge {
         let rawURL = url.withCString { smb2_parse_url(context.raw, $0) }
 
         guard let rawURL else {
-            throw SMB.Error.fromBridge(context, operation: "smb2_parse_url")
+            throw SMBError.fromBridge(context, operation: "smb2_parse_url")
         }
 
         defer { smb2_destroy_url(rawURL) }

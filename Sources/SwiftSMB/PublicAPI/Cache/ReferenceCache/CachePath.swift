@@ -1,7 +1,7 @@
 import Foundation
 import PathWorks
 
-/// Path arithmetic on the share-relative paths and keys of an ``SMB/ReferenceCache``.
+/// Path arithmetic on the share-relative paths and keys of an ``SMBReferenceCache``.
 ///
 /// A normalized path has no leading `/`, no empty, `.`, or `..` components, and `/` separators. The share root is the
 /// empty string.

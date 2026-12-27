@@ -7,7 +7,7 @@
     /// Answers AVFoundation's byte-range requests for one SMB file.
     ///
     /// Each loading request is served by its own task. All tasks share a single read-only file handle and read with
-    /// ``SMB/File/read(upTo:atOffset:transferChunkSize:)``, which never moves the handle's offset.
+    /// ``SMBFile/pread(upTo:at:transferChunkSize:)``, which never moves the handle's offset.
     ///
     /// AVFoundation doesn't cancel the requests of an asset it releases, so the tasks never retain the loader:
     /// releasing the asset releases the loader, and `deinit` cancels the tasks.
@@ -23,7 +23,7 @@
         private let lock = NSLock()
         private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
 
-        init(connection: SMB.Connection, path: String, contentType: UTType) {
+        init(connection: any SMBClientProtocol, path: String, contentType: UTType) {
             let queue = DispatchQueue(label: "com.ruinelson.SwiftSMB.MediaResourceLoader")
             self.queue = queue
             self.contentType = contentType
@@ -100,9 +100,9 @@
                     let end = range.toEnd ? size : min(range.end, size)
                     while offset < end {
                         try Task.checkCancellation()
-                        let data = try await file.handle.read(
-                            upTo: min(Int64(file.blockSize), end - offset),
-                            atOffset: UInt64(offset)
+                        let data = try await file.handle.pread(
+                            upTo: Int(min(Int64(file.blockSize), end - offset)),
+                            at: FileOffset(offset)
                         )
                         guard !data.isEmpty else { break }
                         onQueue(request) { $0.dataRequest?.respond(with: data) }
@@ -135,10 +135,10 @@
 
         /// The error to finish a failed request with.
         ///
-        /// AVFoundation keeps only the code of that error and reads it as a POSIX code, so an ``SMB/Error`` becomes the
+        /// AVFoundation keeps only the code of that error and reads it as a POSIX code, so an ``SMBError`` becomes the
         /// POSIX error that matches it.
         private static func loadingError(for error: any Error) -> any Error {
-            guard let error = error as? SMB.Error else {
+            guard let error = error as? SMBError else {
                 return error
             }
             return NSError(domain: NSPOSIXErrorDomain, code: Int(error.posixCode ?? EIO))
@@ -148,26 +148,26 @@
     /// Opens the SMB file once and shares the handle between all loading requests.
     private actor MediaSource {
         struct Prepared: Sendable {
-            let handle: SMB.File
-            let size: UInt64
+            let handle: any SMBFileProtocol
+            let size: FileSize
             let blockSize: Int
         }
 
-        private let connection: SMB.Connection
+        private let connection: any SMBClientProtocol
         private let path: String
         private var opening: Task<Prepared, any Error>?
 
-        init(connection: SMB.Connection, path: String) {
+        init(connection: any SMBClientProtocol, path: String) {
             self.connection = connection
             self.path = path
         }
 
         func prepared() async throws -> Prepared {
             let task = opening ?? Task { [connection, path] in
-                let handle = try await connection.openFile(at: path)
+                let handle = try await connection.openFile([.read], path: path)
                 return try await Prepared(
                     handle: handle,
-                    size: handle.stat().size,
+                    size: handle.stat.size,
                     blockSize: connection.acceptedReadBlockSize
                 )
             }
