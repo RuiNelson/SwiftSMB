@@ -369,10 +369,11 @@ public final class SMBFile: SMBFileProtocol {
 
     /// Writes bytes to the file.
     ///
-    /// Data larger than the transfer block size is split into blocks, and several are sent at a time. If the write
-    /// fails, or its task is cancelled, blocks may be missing before others that reached the file, and the current
-    /// offset is left after the last byte before the first one missing. Bytes appended with ``SMBOpenFlags/append`` are
-    /// sent one block at a time instead, each to the end the file has by then.
+    /// Data larger than the transfer block size is split into blocks, each sent once the server acknowledged
+    /// the previous one. A write that fails, or whose task is cancelled, therefore leaves the start of `data`
+    /// in the file with nothing missing before its last byte, and the current offset after the last block
+    /// acknowledged. To have several blocks on their way at a time, which is faster over a distant connection,
+    /// use ``pwrite(_:at:blockSize:)``, which gives no such guarantee.
     ///
     /// - Parameters:
     ///   - data: The bytes to write.
@@ -414,37 +415,18 @@ public final class SMBFile: SMBFileProtocol {
             var inFlight = 0
 
             do {
-                // A write of a single block takes the offset and moves it in one step, so concurrent ones never
-                // overlap.
-                if !appends, data.count > maxChunk {
-                    let position = try await Bridge.seek(context: context, file: handle, offset: 0, whence: SEEK_CUR)
+                // One block at a time, each after the server acknowledged the previous one, so a write that
+                // fails leaves no hole. A write of a single block takes the offset and moves it in one step, so
+                // concurrent ones never overlap. Longer ones go to explicit offsets, where the timeout counts
+                // from the last progress.
+                let position: FileOffset? = if !appends, data.count > maxChunk {
+                    try await Bridge.seek(context: context, file: handle, offset: 0, whence: SEEK_CUR)
+                }
+                else {
+                    nil
+                }
+                if let position {
                     try Self.validateEnd(of: data, at: position, operation: "smb2_write")
-                    inFlight = data.count
-                    defer { inFlight = data.count - written }
-                    let result: Result<Void, any Error>
-                    do {
-                        result = try await .success(writeToServer(
-                            data,
-                            at: position,
-                            chunkSize: chunkSize,
-                            context: context,
-                            handle: handle
-                        ) { written = $0 })
-                    }
-                    catch {
-                        result = .failure(error)
-                    }
-                    let end = position + FileOffset(written)
-                    if case .success = result {
-                        _ = try await Bridge.seek(context: context, file: handle, offset: end, whence: SEEK_SET)
-                    }
-                    else {
-                        // The connection may be gone; what failed is the write.
-                        await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
-                            _ = try? await Bridge.seek(context: context, file: handle, offset: end, whence: SEEK_SET)
-                        }
-                    }
-                    try result.get()
                 }
 
                 while written < data.count {
@@ -452,11 +434,17 @@ public final class SMBFile: SMBFileProtocol {
                     let start = data.startIndex + written
                     let end = min(start + maxChunk, data.endIndex)
                     inFlight = end - start
-                    let count = try await Bridge.write(
-                        context: context,
-                        file: handle,
-                        data: data.subdata(in: start ..< end)
-                    )
+                    let count = if let position {
+                        try await Bridge.write(
+                            context: context,
+                            file: handle,
+                            data: data[start ..< end],
+                            offset: position + FileOffset(written)
+                        )
+                    }
+                    else {
+                        try await Bridge.write(context: context, file: handle, data: data.subdata(in: start ..< end))
+                    }
                     inFlight = 0
                     guard count > 0 else {
                         throw SMBFileTransferErrors.shortWrite(
@@ -465,6 +453,14 @@ public final class SMBFile: SMBFileProtocol {
                         )
                     }
                     written += count
+                    if let position {
+                        _ = try await Bridge.seek(
+                            context: context,
+                            file: handle,
+                            offset: position + FileOffset(written),
+                            whence: SEEK_SET
+                        )
+                    }
                 }
             }
             catch {

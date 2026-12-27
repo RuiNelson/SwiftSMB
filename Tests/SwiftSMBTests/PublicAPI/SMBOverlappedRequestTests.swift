@@ -284,6 +284,36 @@ struct SMBOverlappedRequestTests {
         #expect(loaded == data)
     }
 
+    @Test("an interrupted write leaves a prefix of the data, without holes")
+    func interruptedWriteLeavesPrefix() async throws {
+        let connection = try await Self.connect(blockSize: 65536)
+        defer { try? await connection.close() }
+        let remote = uniquePath("overlapped-prefix")
+        defer { try? await connection.delete(path: remote) }
+        let data = Self.pattern(32 * 1024 * 1024)
+        var partial = 0
+
+        for delay in [500_000, 2_000_000, 5_000_000, 10_000_000, 20_000_000] as [UInt64] {
+            try await connection.dumpToFile(Data(), path: remote)
+            let file = try await connection.openFile([.read, .write], path: remote)
+            let task = Task { try await file.write(data) }
+            try await Task.sleep(nanoseconds: delay)
+            task.cancel()
+            let result = await task.result
+
+            let size = try await file.stat.size
+            #expect(try await file.seek(offset: 0, from: .current) == size)
+            try await file.close()
+            let loaded = try await connection.loadFile(path: remote)
+            #expect(FileSize(loaded.count) == size)
+            #expect(loaded == data.prefix(loaded.count))
+            if case .failure = result, size > 0 {
+                partial += 1
+            }
+        }
+        #expect(partial > 0)
+    }
+
     @Test("many transfers and stats share one connection")
     func mixedLoad() async throws {
         let connection = try await Self.connect()

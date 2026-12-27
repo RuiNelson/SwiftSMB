@@ -27,7 +27,8 @@ public extension SMBClient {
 
     /// Writes data to a file.
     ///
-    /// By default, this creates the file if needed and truncates any existing file at `path`.
+    /// By default, this creates the file if needed and truncates any existing file at `path`. The blocks are sent
+    /// one at a time, so a write that fails or is cancelled leaves the start of `data` in the file, without holes.
     ///
     /// - Parameters:
     ///   - data: The bytes to write.
