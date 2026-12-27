@@ -126,7 +126,7 @@ struct SMBPublicAPITests {
     func configurationRoundTrips() throws {
         let configuration = SMBConfiguration(
             timeout: 12.5,
-            dialect: .smb3_11,
+            dialect: .exact(.smb3_11),
             encryption: .required,
             signing: .required,
             authentication: .ntlmssp,
@@ -137,6 +137,11 @@ struct SMBPublicAPITests {
 
         #expect(decoded == configuration)
         #expect(try JSONDecoder().decode(SMBConfiguration.self, from: Data("{}".utf8)) == SMBConfiguration())
+
+        for preference in SMBConfiguration.Dialect.allCases {
+            let encoded = try JSONEncoder().encode(SMBConfiguration(dialect: preference))
+            #expect(try JSONDecoder().decode(SMBConfiguration.self, from: encoded).dialect == preference)
+        }
     }
 
     @Test("infinity timeout encodes as omitted and decodes as nil")
@@ -186,19 +191,30 @@ struct SMBPublicAPITests {
         #expect(!unknown.description.contains("\t"))
     }
 
-    @Test("negotiated dialect maps known raw values") func negotiatedDialectMapsKnownRawValues() {
-        #expect(SMBNegotiatedDialect(rawValue: 0x0202) == .smb2_02)
-        #expect(SMBNegotiatedDialect(rawValue: 0x0210) == .smb2_10)
-        #expect(SMBNegotiatedDialect(rawValue: 0x0300) == .smb3_00)
-        #expect(SMBNegotiatedDialect(rawValue: 0x0302) == .smb3_02)
-        #expect(SMBNegotiatedDialect(rawValue: 0x0311) == .smb3_11)
-        #expect(SMBNegotiatedDialect(rawValue: 0x9999) == .unknown(0x9999))
+    @Test("dialect maps known and unknown raw values") func dialectMapsRawValues() {
+        #expect(SMBDialect(rawValue: 0x0202) == .smb2_02)
+        #expect(SMBDialect(rawValue: 0x0210) == .smb2_10)
+        #expect(SMBDialect(rawValue: 0x0300) == .smb3_00)
+        #expect(SMBDialect(rawValue: 0x0302) == .smb3_02)
+        #expect(SMBDialect(rawValue: 0x0311) == .smb3_11)
+        #expect(SMBDialect.smb2_10.isKnown)
+        #expect(SMBDialect.smb2_10.isSMB2)
+        #expect(!SMBDialect.smb2_10.isSMB3)
+        #expect(SMBDialect.smb3_11.isKnown)
+        #expect(SMBDialect.smb3_11.isSMB3)
+        #expect(SMBDialect.smb3_11.description == "SMB 3.1.1")
+
+        let unknown = SMBDialect(rawValue: 0x9999)
+        #expect(!unknown.isKnown)
+        #expect(unknown.rawValue == 0x9999)
+        #expect(unknown.description == "SMB 0x9999")
     }
 
-    @Test("negotiated dialect round-trips its raw value") func negotiatedDialectRoundTripsRawValue() {
+    @Test("dialect round-trips its raw value and covers allCases on configuration") func dialectRoundTripsRawValue() {
         for raw: UInt16 in [0x0202, 0x0210, 0x0300, 0x0302, 0x0311, 0x9999] {
-            #expect(SMBNegotiatedDialect(rawValue: raw).rawValue == raw)
+            #expect(SMBDialect(rawValue: raw).rawValue == raw)
         }
+        #expect(SMBConfiguration.Dialect.allCases.count == 3 + SMBDialect.allKnown.count)
     }
 
     @Test("security values model an Everyone full-control DACL and SID string conversion")

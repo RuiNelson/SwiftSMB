@@ -78,7 +78,8 @@ types:
 | `SMB.ParsedURL`, `SMB.parseURL(_:)` | `SMBURL`, `SMBURL(_:)` |
 | `SMB.SMBStatus`, `SMB.SMBStatusSeverity` | `SMBStatus` (struct), `SMBStatus.Severity` |
 | `SMB.Offset` | `FileOffset`, and `FileSize` for sizes; both are `UInt64` |
-| `SMB.Dialect`, `SMB.AuthenticationMethod` | `SMBConfiguration.Dialect`, `SMBConfiguration.Authentication` |
+| `SMB.Dialect` | `SMBDialect` (concrete dialect struct) and `SMBConfiguration.Dialect` (`.any`, `.anySMB2`, `.anySMB3`, `.exact(SMBDialect)`) |
+| `SMB.AuthenticationMethod` | `SMBConfiguration.Authentication` |
 | `SMB.SecurityMode` | Removed; use `SMBConfiguration.signing` |
 | `SMB.KeepAliveConfiguration`, `SMB.KeepAliveProblem` | `SMBKeepAlive.Configuration`, `SMBKeepAlive.Problem` |
 | `SMB.NotifyChange`, `SMB.NotifyFilter` | `SMBNotifyWatcher.Change`, `SMBNotifyWatcher.Filter` |
@@ -119,8 +120,8 @@ let parsed = try SMBURL("smb://user@nas.local/Documents/file.txt")
 - **Affects:** code using `SMBConfiguration` or `SMBCredentials`
 - **Compiler error:** yes (except JSON Codable layout)
 
-- `SMBConfiguration.dialect` (`SMBConfiguration.Dialect = .any`) and `authentication`
-  (`SMBConfiguration.Authentication = .automatic`) are no longer optional.
+- `SMBConfiguration.dialect` (`SMBConfiguration.Dialect = .any`, with `.anySMB2`, `.anySMB3`, and `.exact(SMBDialect)`)
+  and `authentication` (`SMBConfiguration.Authentication = .automatic`) are no longer optional.
 - `SMBConfiguration.Authentication.kerberos` is removed (libsmb2 in SwiftSMB has no GSSAPI/Kerberos support).
 - `SMBConfiguration.securityMode` and `SMBSecurityMode` are removed; use `SMBConfiguration.signing`.
 - `SMBConfiguration.timeout` is now `TimeInterval?` (`nil` or `.infinity` disables command timeouts; `<= 0` or `NaN`
@@ -136,7 +137,7 @@ let parsed = try SMBURL("smb://user@nas.local/Documents/file.txt")
 
 Negotiated session properties are read once during `SMBClient.init` and exposed synchronously (no `try await`):
 
-- `client.negotiatedDialect` (`SMBNegotiatedDialect`)
+- `client.negotiatedDialect` (`SMBDialect`)
 - `client.serverGUID` (`UUID`)
 - `client.sessionID` (`UInt64`)
 - `client.maxReadSize` (`FileSize`)
@@ -370,7 +371,7 @@ directory, matching `upload` and `download`.
 
 | Removed | Use instead |
 |---|---|
-| `SMB.Connection.negotiatedDialect`, a `UInt16` | `client.negotiatedDialect` (synchronous `SMBNegotiatedDialect`; `.rawValue` is the raw revision) |
+| `SMB.Connection.negotiatedDialect`, a `UInt16` | `client.negotiatedDialect` (synchronous `SMBDialect`; `.rawValue` is the raw revision) |
 | `SMB.Configuration.requiresSigning` | `SMBConfiguration.signing` |
 | `SMB.Configuration` initializer with `requiresSigning:` | `SMBConfiguration(signing:)` |
 

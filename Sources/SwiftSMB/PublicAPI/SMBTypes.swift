@@ -264,53 +264,73 @@ public enum SMBNodeType: Equatable, Hashable, Sendable {
     }
 }
 
-/// A negotiated SMB protocol dialect, as reported by the server after connecting.
-public enum SMBNegotiatedDialect: Equatable, Hashable, Sendable {
-    /// SMB 2.0.2.
-    case smb2_02
+/// A concrete SMB protocol dialect.
+///
+/// Use the known constants (such as ``smb3_11``) with ``SMBConfiguration/Dialect/exact(_:)`` to pin a connection to a
+/// specific dialect, or compare them against ``SMBClient/negotiatedDialect`` after connecting. Unrecognized dialect
+/// revisions reported by future servers preserve their ``rawValue`` with ``isKnown`` equal to `false`.
+public struct SMBDialect: RawRepresentable, Equatable, Hashable, Codable, CustomStringConvertible, Sendable {
+    /// The raw SMB2/SMB3 dialect revision, as reported on the wire.
+    public let rawValue: UInt16
 
-    /// SMB 2.1.
-    case smb2_10
-
-    /// SMB 3.0.
-    case smb3_00
-
-    /// SMB 3.0.2.
-    case smb3_02
-
-    /// SMB 3.1.1.
-    case smb3_11
-
-    /// An unrecognized dialect revision.
-    case unknown(UInt16)
-
-    /// Creates a negotiated dialect from the raw dialect revision reported by the server.
+    /// Creates a dialect from its raw revision value.
     public init(rawValue: UInt16) {
-        switch rawValue {
-        case 0x0202:
-            self = .smb2_02
-        case 0x0210:
-            self = .smb2_10
-        case 0x0300:
-            self = .smb3_00
-        case 0x0302:
-            self = .smb3_02
-        case 0x0311:
-            self = .smb3_11
+        self.rawValue = rawValue
+    }
+
+    /// SMB 2.0.2 (`0x0202`).
+    public static let smb2_02 = SMBDialect(rawValue: 0x0202)
+
+    /// SMB 2.1 (`0x0210`).
+    public static let smb2_10 = SMBDialect(rawValue: 0x0210)
+
+    /// SMB 3.0 (`0x0300`).
+    public static let smb3_00 = SMBDialect(rawValue: 0x0300)
+
+    /// SMB 3.0.2 (`0x0302`).
+    public static let smb3_02 = SMBDialect(rawValue: 0x0302)
+
+    /// SMB 3.1.1 (`0x0311`).
+    public static let smb3_11 = SMBDialect(rawValue: 0x0311)
+
+    /// All SMB dialects recognized by SwiftSMB and `libsmb2`, ordered from oldest to newest.
+    public static let allKnown: [SMBDialect] = [
+        .smb2_02,
+        .smb2_10,
+        .smb3_00,
+        .smb3_02,
+        .smb3_11,
+    ]
+
+    /// Whether this dialect is one of the dialects recognized by SwiftSMB and `libsmb2`.
+    public var isKnown: Bool {
+        switch self {
+        case .smb2_02, .smb2_10, .smb3_00, .smb3_02, .smb3_11:
+            true
         default:
-            self = .unknown(rawValue)
+            false
         }
     }
 
-    /// The raw dialect revision, as the server reports it.
-    public var rawValue: UInt16 {
+    /// Whether this dialect is in the SMB 2.x family.
+    public var isSMB2: Bool {
+        (rawValue >> 8) == 0x02
+    }
+
+    /// Whether this dialect is in the SMB 3.x family.
+    public var isSMB3: Bool {
+        (rawValue >> 8) == 0x03
+    }
+
+    /// A human-readable name for the dialect, such as `"SMB 3.1.1"`.
+    public var description: String {
         switch self {
-        case .smb2_02: 0x0202
-        case .smb2_10: 0x0210
-        case .smb3_00: 0x0300
-        case .smb3_02: 0x0302
-        case .smb3_11: 0x0311
-        case let .unknown(rawValue): rawValue
+        case .smb2_02: "SMB 2.0.2"
+        case .smb2_10: "SMB 2.1"
+        case .smb3_00: "SMB 3.0"
+        case .smb3_02: "SMB 3.0.2"
+        case .smb3_11: "SMB 3.1.1"
+        default: "SMB 0x\(String(rawValue, radix: 16, uppercase: true))"
         }
     }
 }

@@ -98,42 +98,84 @@ public struct SMBCredentials: Codable, Equatable, Hashable, CustomStringConverti
 /// Connection options that affect SMB negotiation and transfer behaviour.
 public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
     /// SMB dialect negotiation preferences.
-    public enum Dialect: Int, Codable, Equatable, Hashable, CaseIterable, Sendable {
+    public enum Dialect: Codable, Equatable, Hashable, CaseIterable, Sendable {
         /// Negotiate any supported SMB2 or SMB3 dialect.
-        case any = 0
+        case any
 
         /// Negotiate any supported SMB2 dialect.
-        case anySMB2 = 2
+        case anySMB2
 
         /// Negotiate any supported SMB3 dialect.
-        case anySMB3 = 3
+        case anySMB3
 
-        /// Require SMB 2.0.2.
-        case smb2_02 = 202
+        /// Require a specific SMB dialect.
+        ///
+        /// Pass one of the known ``SMBDialect`` values (such as ``SMBDialect/smb3_11``). Unrecognized dialects stop
+        /// the process when assigned to an ``SMBConfiguration``.
+        case exact(SMBDialect)
 
-        /// Require SMB 2.1.
-        case smb2_10 = 210
+        /// All selectable dialect preferences, including ``any``, ``anySMB2``, ``anySMB3``, and every dialect in
+        /// ``SMBDialect/allKnown``.
+        public static let allCases: [Dialect] = [
+            .any,
+            .anySMB2,
+            .anySMB3,
+        ] + SMBDialect.allKnown.map(Dialect.exact)
 
-        /// Require SMB 3.0.
-        case smb3_00 = 300
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            let value = try container.decode(String.self)
+            switch value {
+            case "any": self = .any
+            case "anySMB2": self = .anySMB2
+            case "anySMB3": self = .anySMB3
+            case "smb2_02": self = .exact(.smb2_02)
+            case "smb2_10": self = .exact(.smb2_10)
+            case "smb3_00": self = .exact(.smb3_00)
+            case "smb3_02": self = .exact(.smb3_02)
+            case "smb3_11": self = .exact(.smb3_11)
+            default:
+                throw DecodingError.dataCorruptedError(
+                    in: container,
+                    debugDescription: "Unsupported SMB dialect preference: \(value)"
+                )
+            }
+        }
 
-        /// Require SMB 3.0.2.
-        case smb3_02 = 302
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.singleValueContainer()
+            switch self {
+            case .any: try container.encode("any")
+            case .anySMB2: try container.encode("anySMB2")
+            case .anySMB3: try container.encode("anySMB3")
+            case .exact(.smb2_02): try container.encode("smb2_02")
+            case .exact(.smb2_10): try container.encode("smb2_10")
+            case .exact(.smb3_00): try container.encode("smb3_00")
+            case .exact(.smb3_02): try container.encode("smb3_02")
+            case .exact(.smb3_11): try container.encode("smb3_11")
+            case let .exact(unknown):
+                throw EncodingError.invalidValue(
+                    unknown,
+                    EncodingError.Context(
+                        codingPath: encoder.codingPath,
+                        debugDescription: "Unsupported SMB dialect: \(unknown)"
+                    )
+                )
+            }
+        }
 
-        /// Require SMB 3.1.1.
-        case smb3_11 = 311
-
-        /// The bridge representation for this dialect.
-        var bridgeValue: Bridge.DialectPreference {
+        /// The bridge representation for this dialect preference, or `nil` for an unrecognized exact dialect.
+        var bridgeValue: Bridge.DialectPreference? {
             switch self {
             case .any: .any
             case .anySMB2: .anySMB2
             case .anySMB3: .anySMB3
-            case .smb2_02: .smb2_02
-            case .smb2_10: .smb2_10
-            case .smb3_00: .smb3_00
-            case .smb3_02: .smb3_02
-            case .smb3_11: .smb3_11
+            case .exact(.smb2_02): .smb2_02
+            case .exact(.smb2_10): .smb2_10
+            case .exact(.smb3_00): .smb3_00
+            case .exact(.smb3_02): .smb3_02
+            case .exact(.smb3_11): .smb3_11
+            case .exact: nil
             }
         }
     }
@@ -217,7 +259,12 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
     }
 
     /// The SMB dialect negotiation preference.
-    public var dialect: Dialect
+    ///
+    /// Passing an unrecognized ``SMBDialect`` inside ``Dialect/exact(_:)`` stops the process with a precondition
+    /// failure.
+    public var dialect: Dialect {
+        didSet { Self.validateDialect(dialect) }
+    }
 
     /// The SMB encryption negotiation policy.
     public var encryption: Encryption
@@ -261,6 +308,7 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
         pathValidation: PathValidation = .smb
     ) {
         Self.validateTimeout(timeout)
+        Self.validateDialect(dialect)
         Self.validateBlockSize(blockSize)
         self.timeout = timeout
         self.dialect = dialect
@@ -335,6 +383,11 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
             timeout == .infinity || (timeout.isFinite && timeout > 0),
             "timeout must be positive, .infinity, or nil"
         )
+    }
+
+    /// Validates a dialect preference: `.exact(_)` must carry a known dialect.
+    static func validateDialect(_ dialect: Dialect) {
+        precondition(dialect.bridgeValue != nil, "dialect must be .any, .anySMB2, .anySMB3, or a known SMBDialect")
     }
 
     /// Validates a block size: `nil` or greater than zero.

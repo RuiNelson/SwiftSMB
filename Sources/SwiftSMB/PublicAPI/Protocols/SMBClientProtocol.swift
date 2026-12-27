@@ -74,7 +74,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     var configuration: SMBConfiguration { get }
 
     /// The negotiated SMB dialect.
-    var negotiatedDialect: SMBNegotiatedDialect { get }
+    var negotiatedDialect: SMBDialect { get }
 
     /// The GUID that uniquely identifies the connected SMB server.
     var serverGUID: UUID { get }

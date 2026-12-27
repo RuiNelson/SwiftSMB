@@ -64,7 +64,7 @@ public extension SMBClient {
             server: server
         )
 
-        let negotiatedDialect: SMBNegotiatedDialect
+        let negotiatedDialect: SMBDialect
         let serverGUID: UUID
         let sessionID: UInt64
         let maxReadSize: FileSize
@@ -76,7 +76,7 @@ public extension SMBClient {
                 share: share,
                 user: credentials?.user
             )
-            negotiatedDialect = try await SMBNegotiatedDialect(rawValue: Bridge.dialect(context: context).rawValue)
+            negotiatedDialect = try await SMBDialect(rawValue: Bridge.dialect(context: context).rawValue)
             serverGUID = try await Bridge.serverGUID(context: context)
             sessionID = try await Bridge.sessionID(context: context)
             maxReadSize = try await FileSize(Bridge.maxReadSize(context: context))
@@ -127,7 +127,10 @@ public extension SMBClient {
         }
 
         if configuration.dialect != .any {
-            try await Bridge.setDialect(context: context, dialect: configuration.dialect.bridgeValue)
+            guard let bridgeDialect = configuration.dialect.bridgeValue else {
+                preconditionFailure("dialect must be .any, .anySMB2, .anySMB3, or a known SMBDialect")
+            }
+            try await Bridge.setDialect(context: context, dialect: bridgeDialect)
         }
 
         switch configuration.encryption {

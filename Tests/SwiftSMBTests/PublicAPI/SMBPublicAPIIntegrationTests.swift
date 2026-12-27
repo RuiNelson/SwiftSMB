@@ -27,10 +27,7 @@ struct SMBPublicAPIIntegrationTests {
         defer { try? await connection.close() }
 
         let dialect = connection.negotiatedDialect
-
-        if case .unknown = dialect {
-            Issue.record("Expected a known negotiated dialect, got raw value \(dialect.rawValue)")
-        }
+        #expect(dialect.isKnown, "Expected a known negotiated dialect, got \(dialect)")
     }
 
     @Test("connection timeout reports misuse after disconnect")

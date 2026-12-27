@@ -12,8 +12,8 @@ struct CookbookHandlesTests {
         switch connection.negotiatedDialect {
         case .smb3_11:
             break
-        case let .unknown(rawValue):
-            _ = rawValue
+        case let other where !other.isKnown:
+            _ = other.rawValue
         default:
             break
         }

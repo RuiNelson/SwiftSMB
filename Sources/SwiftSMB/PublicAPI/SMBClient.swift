@@ -29,7 +29,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     public let configuration: SMBConfiguration
 
     /// The negotiated SMB dialect.
-    public let negotiatedDialect: SMBNegotiatedDialect
+    public let negotiatedDialect: SMBDialect
 
     /// The GUID that uniquely identifies the connected SMB server.
     ///
@@ -117,7 +117,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
         configuration: SMBConfiguration,
         credentials: SMBCredentials?,
         context: Bridge.Context,
-        negotiatedDialect: SMBNegotiatedDialect,
+        negotiatedDialect: SMBDialect,
         serverGUID: UUID,
         sessionID: UInt64,
         maxReadSize: FileSize,

@@ -120,8 +120,8 @@ downloading the image.
 
 ### Security and negotiation
 
+- ``SMBDialect``
 - ``SMBConfiguration/Dialect``
-- ``SMBNegotiatedDialect``
 - ``SMBConfiguration/Authentication``
 - ``SMBSecurityDescriptor``
 - ``SMBSecurityDescriptor/SID``
