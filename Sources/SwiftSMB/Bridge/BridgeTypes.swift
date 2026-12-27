@@ -70,27 +70,33 @@ extension Bridge {
         /// Hands `body` the output buffer of the QUERY_INFO reply whose callback is running, as it was received.
         ///
         /// libsmb2 keeps the vectors of a reply until its callback returns: from `header_iov`, the header, the fixed
-        /// part and the variable part. `body` is not called when the buffer is not wholly inside the variable part.
+        /// part and the variable part. The buffer is empty when the reply has none, or when it is not wholly inside the
+        /// variable part.
         ///
         /// - Parameters:
         ///   - offset: The reply's `OutputBufferOffset`, which counts from the start of the SMB2 header.
         ///   - count: The reply's `OutputBufferLength`.
-        func withReceivedOutputBuffer(offset: Int, count: Int, _ body: (UnsafeRawBufferPointer) -> Void) {
+        func withReceivedOutputBuffer<Result>(
+            offset: Int,
+            count: Int,
+            _ body: (UnsafeRawBufferPointer) throws -> Result
+        ) rethrows -> Result {
+            let empty = UnsafeRawBufferPointer(start: nil, count: 0)
             let headerLength = 64
             let fixedLength = Int(SMB2_QUERY_INFO_REPLY_SIZE) & ~1
             let index = Int(raw.pointee.header_iov) + 2
             let start = offset - headerLength - fixedLength
             guard index < Int(raw.pointee.in.niov), index < Int(SMB2_MAX_VECTORS), start >= 0, count > 0 else {
-                return
+                return try body(empty)
             }
             let variable = withUnsafeBytes(of: &raw.pointee.in.iov) {
                 $0.bindMemory(to: smb2_iovec.self)[index]
             }
             let length = Int(clamping: variable.len)
             guard let base = variable.buf, start <= length, count <= length - start else {
-                return
+                return try body(empty)
             }
-            body(UnsafeRawBufferPointer(start: base + start, count: count))
+            return try body(UnsafeRawBufferPointer(start: base + start, count: count))
         }
 
         /// Clears the last error string, so a later failure is not reported with it.

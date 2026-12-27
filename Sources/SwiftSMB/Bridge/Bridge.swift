@@ -1188,8 +1188,6 @@ class Bridge {
 
     // MARK: - File Stats Helpers
 
-    private static let fileBasicInformationWireLength = 40
-
     protocol PendingOperationState: AnyObject {
         var status: Int32 { get set }
         var isFinished: Bool { get set }
@@ -1198,13 +1196,6 @@ class Bridge {
     private final class SetStatsState: PendingOperationState {
         var status: Int32 = SMB2_STATUS_SUCCESS
         var isFinished: Bool = false
-    }
-
-    private final class QueryAttributesState: PendingOperationState {
-        var status: Int32 = SMB2_STATUS_SUCCESS
-        var isFinished: Bool = false
-        var fileAttributes: UInt32 = 0
-        var hasAttributes = false
     }
 
     private static let setStatsCreateCallback: smb2_command_cb = { _, status, _, callbackData in
@@ -1222,37 +1213,6 @@ class Bridge {
     private static let setStatsCloseCallback: smb2_command_cb = { _, status, _, callbackData in
         guard let callbackData else { return }
         let state = Unmanaged<SetStatsState>.fromOpaque(callbackData).takeUnretainedValue()
-        state.finish(status)
-    }
-
-    private static let queryAttributesCreateCallback: smb2_command_cb = { _, status, _, callbackData in
-        guard let callbackData else { return }
-        let state = Unmanaged<QueryAttributesState>.fromOpaque(callbackData).takeUnretainedValue()
-        state.recordStatus(status)
-    }
-
-    private static let queryAttributesQueryCallback: smb2_command_cb =
-        { rawContext, status, commandData, callbackData in
-            guard let callbackData else { return }
-            let state = Unmanaged<QueryAttributesState>.fromOpaque(callbackData).takeUnretainedValue()
-            state.recordStatus(status)
-            if status == SMB2_STATUS_SUCCESS, let commandData {
-                let reply = commandData.bindMemory(to: smb2_query_info_reply.self, capacity: 1)
-                if let rawContext, let buffer = reply.pointee.output_buffer {
-                    defer { smb2_free_data(rawContext, buffer) }
-                    guard reply.pointee.output_buffer_length >= fileBasicInformationWireLength else {
-                        return
-                    }
-                    let info = buffer.withMemoryRebound(to: smb2_file_basic_info.self, capacity: 1) { $0.pointee }
-                    state.fileAttributes = info.file_attributes
-                    state.hasAttributes = true
-                }
-            }
-        }
-
-    private static let queryAttributesCloseCallback: smb2_command_cb = { _, status, _, callbackData in
-        guard let callbackData else { return }
-        let state = Unmanaged<QueryAttributesState>.fromOpaque(callbackData).takeUnretainedValue()
         state.finish(status)
     }
 
@@ -1435,105 +1395,19 @@ class Bridge {
         }
     }
 
-    private static func _fileAttributes(context: Context, path: String) throws -> UInt32 {
-        let state = QueryAttributesState()
-        let callbackData = Unmanaged.passRetained(state).toOpaque()
-        var isQueued = false
-        defer {
-            if !isQueued {
-                state.isFinished = true
-            }
-            releaseWhenFinished(state, callbackData)
-        }
-
-        return try path.withCString { pathPointer in
-            var cr_req = smb2_create_request(
-                security_flags: 0,
-                requested_oplock_level: 0,
-                impersonation_level: UInt32(SMB2_IMPERSONATION_IMPERSONATION),
-                smb_create_flags: 0,
-                desired_access: UInt32(SMB2_FILE_READ_ATTRIBUTES),
-                file_attributes: 0,
-                share_access: UInt32(SMB2_FILE_SHARE_READ | SMB2_FILE_SHARE_WRITE),
-                create_disposition: UInt32(SMB2_FILE_OPEN),
-                create_options: 0,
-                name_offset: 0,
-                name_length: 0,
-                name: pathPointer,
-                create_context_offset: 0,
-                create_context_length: 0,
-                create_context: nil
-            )
-
-            guard let pdu = smb2_cmd_create_async(context.raw, &cr_req, queryAttributesCreateCallback, callbackData) else {
-                throw SMBError.fromBridge(context, operation: "smb2_cmd_create_async")
-            }
-
-            var qi_req = smb2_query_info_request(
-                info_type: 1,
-                file_info_class: 4,
-                output_buffer_length: 4096,
-                input_buffer_offset: 0,
-                input_buffer_length: 0,
-                input_buffer: nil,
-                additional_information: 0,
-                flags: 0,
-                file_id: FileID.allOnes.raw,
-                input: nil
-            )
-
-            guard let next_pdu = smb2_cmd_query_info_async(
-                context.raw,
-                &qi_req,
-                queryAttributesQueryCallback,
-                callbackData
-            ) else {
-                smb2_free_pdu(context.raw, pdu)
-                throw SMBError.fromBridge(context, operation: "smb2_cmd_query_info_async")
-            }
-            smb2_add_compound_pdu(context.raw, pdu, next_pdu)
-
-            var cl_req = smb2_close_request(
-                flags: 0,
-                file_id: FileID.allOnes.raw
-            )
-
-            guard let close_pdu = smb2_cmd_close_async(
-                context.raw,
-                &cl_req,
-                queryAttributesCloseCallback,
-                callbackData
-            ) else {
-                smb2_free_pdu(context.raw, pdu)
-                throw SMBError.fromBridge(context, operation: "smb2_cmd_close_async")
-            }
-            smb2_add_compound_pdu(context.raw, pdu, close_pdu)
-
-            smb2_queue_pdu(context.raw, pdu)
-            isQueued = true
-
-            try serviceUntilFinished(context: context, state: state)
-
-            if state.status != SMB2_STATUS_SUCCESS {
-                throw SMBError.fromBridge(context, operation: "getFileAttributes", status: state.status)
-            }
-            guard state.hasAttributes else {
-                throw SMBError.ntStatus(
-                    .invalidNetworkResponse,
-                    posixCode: nil,
-                    operation: "getFileAttributes",
-                    message: "Server returned no complete file basic information"
-                )
-            }
-
-            return state.fileAttributes
-        }
-    }
-
     /// Returns the file attributes for a path.
     static func fileAttributes(context: Context, path: String) async throws -> FileAttributes {
-        try await perform(context: context) {
-            try FileAttributes(rawValue: _fileAttributes(context: context, path: path))
+        try await ask(context: context, requestCount: 3) { context in
+            let compound = try Compound(
+                context: context,
+                operation: "getFileAttributes",
+                opening: OpenRequest(path: path, access: .readAttributes)
+            )
+            let attributes = try compound.query(.file(.basic)) { reply in
+                try FileAttributes(rawValue: reply.integer(at: 32))
+            }
+            try compound.close()
+            return (compound, attributes.get)
         }
     }
 

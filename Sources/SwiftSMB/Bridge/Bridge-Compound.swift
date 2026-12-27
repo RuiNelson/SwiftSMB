@@ -1,0 +1,338 @@
+#if canImport(Android)
+    import Android
+#endif
+import Foundation
+import SMB2
+import SMB2.Raw
+
+// Requests that travel together: the first one opens an item, the next ones act on what it opened, and usually the last
+// one closes it, all in one round trip (MS-SMB2 3.2.4.1.4). libsmb2's own functions each send a fixed compound; this
+// builds the ones they cannot express.
+
+extension Bridge {
+    // MARK: - Opening an Item
+
+    /// Rights to an item (MS-SMB2 2.2.13.1).
+    struct AccessRights: OptionSet, Hashable, Sendable {
+        let rawValue: UInt32
+
+        /// For a directory, listing it.
+        static let readData = AccessRights(rawValue: UInt32(SMB2_FILE_READ_DATA))
+        static let writeData = AccessRights(rawValue: UInt32(SMB2_FILE_WRITE_DATA))
+        static let readExtendedAttributes = AccessRights(rawValue: UInt32(SMB2_FILE_READ_EA))
+        static let writeExtendedAttributes = AccessRights(rawValue: UInt32(SMB2_FILE_WRITE_EA))
+        static let readAttributes = AccessRights(rawValue: UInt32(SMB2_FILE_READ_ATTRIBUTES))
+        static let writeAttributes = AccessRights(rawValue: UInt32(SMB2_FILE_WRITE_ATTRIBUTES))
+    }
+
+    /// What other opens of an item may do while it is open (MS-SMB2 2.2.13).
+    struct ShareAccess: OptionSet, Hashable, Sendable {
+        let rawValue: UInt32
+
+        static let read = ShareAccess(rawValue: UInt32(SMB2_FILE_SHARE_READ))
+        static let write = ShareAccess(rawValue: UInt32(SMB2_FILE_SHARE_WRITE))
+        static let delete = ShareAccess(rawValue: UInt32(SMB2_FILE_SHARE_DELETE))
+
+        static let all: ShareAccess = [.read, .write, .delete]
+    }
+
+    /// What an open does depending on whether the item exists (MS-SMB2 2.2.13).
+    enum CreateDisposition: UInt32, Equatable, Sendable {
+        case openExisting = 1
+    }
+
+    /// Options of an open (MS-SMB2 2.2.13).
+    struct CreateOptions: OptionSet, Hashable, Sendable {
+        let rawValue: UInt32
+    }
+
+    /// What a compound opens, and how.
+    struct OpenRequest: Equatable, Sendable {
+        var path: String
+        var access: AccessRights
+        var sharing: ShareAccess = .all
+        var disposition: CreateDisposition = .openExisting
+        var options: CreateOptions = []
+    }
+
+    // MARK: - Asking About an Item
+
+    /// The file information classes a compound can query (MS-FSCC 2.4).
+    enum FileInformation: UInt8, Equatable, Sendable {
+        case basic = 0x04
+    }
+
+    /// An information class to query (MS-SMB2 2.2.37).
+    enum InformationQuery: Equatable, Sendable {
+        case file(FileInformation)
+        case filesystem(FilesystemInformation)
+
+        fileprivate var infoType: UInt8 {
+            switch self {
+            case .file: UInt8(SMB2_0_INFO_FILE)
+            case .filesystem: UInt8(SMB2_0_INFO_FILESYSTEM)
+            }
+        }
+
+        fileprivate var infoClass: UInt8 {
+            switch self {
+            case let .file(information): information.rawValue
+            case let .filesystem(information): information.rawValue
+            }
+        }
+    }
+
+    // MARK: - Compounds
+
+    /// Requests about one item that are sent together and answered in one round trip.
+    ///
+    /// Build it on the context queue: the initializer opens the item, and each method adds a request that acts on it
+    /// and
+    /// returns its ``Answer``. Then either ``run()`` it, alone on the queue, or ``send(completion:)`` it from an
+    /// overlapped request, and read the answers once it has finished. A compound that is dropped before that frees what
+    /// it built.
+    ///
+    /// A required request that the server refuses, or whose reply cannot be decoded, makes the compound fail with that
+    /// error, the first one if there are several: when the open fails, the server fails the rest with it.
+    final class Compound {
+        /// What the server answered to a request. Read it once the compound has finished.
+        final class Answer<Value> {
+            private let operation: String
+            fileprivate var result: Result<Value, any Error>?
+
+            fileprivate init(operation: String) {
+                self.operation = operation
+            }
+
+            /// Returns the answer, or throws what the request failed with.
+            func get() throws -> Value {
+                guard let result else {
+                    throw SMBError.unknown(operation: operation, message: "The request has no answer yet")
+                }
+                return try result.get()
+            }
+        }
+
+        /// A request of the compound, which libsmb2 finds again through its callback data.
+        private final class Request {
+            unowned let compound: Compound
+            /// Hands the request its reply, and throws the error the compound fails with if there is one.
+            let receive: (SMBStatus, UnsafeMutableRawPointer?) throws -> Void
+
+            init(compound: Compound, receive: @escaping (SMBStatus, UnsafeMutableRawPointer?) throws -> Void) {
+                self.compound = compound
+                self.receive = receive
+            }
+        }
+
+        private let context: Context
+        /// The operation reported in the errors.
+        private let operation: String
+        /// The first request, chained to the others, until libsmb2 takes them.
+        private var head: UnsafeMutablePointer<smb2_pdu>?
+        private var requests: [Request] = []
+        private var unansweredCount = 0
+        private var failure: any Error?
+        private var completion: ((any Error?) -> Void)?
+
+        /// Starts a compound that opens an item.
+        init(context: Context, operation: String, opening open: OpenRequest) throws {
+            self.context = context
+            self.operation = operation
+
+            var request = smb2_create_request()
+            request.requested_oplock_level = UInt8(SMB2_OPLOCK_LEVEL_NONE)
+            request.impersonation_level = UInt32(SMB2_IMPERSONATION_IMPERSONATION)
+            request.desired_access = open.access.rawValue
+            request.share_access = open.sharing.rawValue
+            request.create_disposition = open.disposition.rawValue
+            request.create_options = open.options.rawValue
+            _ = try append { callback, callbackData in
+                // libsmb2 encodes the path, with `\` between its components, before the command is returned.
+                open.path.withCString { path in
+                    request.name = path
+                    return smb2_cmd_create_async(context.raw, &request, callback, callbackData)
+                }
+            } receive: { status, _ in
+                guard status == .success else { throw SMBError.fromStatus(status, operation: operation) }
+            }
+        }
+
+        deinit {
+            if let head {
+                smb2_free_pdu(context.raw, head)
+            }
+        }
+
+        // MARK: Requests
+
+        /// Asks for an information class of the item, and has `decode` read the reply as the server sent it. The reply
+        /// is empty when the server has nothing to report.
+        ///
+        /// libsmb2 takes a reply it cannot decode for a broken connection, and its decoders are strict where servers
+        /// are
+        /// not: it rejects a `FileFsAttributeInformation` of less than 20 bytes, which is what a filesystem with a name
+        /// of up to three characters ("FAT", "UDF") gives. So libsmb2 is told to decode every reply as
+        /// `FileStandardInformation`, which accepts any length, and `decode` gets the bytes received instead. The
+        /// request is already encoded by then, so the server still gets the right class.
+        ///
+        /// - Parameters:
+        ///   - maximumLength: The most bytes the server may answer with, up to 64 KiB.
+        ///   - acceptsPartialReply: Whether a reply cut at `maximumLength` is as good as a whole one. Otherwise it is
+        /// an
+        /// error.
+        func query<Value>(
+            _ information: InformationQuery,
+            maximumLength: Int = 4096,
+            acceptsPartialReply: Bool = false,
+            isRequired: Bool = true,
+            decode: @escaping (ReplyReader) throws -> Value
+        ) throws -> Answer<Value> {
+            var request = smb2_query_info_request()
+            request.info_type = information.infoType
+            request.file_info_class = information.infoClass
+            request.output_buffer_length = UInt32(maximumLength)
+            request.file_id = FileID.allOnes.raw
+            return try append(isRequired: isRequired) { callback, callbackData in
+                let pdu = smb2_cmd_query_info_async(context.raw, &request, callback, callbackData)
+                pdu?.pointee.info_type = UInt8(SMB2_0_INFO_FILE)
+                pdu?.pointee.file_info_class = UInt8(SMB2_FILE_STANDARD_INFORMATION)
+                return pdu
+            } receive: { [context, operation] status, commandData in
+                guard status == .success || (status == .bufferOverflow && acceptsPartialReply), let commandData else {
+                    throw SMBError.fromStatus(status, operation: operation)
+                }
+                let reply = commandData.assumingMemoryBound(to: smb2_query_info_reply.self).pointee
+                if let decoded = reply.output_buffer {
+                    smb2_free_data(context.raw, decoded)
+                }
+                return try context.withReceivedOutputBuffer(
+                    offset: Int(reply.output_buffer_offset),
+                    count: Int(clamping: reply.output_buffer_length)
+                ) { try decode(ReplyReader($0, operation: operation)) }
+            }
+        }
+
+        /// Closes the item. A failed close takes nothing from what the requests before it answered, so it is no error.
+        func close() throws {
+            var request = smb2_close_request(flags: 0, file_id: FileID.allOnes.raw)
+            _ = try append(isRequired: false) { callback, callbackData in
+                smb2_cmd_close_async(context.raw, &request, callback, callbackData)
+            } receive: { _, _ in
+            }
+        }
+
+        private func append<Value>(
+            isRequired: Bool = true,
+            creating command: (smb2_command_cb, UnsafeMutableRawPointer) -> UnsafeMutablePointer<smb2_pdu>?,
+            receive: @escaping (SMBStatus, UnsafeMutableRawPointer?) throws -> Value
+        ) throws -> Answer<Value> {
+            let answer = Answer<Value>(operation: operation)
+            let request = Request(compound: self) { status, commandData in
+                let result = Result { try receive(status, commandData) }
+                answer.result = result
+                if isRequired {
+                    _ = try result.get()
+                }
+            }
+            guard let pdu = command(Self.callback, Unmanaged.passUnretained(request).toOpaque()) else {
+                throw SMBError.fromBridge(context, operation: operation)
+            }
+            requests.append(request)
+            if let head {
+                smb2_add_compound_pdu(context.raw, head, pdu)
+            }
+            else {
+                head = pdu
+            }
+            return answer
+        }
+
+        // MARK: Sending
+
+        /// Queues the compound. `completion` runs on the context queue after the last reply, with the error the
+        /// compound
+        /// failed with, or `nil`.
+        ///
+        /// libsmb2 calls the callback of every request exactly once, also when it expires or the context is destroyed,
+        /// so
+        /// `completion` always runs. The compound keeps itself alive until then.
+        func send(completion: @escaping (any Error?) -> Void) {
+            guard let head else { return }
+            self.head = nil
+            self.completion = completion
+            unansweredCount = requests.count
+            _ = Unmanaged.passRetained(self)
+            smb2_queue_pdu(context.raw, head)
+        }
+
+        private final class RunState: PendingOperationState {
+            var status: Int32 = SMB2_STATUS_SUCCESS
+            var isFinished = false
+            var error: any Error?
+        }
+
+        /// Sends the compound and waits for its replies. Must run alone on the context queue.
+        func run() throws {
+            let state = RunState()
+            send { error in
+                state.error = error
+                state.isFinished = true
+            }
+            try serviceUntilFinished(context: context, state: state)
+            if let error = state.error {
+                throw error
+            }
+        }
+
+        private static let callback: smb2_command_cb = { _, status, commandData, callbackData in
+            guard let callbackData else { return }
+            let request = Unmanaged<Request>.fromOpaque(callbackData).takeUnretainedValue()
+            request.compound.didAnswer(
+                request,
+                status: SMBStatus(rawValue: UInt32(bitPattern: status)),
+                commandData: commandData
+            )
+        }
+
+        private func didAnswer(_ request: Request, status: SMBStatus, commandData: UnsafeMutableRawPointer?) {
+            do {
+                try request.receive(status, commandData)
+            }
+            catch {
+                failure = failure ?? error
+            }
+            unansweredCount -= 1
+            guard unansweredCount == 0 else { return }
+            let completion = completion
+            self.completion = nil
+            completion?(failure)
+            // Balances `send(completion:)`. Nothing may touch `self` after this.
+            Unmanaged.passUnretained(self).release()
+        }
+    }
+
+    /// Sends a compound that changes nothing on the server, so it overlaps the requests around it.
+    ///
+    /// - Parameters:
+    ///   - requestCount: The requests of the compound, which decide its credits.
+    ///   - build: Makes the compound, on the context queue, and the closure that gives the answer once all its replies
+    /// have arrived.
+    static func ask<Value: Sendable>(
+        context: Context,
+        requestCount: Int,
+        build: @escaping @Sendable (Context) throws -> (compound: Compound, answer: () throws -> Value)
+    ) async throws -> Value {
+        try await performOverlapped(context: context, pduCount: requestCount, isWithdrawable: false) { context, call in
+            let (compound, answer) = try build(context)
+            compound.send { error in
+                call.resolve(Result {
+                    if let error {
+                        throw error
+                    }
+                    return try answer()
+                })
+            }
+        }
+    }
+}

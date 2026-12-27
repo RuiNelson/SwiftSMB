@@ -35,6 +35,18 @@ extension SMBError {
         return .unknown(operation: operation, message: message)
     }
 
+    /// The error of a raw command that ended with `status`. libsmb2 records nothing on the context for those.
+    static func fromStatus(_ status: SMBStatus, operation: String) -> SMBError {
+        let name = nterror_to_str(status.rawValue).map(String.init(cString:)) ?? ""
+        let code = String(status.rawValue, radix: 16)
+        return .ntStatus(
+            status,
+            posixCode: nil,
+            operation: operation,
+            message: "Request failed with (0x\(code)) \(name)"
+        )
+    }
+
     /// The POSIX code libsmb2 maps an NT status to, or `nil` when it maps it to none.
     static func mappedPOSIXCode(ntStatus rawValue: UInt32) -> Int32? {
         let code = nterror_to_errno(rawValue)

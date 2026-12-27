@@ -111,7 +111,7 @@ extension Bridge {
     ///   - isWithdrawable: Whether cancelling the task ends the wait at once. The request itself is not taken back: its
     /// late reply is ignored. Pass `false` for anything that changes the server.
     ///   - submit: Queues the PDUs on the context queue. Their callback answers the call.
-    private static func performOverlapped<Value: Sendable>(
+    static func performOverlapped<Value: Sendable>(
         context: Context,
         byteCount: Int = 0,
         pduCount: Int = 1,
@@ -237,7 +237,7 @@ extension Bridge {
             if timeout > 0, !active.isEmpty, DispatchTime.now().uptimeNanoseconds - lastProgress >= timeout {
                 context.expireRequestsWithoutTimeout()
                 // A reply already being received cannot be expired; its late end is ignored.
-                active.forEach { $0.fail(overlappedError(status: SMBStatus.ioTimeout, operation: "smb2_service")) }
+                active.forEach { $0.fail(SMBError.fromStatus(SMBStatus.ioTimeout, operation: "smb2_service")) }
                 active.removeAll()
                 context.clearError()
             }
@@ -278,18 +278,6 @@ extension Bridge {
             _destroyContext(context: context)
             throw error
         }
-    }
-
-    /// The error of a raw command that ended with `status`.
-    private static func overlappedError(status: SMBStatus, operation: String) -> SMBError {
-        let name = nterror_to_str(status.rawValue).map(String.init(cString:)) ?? ""
-        let code = String(status.rawValue, radix: 16)
-        return .ntStatus(
-            status,
-            posixCode: nil,
-            operation: operation,
-            message: "Request failed with (0x\(code)) \(name)"
-        )
     }
 
     // MARK: - Positional Reads and Writes
@@ -336,7 +324,7 @@ extension Bridge {
             state.call.resolve(.success(Data()))
         }
         else {
-            state.call.fail(overlappedError(status: ntStatus, operation: state.operation))
+            state.call.fail(SMBError.fromStatus(ntStatus, operation: state.operation))
         }
     }
 
@@ -345,7 +333,7 @@ extension Bridge {
         let state = Unmanaged<TransferState<Int>>.fromOpaque(callbackData).takeRetainedValue()
         guard status == SMB2_STATUS_SUCCESS, let commandData else {
             let ntStatus = SMBStatus(rawValue: UInt32(bitPattern: status))
-            state.call.fail(overlappedError(status: ntStatus, operation: state.operation))
+            state.call.fail(SMBError.fromStatus(ntStatus, operation: state.operation))
             return
         }
         let written = Int(clamping: commandData.assumingMemoryBound(to: smb2_write_reply.self).pointee.count)
