@@ -79,6 +79,14 @@ enum SMBPathValidation {
         return path
     }
 
+    /// Validates a pattern for the names of a directory: a name that can also have `*` and `?`.
+    static func validatePattern(_ pattern: String, operation: String) throws {
+        // The other forbidden characters include `<`, `>` and `"`, which servers take for wildcards of MS-DOS.
+        guard pattern.unicodeScalars.map({ $0 == "*" || $0 == "?" ? "_" : String($0) }).joined().isValidSMBFilename else {
+            throw SMBError.invalidArgument(.invalidPattern(pattern), operation: operation)
+        }
+    }
+
     /// Validates the name of a stream: 1 to 255 UTF-16 code units, none of them `/`, `\`, `:` or NUL ([MS-FSCC]
     /// 2.1.5.3).
     static func validateStreamName(_ name: String, operation: String) throws {

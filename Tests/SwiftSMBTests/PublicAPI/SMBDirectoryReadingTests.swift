@@ -129,6 +129,66 @@ struct SMBDirectoryReadingTests {
         #expect(try await client.listDirectory(path: "Reports").isEmpty)
     }
 
+    // MARK: Patterns
+
+    @Test("only the entries whose names match a pattern are listed", arguments: [
+        ("entry-0001? *", 10 ... 19),
+        ("ENTRY-00042*", 42 ... 42),
+        // More than fit the first pages.
+        ("entry-1*", 10000 ... 12000),
+        ("*.txt", 1 ... ManyEntries.count),
+    ])
+    func patterns(pattern: String, expected: ClosedRange<Int>) async throws {
+        let client = try await windowsShareConnection()
+        defer { try? await client.close() }
+        let entries = try await client.listDirectory(path: ManyEntries.path, matching: pattern)
+        #expect(entries.count == expected.count)
+        #expect(Set(entries.map(\.name)) == Set(expected.map(ManyEntries.name)))
+        #expect(entries.first?.path == entries.first.map { "\(ManyEntries.path)/\($0.name)" })
+    }
+
+    @Test("a pattern that no name matches lists nothing, whatever the directory has", arguments: [
+        "Many",
+        "Reports",
+        "",
+    ])
+    func noMatch(path: String) async throws {
+        let client = try await windowsShareConnection()
+        defer { try? await client.close() }
+        #expect(try await client.listDirectory(path: path, matching: "*.nothing").isEmpty)
+        let directory = try await client.openDirectory(path: path, matching: "*.nothing")
+        #expect(try await directory.readNext() == nil)
+        #expect(try directory.requireHandle().withState { $0.fileID == nil })
+        await directory.close()
+    }
+
+    @Test("a pattern lists directories too, and an open directory reads what matches it")
+    func patternOfDirectory() async throws {
+        let client = try await windowsShareConnection()
+        defer { try? await client.close() }
+        #expect(try await client.listDirectory(matching: "re*").map(\.name).sorted() == ["Reports", "report.txt"])
+        #expect(try await client.listDirectory(matching: "report?").map(\.name) == ["Reports"])
+
+        let directory = try await client.openDirectory(path: ManyEntries.path, matching: "*-0000?*")
+        var names: [String] = []
+        for try await entry in directory {
+            names.append(entry.name)
+        }
+        #expect(names.sorted() == (1 ... 9).map(ManyEntries.name))
+        await directory.close()
+    }
+
+    @Test("the cache has no part in a listing by pattern")
+    func patternAndCache() async throws {
+        let client = try await windowsShareConnection()
+        defer { try? await client.close() }
+        let cache = RecordingCache()
+        client.attachCache(cache)
+        #expect(try await client.listDirectory(matching: "report.txt").count == 1)
+        #expect(await cache.events == [])
+        #expect(await cache.requestCalls == [])
+    }
+
     // MARK: Dates
 
     @Test("dates come with all the digits of the server, the same ones everywhere")

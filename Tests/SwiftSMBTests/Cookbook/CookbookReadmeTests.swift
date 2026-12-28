@@ -45,6 +45,9 @@ struct CookbookReadmeTests {
         let connection = try await cookbookConnection()
         defer { try? await connection.close() }
         let entries = try await connection.listDirectory(path: "Anna/Inbox")
+        let reports = try await connection.listDirectory(path: "Anna/Inbox", matching: "*.pdf")
+        #expect(!reports.isEmpty)
+        #expect(reports.allSatisfy { $0.name.lowercased().hasSuffix(".pdf") })
         for entry in entries {
             _ = entry.name
         }

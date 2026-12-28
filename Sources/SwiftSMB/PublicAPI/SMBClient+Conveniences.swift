@@ -90,16 +90,45 @@ public extension SMBClient {
         }
     }
 
+    /// Lists the entries of a directory whose names match a pattern, excluding `.` and `..`.
+    ///
+    /// The server picks the entries, so in a large directory this takes a fraction of the time of listing it all:
+    ///
+    /// ```swift
+    /// let photos = try await client.listDirectory(path: "Photos", matching: "IMG_*.jpg")
+    /// ```
+    ///
+    /// In a pattern, `*` stands for any characters, also none, and `?` for exactly one. The server decides whether case
+    /// matters, and usually it does not. A Windows server also looks at the short name a file may have besides its own,
+    /// such as `REPORT~1.HTM` for `report.html`, so `*.htm` can match that file too.
+    ///
+    /// A cache attached with ``SMBClient/attachCache(_:)`` neither answers nor learns from these listings.
+    ///
+    /// - Parameters:
+    ///   - path: The directory path, relative to the share root. An empty path is the share root.
+    ///   - pattern: What the names must match. Subdirectories are listed if their own names do, and are not searched.
+    /// - Returns: The entries that match, none if there are no such names.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing``, ``SMBError``, with
+    /// ``SMBError/InvalidArgumentReason/invalidPattern(_:)`` for a pattern that no name could match, or
+    /// `CancellationError`.
+    func listDirectory(path: String = "", matching pattern: String) async throws -> [SMBDirectoryEntry] {
+        try await self.withOperation {
+            let path = try self.validatePath(path, operation: "SMBClient.listDirectory", allowRoot: true)
+            return try await listOnServer(path: path, matching: pattern)
+        }
+    }
+
+    /// Lists the direct entries of one validated directory on the server, excluding `.` and `..`.
+    private func listOnServer(path: String, matching pattern: String? = nil) async throws -> [SMBDirectoryEntry] {
+        let directory = try await openDirectory(path: path, matching: pattern)
+        defer { await directory.close() }
+        return try await directory.readAll().filter { $0.name != "." && $0.name != ".." }
+    }
+
     /// Lists the direct entries of one validated directory, excluding `.` and `..`, consulting and updating the cache.
     private func listSingleDirectory(path: String) async throws -> [SMBDirectoryEntry] {
-        func listOnServer() async throws -> [SMBDirectoryEntry] {
-            let directory = try await openDirectory(path: path)
-            defer { await directory.close() }
-            return try await directory.readAll().filter { $0.name != "." && $0.name != ".." }
-        }
-
         guard let cache else {
-            return try await listOnServer()
+            return try await listOnServer(path: path)
         }
 
         return try await withCacheRequest(on: cache) { request in
@@ -107,7 +136,7 @@ public extension SMBClient {
                 return entries.filter { $0.name != "." && $0.name != ".." }
             }
 
-            let entries = try await listOnServer()
+            let entries = try await listOnServer(path: path)
             await cache.storeDirectoryListing(entries, path: path, request: request)
             return entries
         }

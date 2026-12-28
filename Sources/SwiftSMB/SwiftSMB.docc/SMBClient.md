@@ -59,6 +59,7 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 ### Listing and inspecting
 
 - ``listDirectory(path:recursive:)``
+- ``listDirectory(path:matching:)``
 - ``stat(path:)``
 - ``statFile(path:)``
 - ``statDirectory(path:)``
@@ -90,7 +91,7 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 ### Opening handles
 
 - ``openFile(_:path:stream:sharing:opLock:)``
-- ``openDirectory(path:)``
+- ``openDirectory(path:matching:)``
 
 ### Uploading and downloading
 

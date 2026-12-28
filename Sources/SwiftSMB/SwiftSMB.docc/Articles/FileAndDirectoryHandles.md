@@ -218,11 +218,17 @@ try await file.fsync()
 
 ## Opening a directory handle
 
-``SMBClient/openDirectory(path:)`` returns an ``SMBDirectory`` handle:
+``SMBClient/openDirectory(path:matching:)`` returns an ``SMBDirectory`` handle:
 
 ```swift
 let directory = try await connection.openDirectory(path: "Anna/Inbox")
 defer { await directory.close() }
+```
+
+Pass a pattern to have the server leave out the names that don't match it:
+
+```swift
+let reports = try await connection.openDirectory(path: "Anna/Inbox", matching: "*.pdf")
 ```
 
 ## Reading directory entries

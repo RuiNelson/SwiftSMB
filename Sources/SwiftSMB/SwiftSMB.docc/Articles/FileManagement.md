@@ -38,6 +38,16 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 let allEntries = try await connection.listDirectory(path: "Anna", recursive: true)
 ```
 
+``SMBClient/listDirectory(path:matching:)`` returns only the entries whose names match a pattern, where `*` stands for any
+characters and `?` for exactly one. The server picks them, so this saves most of the time in a large directory:
+
+```swift
+let reports = try await connection.listDirectory(path: "Anna/Inbox", matching: "*.pdf")
+```
+
+To go through a large directory without waiting for all of it, open it with
+``SMBClient/openDirectory(path:matching:)``; see <doc:FileAndDirectoryHandles#Reading-directory-entries>.
+
 ## Deleting items
 
 ``SMBClient/delete(path:)`` deletes a file, link, or directory. Directories are deleted **recursively**, and a path that does not exist succeeds without error:

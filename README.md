@@ -75,6 +75,7 @@ To set timeouts or encryption, or to run operations in parallel, see [Connection
 
 ```swift
 let entries = try await connection.listDirectory(path: "Anna/Inbox")
+let reports = try await connection.listDirectory(path: "Anna/Inbox", matching: "*.pdf")
 ```
 
 Paths use forward slashes and are relative to the root of the share, without a leading `/`.

@@ -57,6 +57,7 @@ struct SMBClientProtocolTests {
         #expect(try await client.compareFiles("b.txt", "c.txt"))
         #expect(try await client.listDirectory().map(\.name) == ["b.txt", "c.txt"])
         #expect(try await client.listDirectory(recursive: true).map(\.name) == ["b.txt", "c.txt"])
+        #expect(try await client.listDirectory(matching: "*b.txt").map(\.name) == ["b.txt"])
         #expect(try await client.stat(path: "b.txt")?.size == 4)
         #expect(try await client.stat(path: "missing.txt") == nil)
         #expect(try await client.statFile(path: "b.txt")?.size == 4)
@@ -249,6 +250,11 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
     }
 
     func stopKeepAlive() {
+    }
+
+    func listDirectory(path: String, matching pattern: String) async throws -> [SMBDirectoryEntry] {
+        // Enough of a pattern for these tests: `*` and an extension.
+        try await listDirectory(path: path, recursive: false).filter { $0.name.hasSuffix(pattern.dropFirst()) }
     }
 
     func listDirectory(path _: String, recursive _: Bool) async throws -> [SMBDirectoryEntry] {

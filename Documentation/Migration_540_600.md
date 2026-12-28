@@ -487,6 +487,8 @@ and you relied on `close()` to free the budget, call `removeAll()`.
   `SMBClient` and `SMBFile` alone.
 - `SMBClient.listDirectory(path:recursive:)` supports recursive directory traversal, and `SMBDirectoryEntry.path`
   reports each entry's share-relative path.
+- `SMBClient.listDirectory(path:matching:)` and `openDirectory(path:matching:)` have the server pick the entries whose
+  names match a pattern, such as `*.jpg`.
 - `SMBClient.statFile(path:)` and `SMBClient.statDirectory(path:)` check for a file or directory specifically.
 - `SMBClient.securityDescriptor(path:)` reads the owner, the group and the access-control list of an item, and
   `accessRights(path:)` returns what the user may do with it.

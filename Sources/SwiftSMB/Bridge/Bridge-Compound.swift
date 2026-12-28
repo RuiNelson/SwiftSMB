@@ -401,21 +401,29 @@ extension Bridge {
 
         /// Asks for the next entries of a directory. The answer is `nil` when there are no more.
         ///
-        /// - Parameter maximumLength: The most bytes the server may answer with. See
+        /// - Parameters:
+        ///   - pattern: What their names must match, with `*` for any characters and `?` for one. The server keeps to
+        /// the one it was given first.
+        ///   - maximumLength: The most bytes the server may answer with. See
         /// ``Bridge/Context/maximumQueryLength(count:credits:)``.
-        func queryDirectory(maximumLength: Int, isRequired: Bool = true) throws -> Answer<[DirectoryEntry]?> {
+        func queryDirectory(
+            matching pattern: String,
+            maximumLength: Int,
+            isRequired: Bool = true
+        ) throws -> Answer<[DirectoryEntry]?> {
             var request = smb2_query_directory_request()
             request.file_information_class = UInt8(SMB2_FILE_ID_FULL_DIRECTORY_INFORMATION)
             request.output_buffer_length = UInt32(maximumLength)
             request.file_id = fileID.raw
             let answer = Answer<[DirectoryEntry]?>(operation: operation)
             try append(answer, isRequired: isRequired) { callback, callbackData in
-                "*".withCString { pattern in
+                pattern.withCString { pattern in
                     request.name = pattern
                     return smb2_cmd_query_directory_async(context.raw, &request, callback, callbackData)
                 }
             } receive: { [operation] status, commandData in
-                guard status != .noMoreFiles else { return nil }
+                // The first answer is the other one when no name matches.
+                guard status != .noMoreFiles, status != .noSuchFile else { return nil }
                 guard status == .success, let commandData else {
                     throw SMBError.fromStatus(status, operation: operation)
                 }

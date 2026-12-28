@@ -4,8 +4,8 @@ import Foundation
 ///
 /// ``SMBClient`` is the implementation that talks to a server. Write code against this protocol to run it with another
 /// one, such as a test double. The members that return a type only SwiftSMB can create, such as
-/// ``SMBClient/openDirectory(path:)`` and ``SMBClient/watchDirectory(path:recursive:filter:)``, belong to ``SMBClient``
-/// alone.
+/// ``SMBClient/openDirectory(path:matching:)`` and ``SMBClient/watchDirectory(path:recursive:filter:)``, belong to
+/// ``SMBClient`` alone.
 ///
 /// Paths are relative to the share root, with `/` between their components.
 ///
@@ -121,6 +121,13 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     ///   - path: The directory path. An empty path is the share root.
     ///   - recursive: Whether to include descendants of subdirectories, depth-first.
     func listDirectory(path: String, recursive: Bool) async throws -> [SMBDirectoryEntry]
+
+    /// Lists the entries of a directory whose names match a pattern, excluding `.` and `..`.
+    ///
+    /// - Parameters:
+    ///   - path: The directory path. An empty path is the share root.
+    ///   - pattern: What the names must match, with `*` for any characters and `?` for exactly one.
+    func listDirectory(path: String, matching pattern: String) async throws -> [SMBDirectoryEntry]
 
     /// Returns the metadata of a file, directory, or link, or `nil` if nothing exists at `path`.
     func stat(path: String) async throws -> SMBStat?
@@ -395,6 +402,11 @@ public extension SMBClientProtocol {
     /// Lists the entries of the share root.
     func listDirectory(recursive: Bool) async throws -> [SMBDirectoryEntry] {
         try await listDirectory(path: "", recursive: recursive)
+    }
+
+    /// Lists the entries of the share root whose names match a pattern.
+    func listDirectory(matching pattern: String) async throws -> [SMBDirectoryEntry] {
+        try await listDirectory(path: "", matching: pattern)
     }
 
     /// Returns the capacity of the file system that holds the share root.

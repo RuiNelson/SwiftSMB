@@ -267,4 +267,34 @@ struct SMBPathSafetyTests {
             }
         }
     }
+
+    @Test("a pattern is a name that can also have wildcards")
+    func patterns() throws {
+        for pattern in [
+            "*",
+            "*.jpg",
+            "IMG_????.JPG",
+            "report.pdf",
+            "Fotografias de ?erão*",
+            String(repeating: "?", count: 255),
+        ] {
+            try SMBPathValidation.validatePattern(pattern, operation: "test")
+        }
+        for pattern in [
+            "",
+            "a/*",
+            "a\\*",
+            "*:$DATA",
+            "<.txt",
+            "a>b",
+            "\"*",
+            "a|b",
+            "*\0",
+            String(repeating: "*", count: 256),
+        ] {
+            #expect(throws: SMBError.invalidArgument(.invalidPattern(pattern), operation: "test")) {
+                try SMBPathValidation.validatePattern(pattern, operation: "test")
+            }
+        }
+    }
 }

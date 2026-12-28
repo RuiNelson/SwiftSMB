@@ -532,15 +532,21 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// The entries are read from the server in parts, as ``SMBDirectory`` gets to them. A file that is created or
     /// deleted in the directory meanwhile may be among them or not.
     ///
-    /// - Parameter path: The directory path, relative to the share root.
+    /// - Parameters:
+    ///   - path: The directory path, relative to the share root.
+    ///   - pattern: What the names of the entries must match, or `nil` for all of them. See
+    /// ``listDirectory(path:matching:)``.
     /// - Returns: An open directory handle.
     /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError`` if the
     /// directory cannot be opened.
-    public func openDirectory(path: String = "") async throws -> SMBDirectory {
+    public func openDirectory(path: String = "", matching pattern: String? = nil) async throws -> SMBDirectory {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: "SMBClient.openDirectory", allowRoot: true)
+            if let pattern {
+                try SMBPathValidation.validatePattern(pattern, operation: "SMBClient.openDirectory")
+            }
             let context = try requireContext()
-            let handle = try await Bridge.openDir(context: context, path: path)
+            let handle = try await Bridge.openDir(context: context, path: path, pattern: pattern ?? "*")
             return SMBDirectory(connection: self, path: path, handle: handle)
         }
     }

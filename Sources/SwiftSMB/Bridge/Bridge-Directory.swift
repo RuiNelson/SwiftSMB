@@ -26,11 +26,14 @@ extension Bridge {
             fileprivate var isClosed = false
         }
 
+        /// What the names of the entries match.
+        let pattern: String
         private let state: Protected<State>
 
-        init(fileID: FileID?, entries: [DirectoryEntry] = []) {
+        init(fileID: FileID?, pattern: String = "*") {
+            self.pattern = pattern
             state = Protected(
-                State(entries: entries, fileID: fileID),
+                State(fileID: fileID),
                 label: "com.ruinelson.SwiftSMB.bridge.directory"
             )
         }
@@ -89,7 +92,9 @@ extension Bridge {
     // MARK: - Opening and Closing
 
     /// Opens a directory and reads its first entries, in one round trip.
-    static func openDir(context: Context, path: String) async throws -> DirectoryHandle {
+    ///
+    /// - Parameter pattern: What the names of the entries must match, with `*` for any characters and `?` for one.
+    static func openDir(context: Context, path: String, pattern: String = "*") async throws -> DirectoryHandle {
         try await ask(context: context, requestCount: 3) { context in
             let compound = Compound(context: context, operation: "openDirectory")
             let opened = try compound.open(OpenRequest(
@@ -98,10 +103,10 @@ extension Bridge {
                 options: .directoryFile
             ))
             // Short pages, so that the first entries come soon. The second one tells that a small directory is over.
-            let pages = try compound.queryDirectoryPages(count: 2, credits: 2)
+            let pages = try compound.queryDirectoryPages(matching: pattern, count: 2, credits: 2)
             return (compound, {
                 let fileID = try opened.get().fileID
-                let directory = DirectoryHandle(fileID: fileID)
+                let directory = DirectoryHandle(fileID: fileID, pattern: pattern)
                 do {
                     if let finished = try directory.receive(pages) {
                         closeInBackground(context: context, fileID: finished)
@@ -172,7 +177,11 @@ extension Bridge {
             let compound = Compound(context: context, operation: "readDirectory", fileID: fileID)
             // Nothing else is under way, so all the credits are for these.
             let credits = max(context.availableCredits, 1)
-            let pages = try compound.queryDirectoryPages(count: min(credits, 2), credits: credits)
+            let pages = try compound.queryDirectoryPages(
+                matching: directory.pattern,
+                count: min(credits, 2),
+                credits: credits
+            )
             try compound.run()
             if let finished = try directory.receive(pages) {
                 closeInBackground(context: context, fileID: finished)
@@ -218,10 +227,14 @@ extension Bridge {
 private extension Bridge.Compound {
     /// Asks for the next entries of the directory in `count` pages, as long as `credits` pay for, up to 1 MiB each,
     /// which is some eight thousand entries.
-    func queryDirectoryPages(count: Int, credits: Int) throws -> [Answer<[Bridge.DirectoryEntry]?>] {
+    func queryDirectoryPages(
+        matching pattern: String,
+        count: Int,
+        credits: Int
+    ) throws -> [Answer<[Bridge.DirectoryEntry]?>] {
         let length = min(context.maximumQueryLength(count: count, credits: credits), 1 << 20)
         return try (0 ..< count).map { _ in
-            try queryDirectory(maximumLength: length, isRequired: false)
+            try queryDirectory(matching: pattern, maximumLength: length, isRequired: false)
         }
     }
 }
