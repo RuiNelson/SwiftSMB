@@ -218,6 +218,48 @@ struct SMBOverlappedRequestTests {
         }
     }
 
+    @Test("a request that was sent right away is known to be on its way")
+    func marksRequestsSentRightAway() async throws {
+        try await withPrivateShare { context in
+            let file = try await Bridge.open(context: context, path: "largefile.bin")
+            #expect(!context.hasRequestsWithoutTimeout)
+            // Hold the queue, so that both go in one batch.
+            let release = DispatchSemaphore(value: 0)
+            context.enqueue { release.wait() }
+            async let read = Bridge.read(context: context, file: file, count: 1 << 20, offset: 0)
+            try await Task.sleep(nanoseconds: 20_000_000)
+            async let isKnown: Bool = Bridge
+                .performOverlapped(context: context, isWithdrawable: false) { context, call in
+                    call.resolve(.success(context.raw.pointee.outqueue == nil && context.hasRequestsWithoutTimeout))
+                }
+            try await Task.sleep(nanoseconds: 20_000_000)
+            release.signal()
+            #expect(try await isKnown)
+            #expect(try await read.count == 1 << 20)
+            #expect(!context.hasRequestsWithoutTimeout)
+            try await Bridge.close(context: context, file: file)
+        }
+    }
+
+    @Test("a read after others that were cancelled does not take missing credits for the end of the file")
+    func readAfterCancelledReadsWithoutCredits() async throws {
+        let connection = try await Self.connect()
+        defer { try? await connection.close() }
+        let file = try await connection.openFile([.read], path: "largefile.bin")
+        defer { try? await file.close() }
+        let context = try connection.requireContext()
+        // More than the credits pay for, so that the last ones wait.
+        let reads = (0 ..< 200).map { _ in Task { try await file.pread(upTo: 1 << 20, at: 0) } }
+        try await Task.sleep(nanoseconds: 2_000_000)
+        reads.forEach { $0.cancel() }
+        for read in reads {
+            _ = await read.result
+        }
+        let read = try await file.read(upTo: 1 << 20)
+        #expect(read?.count == 1 << 20)
+        #expect(!context.hasRequestsWithoutTimeout)
+    }
+
     @Test("a cancelled read leaves the connection usable, and its late answer harms nobody", arguments: [nil, 1.0])
     func cancelledRead(timeout: TimeInterval?) async throws {
         let connection = try await Self.connect(timeout: timeout)

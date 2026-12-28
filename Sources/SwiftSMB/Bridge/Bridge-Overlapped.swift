@@ -524,21 +524,25 @@ extension Bridge.Context {
     fileprivate func queueWithoutTimeout(_ body: () throws -> Void) throws {
         let timeout = raw.pointee.timeout
         raw.pointee.timeout = 0
-        var last = raw.pointee.outqueue
-        while let next = last?.pointee.next {
-            last = next
-        }
+        // Requests are numbered as they are queued. libsmb2 sends one right away when nothing is ahead of it, so it can
+        // be waiting for its reply already.
+        let firstID = raw.pointee.message_id
         defer {
             raw.pointee.timeout = timeout
-            forEachPDU(in: last == nil ? raw.pointee.outqueue : last?.pointee.next) {
-                $0.pointee.timeout = Self.untimed
+            for queue in [raw.pointee.outqueue, raw.pointee.waitqueue] {
+                forEachPDU(in: queue) { pdu in
+                    if pdu.pointee.header.message_id >= firstID,
+                       pdu.pointee.header.command != UInt16(SMB2_CANCEL.rawValue) {
+                        pdu.pointee.timeout = Self.untimed
+                    }
+                }
             }
         }
         try body()
     }
 
     /// Whether a request queued by `queueWithoutTimeout(_:)` has not been answered in full.
-    fileprivate var hasRequestsWithoutTimeout: Bool {
+    var hasRequestsWithoutTimeout: Bool {
         if let receiving = raw.pointee.pdu, receiving.pointee.timeout == Self.untimed {
             return true
         }
