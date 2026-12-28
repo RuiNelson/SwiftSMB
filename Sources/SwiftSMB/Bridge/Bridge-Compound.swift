@@ -23,6 +23,7 @@ extension Bridge {
         static let writeExtendedAttributes = AccessRights(rawValue: UInt32(SMB2_FILE_WRITE_EA))
         static let readAttributes = AccessRights(rawValue: UInt32(SMB2_FILE_READ_ATTRIBUTES))
         static let writeAttributes = AccessRights(rawValue: UInt32(SMB2_FILE_WRITE_ATTRIBUTES))
+        static let delete = AccessRights(rawValue: UInt32(SMB2_DELETE))
         static let readControl = AccessRights(rawValue: UInt32(SMB2_READ_CONTROL))
         static let writeDACL = AccessRights(rawValue: UInt32(SMB2_WRITE_DACL))
         static let writeOwner = AccessRights(rawValue: UInt32(SMB2_WRITE_OWNER))
@@ -157,6 +158,7 @@ extension Bridge {
     /// The file information classes a compound can query or set (MS-FSCC 2.4).
     enum FileInformation: UInt8, Equatable, Sendable {
         case basic = 0x04
+        case disposition = 0x0D
         case all = 0x12
         case stream = 0x16
         case attributeTag = 0x23
@@ -601,20 +603,23 @@ extension Bridge {
         /// A server may fail a request of a compound with the error of the one before it (MS-SMB2 3.3.5.2.7.2), and a
         /// read at the end of a file is an error too. If that keeps the item open, the compound closes it with a
         /// request of its own before it finishes.
-        func close() throws {
+        ///
+        /// - Parameter isRequired: Whether a failed close is an error after all, for one that does something else too.
+        func close(isRequired: Bool = false) throws {
             closesItem = true
-            try appendClose(of: fileID)
+            try appendClose(of: fileID, isRequired: isRequired)
         }
 
-        private func appendClose(of fileID: FileID) throws {
+        private func appendClose(of fileID: FileID, isRequired: Bool = false) throws {
             var request = smb2_close_request(flags: 0, file_id: fileID.raw)
-            try append(Answer<Void>(operation: operation), isRequired: false) { callback, callbackData in
+            try append(Answer<Void>(operation: operation), isRequired: isRequired) { callback, callbackData in
                 smb2_cmd_close_async(context.raw, &request, callback, callbackData)
-            } receive: { [unowned self] status, _ in
+            } receive: { [unowned self, operation] status, _ in
                 // The last two come from libsmb2, about a connection that does not answer.
                 if [.success, .cancelled, .ioTimeout].contains(status) {
                     openedFileID = nil
                 }
+                guard status == .success else { throw SMBError.fromStatus(status, operation: operation) }
             }
         }
 

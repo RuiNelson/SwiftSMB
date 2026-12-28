@@ -663,9 +663,34 @@ class Bridge {
         }
     }
 
+    /// Deletes an item, which must be of the kind that `kind` says. A link is deleted itself, and not what it leads to.
+    private static func _remove(context: Context, path: String, kind: CreateOptions, operation: String) throws {
+        let compound = try Compound(
+            context: context,
+            operation: operation,
+            opening: OpenRequest(
+                path: path,
+                access: .delete,
+                options: kind.union(.openReparsePoint)
+            )
+        )
+        // Asked for at the open instead, the deletion of a directory with something in it fails without a word.
+        try compound.set(.file(.disposition), to: Data([1]))
+        // The close is what deletes the item.
+        try compound.close(isRequired: true)
+        try compound.run()
+    }
+
     private static func _unlink(context: Context, path: String) throws {
-        try context.requireWritable(operation: "smb2_unlink")
-        try check(path.withCString { smb2_unlink(context.raw, $0) }, context: context, operation: "smb2_unlink")
+        let operation = "deleteFile"
+        do {
+            try _remove(context: context, path: path, kind: .nonDirectoryFile, operation: operation)
+        }
+        catch let error as SMBError where error.ntStatus == .fileIsADirectory {
+            // A link to a directory is a directory too, for a Windows server.
+            guard try _isLink(context: context, path: path) else { throw error }
+            try _remove(context: context, path: path, kind: .directoryFile, operation: operation)
+        }
     }
 
     /// Removes a file or link at a path.
@@ -678,8 +703,7 @@ class Bridge {
     // MARK: - Directory Operations
 
     private static func _removeDir(context: Context, path: String) throws {
-        try context.requireWritable(operation: "smb2_rmdir")
-        try check(path.withCString { smb2_rmdir(context.raw, $0) }, context: context, operation: "smb2_rmdir")
+        try _remove(context: context, path: path, kind: .directoryFile, operation: "deleteDirectory")
     }
 
     /// Removes an empty directory at a path.

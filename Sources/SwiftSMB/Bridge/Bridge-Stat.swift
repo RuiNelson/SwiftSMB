@@ -140,6 +140,19 @@ extension Bridge {
         return try answer()
     }
 
+    /// Whether the item at a path is a link, instead of what it leads to. Must run alone on the context queue.
+    static func _isLink(context: Context, path: String) throws -> Bool {
+        let compound = try Compound(
+            context: context,
+            operation: "stat",
+            opening: OpenRequest(path: path, access: .readAttributes, options: .openReparsePoint)
+        )
+        let stat = try compound.queryStat()
+        try compound.close()
+        try compound.run()
+        return try stat().type == .link
+    }
+
     // MARK: - Dates and Attributes
 
     /// Sets the dates and the attributes of an item, leaving those that are `nil` as they are.
