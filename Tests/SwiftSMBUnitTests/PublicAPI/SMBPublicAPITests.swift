@@ -13,6 +13,18 @@ struct SMBPublicAPITests {
         #expect(url.path == "path/to/file.txt")
     }
 
+    @Test("a decoded timeout is positive, or infinite", arguments: [-TimeInterval.infinity, -1, 0, .nan, .infinity, 5])
+    func decodedTimeout(timeout: TimeInterval) throws {
+        let data = try PropertyListEncoder().encode(["timeout": timeout])
+        let decode = { try PropertyListDecoder().decode(SMBConfiguration.self, from: data) }
+        if timeout > 0 {
+            #expect(try decode().timeout == timeout)
+        }
+        else {
+            #expect(throws: DecodingError.self) { try decode() }
+        }
+    }
+
     @Test("SMBLocation supports string literal syntax")
     func locationStringLiteral() {
         let plain: SMBLocation = "files.example.test"

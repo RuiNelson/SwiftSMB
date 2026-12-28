@@ -376,7 +376,7 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let decodedTimeout = try container.decodeIfPresent(TimeInterval.self, forKey: .timeout)
-        if let decodedTimeout, !decodedTimeout.isInfinite {
+        if let decodedTimeout, decodedTimeout != .infinity {
             guard decodedTimeout.isFinite, decodedTimeout > 0 else {
                 throw DecodingError.dataCorruptedError(
                     forKey: .timeout,
