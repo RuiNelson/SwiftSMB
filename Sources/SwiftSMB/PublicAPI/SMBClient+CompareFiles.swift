@@ -33,6 +33,10 @@ public extension SMBClient {
     /// A symbolic link compares as its target when the server resolves it, as Samba does. A link the server reports as
     /// a link isn't a regular file.
     ///
+    /// With a cache attached (``SMBClient/attachCache(_:)``), the files are read through it, so what it kept of an
+    /// upload
+    /// is not compared with what the server has. To check that, compare from a client without a cache.
+    ///
     /// - Parameters:
     ///   - pathA: The path of the first file, relative to the share root.
     ///   - pathB: The path of the second file, relative to the share root.
@@ -109,6 +113,10 @@ public extension SMBClient {
     ///
     /// Behaves like ``compareFiles(_:_:scan:maximumBlockSize:minimumCoverage:)``, reading each local block on a
     /// dedicated queue while the remote one is in flight. Symbolic links in `local` are followed.
+    ///
+    /// With a cache attached (``SMBClient/attachCache(_:)``), the files are read through it, so what it kept of an
+    /// upload
+    /// is not compared with what the server has. To check that, compare from a client without a cache.
     ///
     /// - Parameters:
     ///   - local: The local file URL.

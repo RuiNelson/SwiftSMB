@@ -156,6 +156,9 @@ let same = try await connection.compareFiles("Photos/vacation.jpg", "Photos/vaca
 let uploaded = try await connection.compareFiles(local: localURL, remote: "Backups/archive.zip")
 ```
 
+With a [cache](<doc:BlockLevelCache>) attached, the comparison reads through it, and the cache keeps what is uploaded. To
+check what the server has, compare from a client without a cache.
+
 Both return `false` when the sizes differ, a block differs, or a path doesn't exist or isn't a regular file. Sizes are
 compared first, so files of different sizes are never read.
 
