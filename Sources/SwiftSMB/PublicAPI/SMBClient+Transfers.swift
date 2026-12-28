@@ -1513,10 +1513,10 @@ private func directoryListsBothSpellings(
     context: Bridge.Context
 ) async throws -> Bool {
     func split(_ path: String) -> (directory: Substring, name: Substring) {
-        guard let slash = path.lastIndex(of: "/") else {
+        guard let slash = path.utf8.lastIndex(of: UInt8(ascii: "/")) else {
             return ("", path[...])
         }
-        return (path[..<slash], path[path.index(after: slash)...])
+        return (path[..<slash], path[path.utf8.index(after: slash)...])
     }
     let (sourceDirectory, sourceName) = split(source)
     let (destinationDirectory, destinationName) = split(destination)

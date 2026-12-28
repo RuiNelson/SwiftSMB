@@ -250,11 +250,13 @@ extension Bridge {
         var index = offset
         let end = offset + byteCount
         while index < end {
-            codeUnits.append(UInt16(buffer[index]) | (UInt16(buffer[index + 1]) << 8))
+            let codeUnit = UInt16(buffer[index]) | (UInt16(buffer[index + 1]) << 8)
+            // Code unit by code unit: a separator before a combining mark is part of one `Character` with it.
+            codeUnits.append(codeUnit == UInt16(UInt8(ascii: "\\")) ? UInt16(UInt8(ascii: "/")) : codeUnit)
             index += 2
         }
 
-        return String(decoding: codeUnits, as: UTF16.self).replacingOccurrences(of: "\\", with: "/")
+        return String(decoding: codeUnits, as: UTF16.self)
     }
 
     private static func malformedNotifyChangeResponse(_ message: String) -> SMBError {

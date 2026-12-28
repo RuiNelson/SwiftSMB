@@ -14,21 +14,25 @@ extension SMBClient {
     ///   - linkPath: The validated, share-relative path of the link.
     ///   - isAbsolute: Whether the target is to be treated as an absolute path on the server.
     static func linkTargetLookupPath(target: String, linkPath: String, isAbsolute: Bool) -> String? {
-        let target = target.replacingOccurrences(of: "\\", with: "/")
+        // Byte by byte, here and below: a separator before a combining mark is part of one `Character` with it.
+        let target = String(
+            decoding: target.utf8.map { $0 == UInt8(ascii: "\\") ? UInt8(ascii: "/") : $0 },
+            as: UTF8.self
+        )
 
         let characters = Array(target.prefix(2))
         if characters.count == 2, characters[0].isLetter, characters[1] == ":" {
             return nil
         }
 
-        let candidate = if isAbsolute || target.first == "/" {
+        let candidate = if isAbsolute || target.utf8.first == UInt8(ascii: "/") {
             target.pathComponents.path
         }
         else {
             linkPath.removingLastPathComponent.appendingPathComponent(target)
         }
 
-        guard !candidate.split(separator: "/").contains("..") else {
+        guard !candidate.utf8.split(separator: UInt8(ascii: "/")).map(Substring.init).contains("..") else {
             return nil
         }
         return candidate

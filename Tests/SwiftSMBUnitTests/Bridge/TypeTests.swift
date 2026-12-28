@@ -923,6 +923,11 @@ struct LinkTargetLookupTests {
         #expect(lookup("..\\other\\file", from: "a/b/link") == "a/other/file")
     }
 
+    @Test("a separator is found before a combining mark") func separatorBeforeCombiningMark() {
+        #expect(lookup("..\\\u{301}x", from: "a/b/link").map { Array($0.utf8) } == Array("a/\u{301}x".utf8))
+        #expect(lookup("/\u{301}x", from: "a/link").map { Array($0.utf8) } == Array("\u{301}x".utf8))
+    }
+
     @Test("a leading separator looks the target up from the share root") func leadingSeparator() {
         #expect(lookup("/foo/bar", from: "a/b/link") == "foo/bar")
         #expect(lookup("\\foo\\bar", from: "a/b/link") == "foo/bar")
