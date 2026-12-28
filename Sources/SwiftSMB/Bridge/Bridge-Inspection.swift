@@ -37,7 +37,7 @@ extension Bridge {
                 try reply.path(at: 4, byteCount: reply.length(at: 0))
             }
             try compound.close()
-            return (compound, { try String(name.get().drop { $0 == "/" }) })
+            return (compound, { try String(Substring(name.get().utf8.drop { $0 == UInt8(ascii: "/") })) })
         }
     }
 }
@@ -71,12 +71,12 @@ extension Bridge.NamedStream {
         try reply.forEachEntry(minimumLength: 24) { offset in
             // `:name:$DATA`, where the name can have any character but `:`.
             let fullName = try reply.string(at: offset + 24, byteCount: reply.length(at: offset + 4))
-            let parts = fullName.split(separator: ":", omittingEmptySubsequences: false)
+            let parts = fullName.utf8.split(separator: UInt8(ascii: ":"), omittingEmptySubsequences: false)
             guard parts.count >= 2, parts[0].isEmpty else {
                 throw reply.malformed("Server returned a stream with an invalid name")
             }
             if !parts[1].isEmpty {
-                try streams.append(Self(name: String(parts[1]), size: reply.integer(at: offset + 8)))
+                try streams.append(Self(name: String(Substring(parts[1])), size: reply.integer(at: offset + 8)))
             }
         }
         return streams

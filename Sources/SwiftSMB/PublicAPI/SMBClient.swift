@@ -242,9 +242,9 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
         _ = try requireContext()
         var configuration = configuration
 
-        // `nil` and `.infinity` both disable command timeouts, so an unchanged timeout keeps its configured form.
-        // A timeout the keep-alive imposed is left out: it would also bound the new connection's connect (1-2 s),
-        // and the fork has no keep-alive.
+        // `nil` and `.infinity` both disable command timeouts, so an unchanged timeout keeps its configured form. A
+        // timeout the keep-alive imposed is left out: it would also bound the new connection's connect (1-2 s), and the
+        // fork has no keep-alive.
         let configuredSeconds = SMBConfiguration.libsmb2TimeoutSeconds(for: configuration.timeout)
         let userSeconds = protectedCommandTimeout.current.chosenByUser
         if userSeconds != configuredSeconds {

@@ -83,6 +83,8 @@ struct LinkOnPathTests {
         ("a/link", "..", 0, ""),
         // UTF-16 code units, not characters.
         ("a/link/📷", "Água", 3, "a/Água/📷"),
+        // A combining mark forms one `Character` with the separator before it.
+        ("a/link/\u{301}b", "../\u{301}c", 3, "\u{301}c/\u{301}b"),
     ])
     func resolving(path: String, target: String, unresolvedLength: Int, expected: String) {
         let link = LinkOnPath(target: target, isAbsolute: false, unresolvedLength: unresolvedLength)

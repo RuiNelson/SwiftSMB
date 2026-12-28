@@ -716,7 +716,8 @@ extension Bridge {
             }
             unansweredCount -= 1
             guard unansweredCount == 0 else { return }
-            if closesItem, let openedFileID {
+            // A compound that fails hands nobody what it opened.
+            if let openedFileID, closesItem || failure != nil {
                 self.openedFileID = nil
                 // The answered requests stay until the compound is gone: libsmb2 is still in the callback of the last.
                 answered += requests

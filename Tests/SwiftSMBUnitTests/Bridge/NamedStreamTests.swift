@@ -35,10 +35,13 @@ struct NamedStreamTests {
             ("::$DATA", 9),
             (":Zone.Identifier:$DATA", 26),
             (":Notas 📷:$DATA", 1 << 40),
+            // A combining mark forms one `Character` with the separator before it.
+            (":\u{301}a:$DATA", 1),
         ]))
         #expect(streams == [
             Bridge.NamedStream(name: "Zone.Identifier", size: 26),
             Bridge.NamedStream(name: "Notas 📷", size: 1 << 40),
+            Bridge.NamedStream(name: "\u{301}a", size: 1),
         ])
     }
 

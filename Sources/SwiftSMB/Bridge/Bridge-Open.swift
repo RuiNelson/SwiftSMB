@@ -30,9 +30,11 @@ extension Bridge {
                 + target
                 + String(decoding: units[linkEnd...], as: UTF16.self)
 
-            // Servers take no `..`.
+            // Servers take no `..`. The separators are found byte by byte: one before a combining mark is part of one
+            // `Character` with it.
             var components: [Substring] = []
-            for component in followed.split(separator: "/") where component != "." {
+            for component in followed.utf8.split(separator: UInt8(ascii: "/")).map(Substring.init)
+                where component != "." {
                 guard component == ".." else {
                     components.append(component)
                     continue
@@ -169,7 +171,9 @@ extension Bridge {
     ) async throws -> FilePart {
         try await ask(context: context, requestCount: 3, byteCount: count) { context in
             let compound = Compound(context: context, operation: "loadFile")
-            let opened = try compound.open(OpenRequest(path: path, flags: OpenFlags(), sharing: [.read, .write]))
+            // The file is open for no time at all, so a rename or a delete by others need not fail for it, nor it for
+            // theirs. ``FilePart/version`` tells whether the next part is of another file.
+            let opened = try compound.open(OpenRequest(path: path, flags: OpenFlags(), sharing: .all))
             let length = min(count, context.maximumReadLength(reserving: 2))
             let read = try compound.read(at: offset, count: length, isRequired: false)
             try compound.close()

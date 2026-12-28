@@ -94,7 +94,8 @@ struct SMBInspectionTests {
         defer { try? await connection.close() }
         let root = uniquePath("Canonical")
         defer { try? await connection.delete(path: root) }
-        let path = root + "/Fotografias de Verão/Água 📷.JPG"
+        // The last name starts with a combining mark, which forms one `Character` with the separator before it.
+        let path = root + "/Fotografias de Verão/\u{301}Água 📷.JPG"
         try await connection.createDirectory(path: root + "/Fotografias de Verão", makePath: true)
         try await connection.dumpToFile(Data(), path: path)
         #expect(try await connection.canonicalPath(path: path.lowercased()) == path)

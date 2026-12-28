@@ -122,10 +122,15 @@ struct SMBLoadFileTests {
         }()
         var loads = 0
         while !isDone.current {
-            let data = try await client.loadFile(path: path, blockSize: FileSize(Self.blockSize))
-            #expect(data.count == count)
-            #expect(Set(data).count == 1)
-            loads += 1
+            do {
+                let data = try await client.loadFile(path: path, blockSize: FileSize(Self.blockSize))
+                #expect(data.count == count)
+                #expect(Set(data).count == 1)
+                loads += 1
+            }
+            catch let error as SMBError where error.ntStatus == .sharingViolation {
+                // A file that keeps changing is opened in the end, which can meet a rename under way.
+            }
         }
         try await versions
         #expect(loads > 0)

@@ -68,16 +68,24 @@ extension Bridge {
 
         /// The UTF-16 string at `offset`, `byteCount` bytes long.
         func string(at offset: Int, byteCount: Int) throws -> String {
+            try String(decoding: codeUnits(at: offset, byteCount: byteCount), as: UTF16.self)
+        }
+
+        /// The UTF-16 code units at `offset`, `byteCount` bytes long.
+        private func codeUnits(at offset: Int, byteCount: Int) throws -> [UInt16] {
             let bytes = try bytes(at: offset, count: byteCount)
-            let codeUnits = (0 ..< byteCount / 2).lazy.map { index in
+            return (0 ..< byteCount / 2).map { index in
                 UInt16(littleEndian: bytes.loadUnaligned(fromByteOffset: index * 2, as: UInt16.self))
             }
-            return String(decoding: codeUnits, as: UTF16.self)
         }
 
         /// The path at `offset`, `byteCount` bytes long, with `/` between its components.
         func path(at offset: Int, byteCount: Int) throws -> String {
-            try string(at: offset, byteCount: byteCount).replacingOccurrences(of: "\\", with: "/")
+            // Code unit by code unit: a separator before a combining mark is part of one `Character` with it.
+            let codeUnits = try codeUnits(at: offset, byteCount: byteCount).map { codeUnit in
+                codeUnit == UInt16(UInt8(ascii: "\\")) ? UInt16(UInt8(ascii: "/")) : codeUnit
+            }
+            return String(decoding: codeUnits, as: UTF16.self)
         }
     }
 }

@@ -168,8 +168,11 @@ struct SMBSnapshotIntegrationTests {
         let change = try #require(Self.changes.first { $0.name == name }).body
         try await withSnapshot { client, past in
             func state() async throws -> [String] {
-                var state = try await client.listDirectory(path: "").filter { !$0.name.contains("-") }.map {
-                    "\($0.name) \($0.stat.size) \($0.stat.modificationTime) \($0.stat.changeTime) \($0.stat.attributes)"
+                // Other tests write to the root of the share meanwhile, so only these stay as they are.
+                var state: [String] = []
+                for path in ["report.txt", "Reports", "Locked", ManyEntries.path] {
+                    let stat = try #require(try await client.stat(path: path))
+                    state.append("\(path) \(stat.size) \(stat.modificationTime) \(stat.changeTime) \(stat.attributes)")
                 }
                 try await state.append(String(decoding: client.loadFile(path: "report.txt"), as: UTF8.self))
                 try await state.append("\(client.securityDescriptor(path: "report.txt"))")
