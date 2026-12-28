@@ -244,6 +244,23 @@ struct SMBFileLockTests {
         }
     }
 
+    @Test("disconnecting withdraws a waiting blocking lock also with a watcher", .timeLimit(.minutes(1)))
+    func disconnectingWithWatcherWithdrawsWaitingBlockingLock() async throws {
+        try await withLockContention("public-lock-watcher") { ownerFile, contender, contenderFile in
+            let watcher = try await contender.watchDirectory(path: "empty_dir")
+            let lockTask = Task {
+                try await contenderFile.lock(.exclusive, nonBlocking: false)
+            }
+            try await Task.sleep(for: .seconds(1))
+
+            try await contender.close()
+            await #expect(throws: SMBError.connectionClosed) { try await lockTask.value }
+            for try await _ in watcher {
+            }
+            try await expectNoLeftoverLock(ownerFile: ownerFile)
+        }
+    }
+
     @Test("a blocking lock granted in a cancelled task is held")
     func blockingLockGrantedInCancelledTaskIsHeld() async throws {
         let owner = try await publicFileConnection()

@@ -173,6 +173,8 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
         // After the context is gone, so that `attachCache(_:)` cannot attach a cache again.
         detachCache()
         guard let context = resources.context else { return }
+        // Withdraws a request that waits on the server, such as a blocking lock: the watchers need the queue to stop.
+        context.markClosing()
         for watcher in resources.watchers {
             await watcher.cancelAndWait()
         }
