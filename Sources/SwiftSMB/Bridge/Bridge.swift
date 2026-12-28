@@ -665,20 +665,19 @@ class Bridge {
 
     /// Deletes an item, which must be of the kind that `kind` says. A link is deleted itself, and not what it leads to.
     private static func _remove(context: Context, path: String, kind: CreateOptions, operation: String) throws {
-        let compound = try Compound(
-            context: context,
-            operation: operation,
-            opening: OpenRequest(
-                path: path,
-                access: .delete,
-                options: kind.union(.openReparsePoint)
+        try runFollowingLinks(path: path) { path in
+            let compound = try Compound(
+                context: context,
+                operation: operation,
+                opening: OpenRequest(path: path, access: .delete, options: kind.union(.openReparsePoint))
             )
-        )
-        // Asked for at the open instead, the deletion of a directory with something in it fails without a word.
-        try compound.set(.file(.disposition), to: Data([1]))
-        // The close is what deletes the item.
-        try compound.close(isRequired: true)
-        try compound.run()
+            // Asked for at the open instead, the deletion of a directory with something in it fails without a word.
+            try compound.set(.file(.disposition), to: Data([1]))
+            // The close is what deletes the item.
+            try compound.close(isRequired: true)
+            return (compound, {
+            })
+        }
     }
 
     private static func _unlink(context: Context, path: String) throws {
@@ -714,8 +713,21 @@ class Bridge {
     }
 
     private static func _makeDir(context: Context, path: String) throws {
-        try context.requireWritable(operation: "smb2_mkdir")
-        try check(path.withCString { smb2_mkdir(context.raw, $0) }, context: context, operation: "smb2_mkdir")
+        try runFollowingLinks(path: path, followsLastLink: false) { path in
+            let compound = try Compound(
+                context: context,
+                operation: "createDirectory",
+                opening: OpenRequest(
+                    path: path,
+                    access: .readAttributes,
+                    disposition: .createNew,
+                    options: .directoryFile
+                )
+            )
+            try compound.close()
+            return (compound, {
+            })
+        }
     }
 
     /// Creates a directory at a path.
@@ -813,31 +825,25 @@ class Bridge {
         try check(state.status, context: context, operation: operation)
     }
 
-    private static func _rename(context: Context, oldPath: String, newPath: String) throws {
-        try context.requireWritable(operation: "smb2_rename")
-        let status = oldPath.withCString { oldPathPointer in
-            newPath.withCString { newPathPointer in
-                smb2_rename(context.raw, oldPathPointer, newPathPointer)
-            }
-        }
-
-        try check(status, context: context, operation: "smb2_rename")
-    }
-
-    /// Renames or moves an entry from one path to another.
-    static func rename(context: Context, oldPath: String, newPath: String) async throws {
-        try await perform(context: context) {
-            try _rename(context: context, oldPath: oldPath, newPath: newPath)
-        }
-    }
-
     private static func _truncate(context: Context, path: String, length: FileSize) throws {
-        try context.requireWritable(operation: "smb2_truncate")
-        try check(
-            path.withCString { smb2_truncate(context.raw, $0, length) },
-            context: context,
-            operation: "smb2_truncate"
-        )
+        try runFollowingLinks(path: path) { path in
+            let compound = try Compound(
+                context: context,
+                operation: "truncateFile",
+                opening: OpenRequest(
+                    path: path,
+                    access: .writeData,
+                    sharing: [.read, .write],
+                    options: .nonDirectoryFile
+                )
+            )
+            var information = Data()
+            information.appendLittleEndian(length)
+            try compound.set(.file(.endOfFile), to: information)
+            try compound.close()
+            return (compound, {
+            })
+        }
     }
 
     /// Truncates a file at a path to a length in bytes.

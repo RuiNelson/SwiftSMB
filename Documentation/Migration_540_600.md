@@ -508,6 +508,11 @@ and you relied on `close()` to free the budget, call `removeAll()`.
   item.
 - `SMBFile.setSparse(_:)`, `zero(_:)` and `allocatedRanges(in:)` work with files that take no space for their zeros.
 - `SMBClient.openFile` follows symbolic links also when it asks for a lease, on servers that leave them to the client.
+- Every operation that takes a path follows the symbolic links on it, on servers that leave them to the client, such as
+  Windows. `SMBClient.stat(path:)` returns the metadata of such a link itself, and `rename`, `deleteFile` and `delete`
+  act on it.
+- `SMBClient.deleteFile(path:)` no longer deletes empty directories, nor `deleteDirectory(path:)` files, and
+  `deleteDirectory(path:)` throws when the directory is not empty.
 - `SMBClient.upload` and `SMBClient.download` can be called without a progress closure.
 - `SMBDirectory` conforms to `Identifiable` and `AsyncSequence`.
 - `SMBLocation` conforms to `ExpressibleByStringLiteral` and `LosslessStringConvertible`.

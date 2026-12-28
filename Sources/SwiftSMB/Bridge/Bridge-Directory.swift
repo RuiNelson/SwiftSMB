@@ -87,7 +87,7 @@ extension Bridge {
     /// - Parameter pattern: What the names of the entries must match, with `*` for any characters and `?` for one.
     /// - Returns: The entries, or `nil` if there are more than fit: some thousand of them.
     static func listDir(context: Context, path: String, pattern: String = "*") async throws -> [DirectoryEntry]? {
-        try await ask(context: context, requestCount: 4) { context in
+        try await ask(context: context, path: path, requestCount: 4) { context, path in
             let compound = try Compound(
                 context: context,
                 operation: "listDirectory",
@@ -107,7 +107,7 @@ extension Bridge {
     ///
     /// - Parameter pattern: What the names of the entries must match, with `*` for any characters and `?` for one.
     static func openDir(context: Context, path: String, pattern: String = "*") async throws -> DirectoryHandle {
-        let (directory, failure) = try await ask(context: context, requestCount: 3) { context in
+        let (directory, failure) = try await ask(context: context, path: path, requestCount: 3) { context, path in
             let compound = Compound(context: context, operation: "openDirectory")
             let opened = try compound.open(directoryRequest(path: path))
             // Short pages, so that the first entries come soon.

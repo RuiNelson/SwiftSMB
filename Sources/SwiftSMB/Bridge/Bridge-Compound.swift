@@ -162,6 +162,8 @@ extension Bridge {
         case all = 0x12
         case stream = 0x16
         case attributeTag = 0x23
+        case rename = 0x0A
+        case endOfFile = 0x14
         case normalizedName = 0x30
     }
 
@@ -263,7 +265,7 @@ extension Bridge {
 
         let context: Context
         /// The operation reported in the errors.
-        private let operation: String
+        let operation: String
         /// The file the requests name: an open one, or the one that the first request opens.
         private let fileID: FileID
         /// The first request, chained to the others, until libsmb2 takes them.

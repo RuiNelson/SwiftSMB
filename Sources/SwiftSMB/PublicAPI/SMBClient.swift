@@ -671,12 +671,12 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
             let newPath = try self.validatePath(newPath, operation: "SMBClient.rename")
             let context = try requireContext()
             try await reportingRename(from: oldPath, to: newPath, attachment: cacheAttachment) {
-                if overwrite {
-                    try await Bridge.renameReplacing(context: context, oldPath: oldPath, newPath: newPath)
-                }
-                else {
-                    try await Bridge.rename(context: context, oldPath: oldPath, newPath: newPath)
-                }
+                try await Bridge.rename(
+                    context: context,
+                    oldPath: oldPath,
+                    newPath: newPath,
+                    replacesExisting: overwrite
+                )
             }
         }
     }
@@ -809,6 +809,9 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
 
     /// Returns metadata for a path, or `nil` when nothing exists at `path`.
     ///
+    /// The metadata of a symbolic link is that of the item it leads to when the server follows links, as Samba does by
+    /// default, and its own when the server leaves them to the client, as Windows does.
+    ///
     /// While a cache is attached with ``attachCache(_:)``, the cache may answer instead of the server.
     ///
     /// - Parameter path: The path to inspect, relative to the share root.
@@ -820,7 +823,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
             let context = try requireContext()
             guard let cache else {
                 do {
-                    return try await SMBStat(Bridge.fileStatistics(context: context, path: path))
+                    return try await SMBStat(Bridge.fileStatisticsLeavingLinks(context: context, path: path))
                 }
                 catch let error as SMBError where error.isNotFound {
                     return nil
@@ -839,7 +842,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
 
                 let stat: SMBStat
                 do {
-                    stat = try await SMBStat(Bridge.fileStatistics(context: context, path: path))
+                    stat = try await SMBStat(Bridge.fileStatisticsLeavingLinks(context: context, path: path))
                 }
                 catch let error as SMBError where error.isNotFound {
                     await cache.storeStat(nil, path: path, request: request)

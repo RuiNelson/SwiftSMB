@@ -45,40 +45,117 @@ extension Bridge {
         }
     }
 
-    /// The most links followed for an open, so that links that lead to one another end.
-    private static let maximumLinkCount = 8
+    /// The path of an operation, as the links on it that the server leaves to the client are followed.
+    private struct LinkTrail {
+        /// The most links followed, so that links that lead to one another end.
+        private static let maximumLinkCount = 8
 
-    /// Opens an item, following the links that the server does not follow itself. Must run alone on the context queue.
-    private static func openFollowingLinks(
-        context: Context,
-        operation: String,
-        _ open: OpenRequest
-    ) throws -> OpenReply {
-        var open = open
-        for _ in 0 ... maximumLinkCount {
-            let compound = Compound(context: context, operation: operation)
-            let opened = try compound.open(open)
+        private(set) var path: String
+        /// Whether a link at the end of the path is followed too.
+        let followsLastLink: Bool
+        private var linkCount = 0
+
+        init(path: String, followsLastLink: Bool) {
+            self.path = path
+            self.followsLastLink = followsLastLink
+        }
+
+        /// Moves on past `link`, which made an operation fail with `error`.
+        mutating func follow(_ link: LinkOnPath, after error: any Error, operation: String) throws {
+            guard followsLastLink || link.unresolvedLength > 0 else { throw error }
+            guard let resolved = link.resolve(path) else {
+                throw SMBError.fromStatus(
+                    .stoppedOnSymlink,
+                    operation: operation,
+                    message: "A symbolic link on the path leads out of the share, to '\(link.target)'"
+                )
+            }
+            linkCount += 1
+            guard linkCount <= Self.maximumLinkCount else {
+                throw SMBError.fromStatus(
+                    .stoppedOnSymlink,
+                    operation: operation,
+                    message: "Too many symbolic links on the path"
+                )
+            }
+            path = resolved
+        }
+    }
+
+    /// Runs a compound about the item at a path, following the links that the server does not follow itself. Must run
+    /// alone on the context queue.
+    ///
+    /// - Parameters:
+    ///   - followsLastLink: Whether a link at the end of the path is followed too. Otherwise it is an error.
+    ///   - build: Makes the compound for a path, and the closure that gives the answer once it has finished.
+    static func runFollowingLinks<Value>(
+        path: String,
+        followsLastLink: Bool = true,
+        _ build: (_ path: String) throws -> (compound: Compound, answer: () throws -> Value)
+    ) throws -> Value {
+        var trail = LinkTrail(path: path, followsLastLink: followsLastLink)
+        while true {
+            let (compound, answer) = try build(trail.path)
             do {
                 try compound.run()
-                return try opened.get()
+                return try answer()
             }
             catch {
                 guard let link = compound.linkOnPath else { throw error }
-                guard let path = link.resolve(open.path) else {
-                    throw SMBError.fromStatus(
-                        .stoppedOnSymlink,
-                        operation: operation,
-                        message: "A symbolic link on the path leads out of the share, to '\(link.target)'"
-                    )
-                }
-                open.path = path
+                try trail.follow(link, after: error, operation: compound.operation)
             }
         }
-        throw SMBError.fromStatus(
-            .stoppedOnSymlink,
-            operation: operation,
-            message: "Too many symbolic links on the path"
-        )
+    }
+
+    /// What came of a compound that may meet a link.
+    private enum LinkedAnswer<Value: Sendable>: Sendable {
+        case answer(Value)
+        case stopped(LinkOnPath, any Error, operation: String)
+    }
+
+    /// Like ``ask(context:requestCount:byteCount:build:)``, for the item at a path, following the links that the server
+    /// does not follow itself.
+    ///
+    /// - Parameters:
+    ///   - followsLastLink: Whether a link at the end of the path is followed too. Otherwise it is an error.
+    ///   - build: Makes the compound for a path, and the closure that gives the answer once it has finished.
+    static func ask<Value: Sendable>(
+        context: Context,
+        path: String,
+        followsLastLink: Bool = true,
+        requestCount: Int,
+        build: @escaping @Sendable (Context, _ path: String) throws
+            -> (compound: Compound, answer: () throws -> Value)
+    ) async throws -> Value {
+        var trail = LinkTrail(path: path, followsLastLink: followsLastLink)
+        while true {
+            let path = trail.path
+            let answer: LinkedAnswer<Value> = try await performOverlapped(
+                context: context,
+                pduCount: requestCount,
+                isWithdrawable: false
+            ) { context, call in
+                let (compound, answer) = try build(context, path)
+                compound.send { error in
+                    if let error, let link = compound.linkOnPath {
+                        call.resolve(.success(.stopped(link, error, operation: compound.operation)))
+                        return
+                    }
+                    call.resolve(Result {
+                        if let error {
+                            throw error
+                        }
+                        return try .answer(answer())
+                    })
+                }
+            }
+            switch answer {
+            case let .answer(value):
+                return value
+            case let .stopped(link, error, operation):
+                try trail.follow(link, after: error, operation: operation)
+            }
+        }
     }
 
     // MARK: - Files
@@ -109,7 +186,12 @@ extension Bridge {
             }
         }
 
-        var fileID = try openFollowingLinks(context: context, operation: operation, open).fileID.raw
+        var fileID = try runFollowingLinks(path: path) { [open] path in
+            var open = open
+            open.path = path
+            let compound = Compound(context: context, operation: operation)
+            return try (compound, compound.open(open).get)
+        }.fileID.raw
         guard let raw = smb2_fh_from_file_id(context.raw, &fileID) else {
             throw SMBError.unknown(operation: operation, message: "Out of memory for a file handle")
         }

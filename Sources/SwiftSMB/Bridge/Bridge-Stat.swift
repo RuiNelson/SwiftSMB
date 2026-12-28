@@ -112,45 +112,65 @@ extension Bridge {
     }
 
     /// Builds the compound that asks for the metadata of the item at a path.
+    ///
+    /// - Parameter options: ``CreateOptions/openReparsePoint`` for that of a link itself.
     private static func statCompound(
         context: Context,
-        path: String
+        path: String,
+        options: CreateOptions = []
     ) throws -> (compound: Compound, answer: () throws -> Stat) {
         let compound = try Compound(
             context: context,
             operation: "stat",
-            opening: OpenRequest(path: path, access: .readAttributes)
+            opening: OpenRequest(path: path, access: .readAttributes, options: options)
         )
         let stat = try compound.queryStat()
         try compound.close()
         return (compound, stat)
     }
 
-    /// Returns the metadata of the item at a path. Stats requested together overlap.
+    /// Returns the metadata of the item at a path, or of what it leads to if it is a link. Stats requested together
+    /// overlap.
     static func fileStatistics(context: Context, path: String) async throws -> Stat {
-        try await ask(context: context, requestCount: 4) { context in
+        try await ask(context: context, path: path, requestCount: 4) { context, path in
             try statCompound(context: context, path: path)
         }
     }
 
-    /// Returns the metadata of the item at a path. Must run alone on the context queue.
+    /// Returns the metadata of the item at a path. That of a link is its own, whatever it leads to.
+    static func itemStatistics(context: Context, path: String) async throws -> Stat {
+        try await ask(context: context, path: path, requestCount: 4) { context, path in
+            try statCompound(context: context, path: path, options: .openReparsePoint)
+        }
+    }
+
+    /// Returns the metadata of the item at a path. That of a link is its own only if the server does not follow it.
+    static func fileStatisticsLeavingLinks(context: Context, path: String) async throws -> Stat {
+        do {
+            return try await ask(
+                context: context,
+                path: path,
+                followsLastLink: false,
+                requestCount: 4
+            ) { context, path in
+                try statCompound(context: context, path: path)
+            }
+        }
+        catch let error as SMBError where error.ntStatus == .stoppedOnSymlink {
+            return try await itemStatistics(context: context, path: path)
+        }
+    }
+
+    /// Returns the metadata of the item at a path, or of what it leads to. Must run alone on the context queue.
     static func _fileStatistics(context: Context, path: String) throws -> Stat {
-        let (compound, answer) = try statCompound(context: context, path: path)
-        try compound.run()
-        return try answer()
+        try runFollowingLinks(path: path) { try statCompound(context: context, path: $0) }
     }
 
     /// Whether the item at a path is a link, instead of what it leads to. Must run alone on the context queue.
     static func _isLink(context: Context, path: String) throws -> Bool {
-        let compound = try Compound(
-            context: context,
-            operation: "stat",
-            opening: OpenRequest(path: path, access: .readAttributes, options: .openReparsePoint)
-        )
-        let stat = try compound.queryStat()
-        try compound.close()
-        try compound.run()
-        return try stat().type == .link
+        try runFollowingLinks(path: path) {
+            try statCompound(context: context, path: $0, options: .openReparsePoint)
+        }.type == .link
     }
 
     // MARK: - Dates and Attributes
@@ -172,14 +192,17 @@ extension Bridge {
             operation: operation
         )
         try await perform(context: context) {
-            let compound = try Compound(
-                context: context,
-                operation: operation,
-                opening: OpenRequest(path: path, access: .writeAttributes)
-            )
-            try compound.set(.file(.basic), to: information)
-            try compound.close()
-            try compound.run()
+            try runFollowingLinks(path: path) { path in
+                let compound = try Compound(
+                    context: context,
+                    operation: operation,
+                    opening: OpenRequest(path: path, access: .writeAttributes)
+                )
+                try compound.set(.file(.basic), to: information)
+                try compound.close()
+                return (compound, {
+                })
+            }
         }
     }
 
@@ -215,7 +238,7 @@ extension Bridge {
 
     /// Returns the file attributes for a path.
     static func fileAttributes(context: Context, path: String) async throws -> FileAttributes {
-        try await ask(context: context, requestCount: 3) { context in
+        try await ask(context: context, path: path, requestCount: 3) { context, path in
             let compound = try Compound(
                 context: context,
                 operation: "getFileAttributes",

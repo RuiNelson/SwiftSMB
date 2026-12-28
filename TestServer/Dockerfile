@@ -170,6 +170,7 @@ RUN mkdir -p /shares/links/target/deep && \
     ln -s target/file.txt file-link && \
     ln -s target directory-link && \
     ln -s file-link chain-link && \
+    ln -s top.txt movable-link && \
     ln -s ../../top.txt target/deep/up-link && \
     ln -s loop-b loop-a && \
     ln -s loop-a loop-b && \

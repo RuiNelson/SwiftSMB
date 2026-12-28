@@ -104,7 +104,7 @@ extension Bridge {
 
     /// Returns filesystem statistics for a path, in one round trip.
     static func statVFS(context: Context, path: String) async throws -> VFSStat {
-        try await ask(context: context, requestCount: 5) { context in
+        try await ask(context: context, path: path, requestCount: 5) { context, path in
             let compound = try Compound(
                 context: context,
                 operation: "filesystemStat",

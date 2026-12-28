@@ -64,7 +64,7 @@ extension Bridge {
 
     /// Returns the owner, the group and the DACL of an item.
     static func securityDescriptor(context: Context, path: String) async throws -> SecurityDescriptor {
-        try await ask(context: context, requestCount: 3) { context in
+        try await ask(context: context, path: path, requestCount: 3) { context, path in
             let compound = try Compound(
                 context: context,
                 operation: "securityDescriptor",
@@ -104,14 +104,17 @@ extension Bridge {
         }
 
         try await perform(context: context) { [access, information] in
-            let compound = try Compound(
-                context: context,
-                operation: "setSecurityDescriptor",
-                opening: OpenRequest(path: path, access: access)
-            )
-            try compound.set(.security(information), to: descriptor.encoded())
-            try compound.close()
-            try compound.run()
+            try runFollowingLinks(path: path) { path in
+                let compound = try Compound(
+                    context: context,
+                    operation: "setSecurityDescriptor",
+                    opening: OpenRequest(path: path, access: access)
+                )
+                try compound.set(.security(information), to: descriptor.encoded())
+                try compound.close()
+                return (compound, {
+                })
+            }
         }
     }
 

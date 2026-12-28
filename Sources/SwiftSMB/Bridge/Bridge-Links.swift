@@ -17,7 +17,7 @@ extension Bridge {
         bufferSize: Int = 16384
     ) async throws -> String {
         precondition(bufferSize > 0, "bufferSize must be greater than zero")
-        let target = try await ask(context: context, requestCount: 3) { context in
+        let target = try await ask(context: context, path: path, requestCount: 3) { context, path in
             let compound = try Compound(
                 context: context,
                 operation: "readLink",

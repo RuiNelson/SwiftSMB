@@ -1252,7 +1252,10 @@ private func commitAtomicUploadThroughBackup(
     // The server is asked, never the cache: a directory taken for a file would be moved to the backup.
     let existing: SMBStat.NodeType?
     do {
-        let stat = try await Bridge.fileStatistics(context: connection.requireContext(), path: remote)
+        let stat = try await Bridge.fileStatisticsLeavingLinks(
+            context: connection.requireContext(),
+            path: remote
+        )
         existing = SMBStat.NodeType(stat.type)
     }
     catch let error as SMBError where error.isNotFound {
@@ -1558,6 +1561,21 @@ private func validateTransferBufferSize(_ preferred: FileSize?) {
 
 // MARK: - Remote Validation
 
+extension SMBClient {
+    /// Like ``stat(path:)``, but returns the metadata of what a link leads to also when the server leaves it to the
+    /// client.
+    func statFollowingLinks(path: String) async throws -> SMBStat? {
+        let stat = try await stat(path: path)
+        guard stat?.type == .link else { return stat }
+        do {
+            return try await SMBStat(Bridge.fileStatistics(context: requireContext(), path: path))
+        }
+        catch let error as SMBError where error.isNotFound {
+            return nil
+        }
+    }
+}
+
 /// Validates that a remote path exists, is a regular file, and is large enough for a resume offset.
 @discardableResult
 private func validateRemoteFile(
@@ -1566,7 +1584,7 @@ private func validateRemoteFile(
     minimumSize: FileSize,
     operation: String
 ) async throws -> SMBStat {
-    guard let stat = try await connection.stat(path: path) else {
+    guard let stat = try await connection.statFollowingLinks(path: path) else {
         throw SMBFileTransferErrors.remoteFileNotFound(path: path)
     }
     guard stat.type != .directory else {
@@ -1594,7 +1612,7 @@ private func validateOrCreateRemoteParent(
     let parent = path.removingLastPathComponent
     guard !parent.isEmpty else { return }
 
-    guard let stat = try await connection.stat(path: parent) else {
+    guard let stat = try await connection.statFollowingLinks(path: parent) else {
         guard makePath else {
             throw SMBFileTransferErrors.remoteDirectoryNotFound(path: parent)
         }

@@ -9,7 +9,7 @@ extension Bridge {
     /// it and breaks no lease. Opening it with every right the server allows, and asking which ones it got, would.
     static func maximalAccess(context: Context, path: String) async throws -> AccessRights {
         do {
-            return try await ask(context: context, requestCount: 2) { context in
+            return try await ask(context: context, path: path, requestCount: 2) { context, path in
                 let compound = Compound(context: context, operation: "accessRights")
                 let opened = try compound.open(OpenRequest(
                     path: path,
@@ -27,7 +27,7 @@ extension Bridge {
 
     /// Returns the path of an item as the server stores it, relative to the root of the share.
     static func normalizedPath(context: Context, path: String) async throws -> String {
-        try await ask(context: context, requestCount: 3) { context in
+        try await ask(context: context, path: path, requestCount: 3) { context, path in
             let compound = try Compound(
                 context: context,
                 operation: "canonicalPath",
@@ -51,7 +51,7 @@ extension Bridge {
 
     /// Returns the named streams of an item.
     static func namedStreams(context: Context, path: String) async throws -> [NamedStream] {
-        try await ask(context: context, requestCount: 3) { context in
+        try await ask(context: context, path: path, requestCount: 3) { context, path in
             let compound = try Compound(
                 context: context,
                 operation: "streams",
