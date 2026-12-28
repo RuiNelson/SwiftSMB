@@ -19,6 +19,7 @@ print("Artist: \(edited.artist ?? "none")")
 // before sharing a photo, to drop where it was taken.
 try await connection.removeImageMetadata(path: "2026/IMG_0001.JPG", to: "2026/IMG_0001-shared.JPG")
 
-let original = try await connection.stat(path: "2026/IMG_0001.JPG").size
-let stripped = try await connection.stat(path: "2026/IMG_0001-shared.JPG").size
-print("The shared copy is \(original - stripped) bytes smaller")
+if let original = try await connection.stat(path: "2026/IMG_0001.JPG"),
+   let stripped = try await connection.stat(path: "2026/IMG_0001-shared.JPG") {
+    print("The shared copy is \(original.size - stripped.size) bytes smaller")
+}
