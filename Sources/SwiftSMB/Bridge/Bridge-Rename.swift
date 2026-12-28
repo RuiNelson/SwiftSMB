@@ -30,6 +30,7 @@ extension Bridge {
     /// information, close) with the raw commands and `ReplaceIfExists = 1`.
     private static func _renameReplacing(context: Context, oldPath: String, newPath: String) throws {
         let operation = "SMB2_FILE_RENAME_INFORMATION"
+        try context.requireWritable(operation: operation)
         let state = ReplacingRenameState()
         let callbackData = Unmanaged.passRetained(state).toOpaque()
         var isQueued = false

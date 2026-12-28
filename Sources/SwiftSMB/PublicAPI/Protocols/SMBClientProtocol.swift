@@ -62,6 +62,11 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     /// Opens another connection to the same share, with the same credentials and configuration.
     func fork() async throws -> Self
 
+    /// Opens another connection to the same share, to read it as it was when a snapshot was taken.
+    ///
+    /// - Parameter snapshot: One of the snapshots that ``snapshots()`` returned.
+    func fork(at snapshot: SMBSnapshot) async throws -> Self
+
     // MARK: Session
 
     /// The server the client is connected to.
@@ -72,6 +77,9 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
 
     /// The configuration used to connect.
     var configuration: SMBConfiguration { get }
+
+    /// The snapshot of the share that the client reads, or `nil` if it reads and changes the share as it is.
+    var snapshot: SMBSnapshot? { get }
 
     /// The negotiated SMB dialect.
     var negotiatedDialect: SMBConfiguration.Dialect { get }
@@ -152,6 +160,9 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
 
     /// Returns what the user the client is connected as may do with an item. Empty if the server denies any access.
     func accessRights(path: String) async throws -> SMBSecurityDescriptor.AccessMask
+
+    /// Returns the snapshots that the server keeps of the share, the newest first.
+    func snapshots() async throws -> [SMBSnapshot]
 
     /// Returns the capacity of the file system that holds `path`.
     ///

@@ -64,12 +64,30 @@ public extension SMBClient {
         credentials: SMBCredentials? = nil,
         configuration: SMBConfiguration = SMBConfiguration()
     ) async throws {
+        try await self.init(
+            server,
+            share: share,
+            credentials: credentials,
+            configuration: configuration,
+            snapshot: nil
+        )
+    }
+
+    /// Connects to a share as it is, or to one of its snapshots.
+    internal convenience init(
+        _ server: SMBLocation,
+        share: String,
+        credentials: SMBCredentials?,
+        configuration: SMBConfiguration,
+        snapshot: SMBSnapshot?
+    ) async throws {
         try SMBPathValidation.validateShareName(share, operation: "SMBClient.init")
 
         let context = try await Self.makeConfiguredContext(
             configuration: configuration,
             credentials: credentials,
-            server: server
+            server: server,
+            snapshot: snapshot
         )
 
         let negotiatedDialect: SMBConfiguration.Dialect
@@ -109,6 +127,7 @@ public extension SMBClient {
             server: server,
             share: share,
             configuration: configuration,
+            snapshot: snapshot,
             credentials: credentials,
             context: context,
             negotiatedDialect: negotiatedDialect,
@@ -123,10 +142,11 @@ public extension SMBClient {
     internal static func makeConfiguredContext(
         configuration: SMBConfiguration,
         credentials: SMBCredentials?,
-        server: SMBLocation
+        server: SMBLocation,
+        snapshot: SMBSnapshot? = nil
     ) async throws -> Bridge.Context {
         try SMBPathValidation.validateCString(server.address, operation: "SMBClient.init")
-        let context = try Bridge.createContext()
+        let context = try Bridge.createContext(snapshot: snapshot?.fileTime)
         do {
             try await configure(context, with: configuration)
             try await configureCredentials(credentials, server: server, on: context)

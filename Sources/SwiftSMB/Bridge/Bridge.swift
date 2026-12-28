@@ -83,14 +83,16 @@ class Bridge {
     /// Creates a new libsmb2 context.
     ///
     /// The new context is not shared yet, so this runs on the caller's thread.
-    static func createContext() throws -> Context {
+    ///
+    /// - Parameter snapshot: The time of the snapshot to read, or `nil` to read and change the share as it is.
+    static func createContext(snapshot: FileTime? = nil) throws -> Context {
         installGCMSeal
         installNetworking
         guard let raw = lifecycleLock.withLock({ _ in smb2_init_context() }) else {
             throw SMBError.contextCreationFailed
         }
 
-        let context = Context(raw: raw)
+        let context = Context(raw: raw, snapshot: snapshot)
         installOpLockBreakCallback(context: context)
         return context
     }
@@ -662,6 +664,7 @@ class Bridge {
     }
 
     private static func _unlink(context: Context, path: String) throws {
+        try context.requireWritable(operation: "smb2_unlink")
         try check(path.withCString { smb2_unlink(context.raw, $0) }, context: context, operation: "smb2_unlink")
     }
 
@@ -675,6 +678,7 @@ class Bridge {
     // MARK: - Directory Operations
 
     private static func _removeDir(context: Context, path: String) throws {
+        try context.requireWritable(operation: "smb2_rmdir")
         try check(path.withCString { smb2_rmdir(context.raw, $0) }, context: context, operation: "smb2_rmdir")
     }
 
@@ -686,6 +690,7 @@ class Bridge {
     }
 
     private static func _makeDir(context: Context, path: String) throws {
+        try context.requireWritable(operation: "smb2_mkdir")
         try check(path.withCString { smb2_mkdir(context.raw, $0) }, context: context, operation: "smb2_mkdir")
     }
 
@@ -785,6 +790,7 @@ class Bridge {
     }
 
     private static func _rename(context: Context, oldPath: String, newPath: String) throws {
+        try context.requireWritable(operation: "smb2_rename")
         let status = oldPath.withCString { oldPathPointer in
             newPath.withCString { newPathPointer in
                 smb2_rename(context.raw, oldPathPointer, newPathPointer)
@@ -802,6 +808,7 @@ class Bridge {
     }
 
     private static func _truncate(context: Context, path: String, length: FileSize) throws {
+        try context.requireWritable(operation: "smb2_truncate")
         try check(
             path.withCString { smb2_truncate(context.raw, $0, length) },
             context: context,

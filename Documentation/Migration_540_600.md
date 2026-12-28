@@ -494,6 +494,7 @@ and you relied on `close()` to free the budget, call `removeAll()`.
 - `SMBClient.statFile(path:)` and `SMBClient.statDirectory(path:)` check for a file or directory specifically.
 - `SMBClient.securityDescriptor(path:)` reads the owner, the group and the access-control list of an item, and
   `accessRights(path:)` returns what the user may do with it.
+- `SMBClient.snapshots()` returns the snapshots of a share, and `fork(at:)` opens a client that reads one.
 - `SMBClient.canonicalPath(path:)` returns a path the way the server stores it.
 - `SMBClient.openFile` can let others rename or delete the file while it is open, or keep them from reading or writing
   it, with `sharing:`. It opens a named stream with `stream:`, and `SMBClient.streams(path:)` lists the streams of an

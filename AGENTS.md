@@ -39,6 +39,7 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 │   │   │   ├── Bridge-Platform.swift         # Per-platform pieces: Winsock start-up, waiting on the socket (poll / WSAPoll).
 │   │   │   ├── Bridge-Rename.swift           # Rename that has the server replace its destination.
 │   │   │   ├── Bridge-Security.swift         # Security descriptors: reading, setting, and their wire format.
+│   │   │   ├── Bridge-Snapshots.swift        # Snapshots of a share, and the guard against changing it through one.
 │   │   │   ├── Bridge-Sparse.swift           # Sparse files: control codes on an open file.
 │   │   │   ├── Bridge-Stat.swift             # Metadata of items: file times, node types, stat, setting dates and attributes.
 │   │   │   ├── Bridge-OpLockBreaks.swift     # Oplock/lease break callback, routing handler, and lease acknowledgements.
@@ -56,6 +57,8 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 │   │       ├── KeepAlive.swift               # SMBKeepAliveConfiguration/KeepAliveProblem, and the connection-independent engine.
 │   │       ├── SMBClient+Conveniences.swift  # Connection convenience methods built from primitives.
 │   │       ├── SMBClient+LoadFile.swift      # loadFile, in blocks that each open and close the file.
+│   │       ├── SMBClient+Snapshots.swift     # snapshots() and fork(at:).
+│   │       ├── SMBSnapshot.swift             # A snapshot, by its name.
 │   │       ├── SMBClient+Transfers.swift     # Upload/download and stream transfer convenience methods.
 │   │       ├── SMBClient+CompareFiles.swift  # Block-by-block file comparison (remote/remote, local/remote).
 │   │       ├── SMBFile.swift                 # OOP file handle.
@@ -123,6 +126,7 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 │   │       │   ├── SimulatedServer.swift     # Miniature SMB share: name folding, Samba refusals, history for checks.
 │   │       │   └── ReferenceCacheSimulationTests.swift # Randomized simulation runs (SWIFTSMB_CACHE_FUZZ_SEED/_SCALE/_LOG_LINES).
 │   │       ├── FileCompareTests.swift        # compareFiles block grid, scan order, and comparison loop.
+│   │       ├── SMBSnapshotTests.swift        # Names of snapshots, their list as it travels, and where links lead.
 │   │       └── SMBPublicAPITests.swift       # URL parsing and public value type tests.
 │   └── SwiftSMBTests                         # Integration tests; need the Docker test server.
 │       ├── AVFoundation                      # SwiftSMBAVFoundation integration tests.
@@ -162,6 +166,7 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 │       │   ├── SMBFilesystemStatIntegrationTests.swift # filesystemStat values, paths, dialects, sealing.
 │       │   ├── SMBInspectionTests.swift      # accessRights and canonicalPath.
 │       │   ├── SMBSecurityTests.swift        # Security descriptors: reading, setting, setting back.
+│       │   ├── SMBSnapshotIntegrationTests.swift # Snapshots: listing, reading, and every change they refuse.
 │       │   ├── SMBSparseFileTests.swift      # setSparse, zero, allocatedRanges.
 │       │   ├── SMBFileLockTests.swift        # File byte-range lock public API tests.
 │       │   ├── SMBFileOpLockTests.swift      # File oplock/lease public API tests.
@@ -218,6 +223,7 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 - Replies to `Compound.query` are decoded in Swift, through `ReplyReader`, which checks every offset and length against the end of the reply. libsmb2 fails the whole connection when it cannot decode a reply, and some of its decoders reject what servers send: `FileFsAttributeInformation` under 20 bytes, so a filesystem name of up to three characters ("FAT", "UDF"; Samba's `fstype` sets it) would close the client. The compound therefore rewrites `info_type`/`file_info_class` of the created PDU, which libsmb2 only uses to pick the reply's decoder, to `FileStandardInformation` (it accepts any length), and reads the received bytes through `Bridge.Context.withReceivedOutputBuffer`. A merge from upstream that changes how `smb2->in` holds a reply (header, fixed part, variable part, from `header_iov`) must be checked against it.
 - Files are opened by `Bridge.open` (`Bridge-Open.swift`) with the raw CREATE, never with `smb2_open`, which always shares the file for reading and writing and nothing else. The handle is still libsmb2's (`smb2_fh_from_file_id`), so its reads, writes and close work; its `end_of_file` stays 0, so never seek with `SEEK_END` through libsmb2 (`Bridge.seek` stats the file). A server that leaves links to the client answers `STATUS_STOPPED_ON_SYMLINK`, which `openFollowingLinks` follows as libsmb2 did, with the same oplock or lease; no other operation follows them. The `links` share of the test server (`follow symlinks = no`) answers that way. Samba leaves the stream out of the unparsed length when the link is the last component.
 - A file opened on a named stream, or with `SMBFileSharing.delete`, is not `isCacheable` (`SMBFile+Cache.swift`): the cache is about the contents of the file at a path, which the first is not, and which the second can stop being without the connection learning. It still registers with the attachment, and every change through it invalidates the path.
+- A client made with `fork(at:)` reads a snapshot: its context has the time of it (`Bridge.Context.snapshot`), which `Compound.open` sends with every open. libsmb2's own functions know nothing of it and would act on the share as it is now, so on such a context each of them that takes a path must be preceded by `context.requireWritable(operation:)`, which throws `snapshotCannotChange`, and `Compound.open` does the same for anything but reading. Samba lets a snapshot of `shadow_copy2` be opened for writing, so the server is no protection. A new operation that changes the share goes into the list of `SMBSnapshotIntegrationTests.changes`, and one that reads goes through a compound.
 - Security descriptors (`Bridge-Security.swift`) are encoded and decoded in Swift. libsmb2's structures lose the control flags about inheritance and get the type of `ACCESS_DENIED_CALLBACK` wrong (`0x10` instead of `0x0A`). A list that is read and set back must stay the same: an entry of a kind SwiftSMB does not know keeps its bytes. `Compound.set` sends data already encoded, through libsmb2's passthrough mode, which is on only while that request is built.
 - An open can ask for more with `CreateContext`s, encoded and decoded in `Bridge-Compound.swift`: add the ones SwiftSMB needs to `CreateContext.Name`, and read the server's in the answer of `Compound.open(_:)`.
 - A compound can also be about a file that is open already (`Compound(context:operation:file:)`). `Compound.control` sends a control code: libsmb2 does not copy its input, so the compound keeps it until every reply has arrived. A reply that was cut says so in `ReplyReader.isPartial`, and is an error unless the request accepts it.

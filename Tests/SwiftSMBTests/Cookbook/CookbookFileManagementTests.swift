@@ -231,6 +231,27 @@ struct CookbookFileManagementTests {
         #expect(rights.contains(.writeData))
     }
 
+    @Test("restoring a file from a snapshot compiles and runs")
+    func snapshots() async throws {
+        let connection = try await windowsShareConnection()
+        defer { try? await connection.close() }
+        let restored = uniquePath("report (restored)") + ".txt"
+        defer { try? await connection.deleteFile(path: restored) }
+
+        let snapshots = try await connection.snapshots()
+        let snapshot = try #require(snapshots.first)
+        _ = "The share as it was on \(snapshot.date)"
+
+        let past = try await connection.fork(at: snapshot)
+        defer { try? await past.close() }
+        for entry in try await past.listDirectory(path: "") {
+            _ = entry.name
+        }
+        let report = try await past.loadFile(path: "report.txt")
+        try await connection.dumpToFile(report, path: restored)
+        #expect(try await connection.loadFile(path: restored) == Data("as of \(snapshot)".utf8))
+    }
+
     @Test("canonicalPath compiles and runs")
     func canonicalPath() async throws {
         let connection = try await cookbookConnection()

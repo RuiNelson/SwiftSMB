@@ -58,6 +58,8 @@ extension Bridge {
         /// The item must not be a directory.
         static let nonDirectoryFile = CreateOptions(rawValue: UInt32(SMB2_FILE_NON_DIRECTORY_FILE))
         static let noIntermediateBuffering = CreateOptions(rawValue: UInt32(SMB2_FILE_NO_INTERMEDIATE_BUFFERING))
+        /// A link is opened itself, and not what it leads to.
+        static let openReparsePoint = CreateOptions(rawValue: UInt32(SMB2_FILE_OPEN_REPARSE_POINT))
     }
 
     /// Something an open asks for, or answers, besides the rest of its fields (MS-SMB2 2.2.13.2 and 2.2.14.2).
@@ -68,6 +70,8 @@ extension Bridge {
             case lease = "RqLs"
             /// The rights the user has to the item.
             case maximalAccess = "MxAc"
+            /// The item as it was in a snapshot.
+            case timeWarp = "TWrp"
         }
 
         /// The bytes before the data: a header of 16 bytes, and the name, padded.
@@ -205,6 +209,8 @@ extension Bridge {
         case setSparse = 0x0009_00C4
         case setZeroData = 0x0009_80C8
         case queryAllocatedRanges = 0x0009_40CF
+        case getReparsePoint = 0x0009_00A8
+        case enumerateSnapshots = 0x0014_4064
     }
 
     // MARK: - Compounds
@@ -305,7 +311,12 @@ extension Bridge {
         // MARK: Requests
 
         /// Opens an item, which every other request of the compound acts on. Must be the first request.
+        ///
+        /// On a context that reads a snapshot, the item is the one of then.
         func open(_ open: OpenRequest) throws -> Answer<OpenReply> {
+            if !open.isReadOnly {
+                try context.requireWritable(operation: operation)
+            }
             var request = smb2_create_request()
             request.requested_oplock_level = open.opLockLevel.rawValue
             request.impersonation_level = UInt32(SMB2_IMPERSONATION_IMPERSONATION)
@@ -313,7 +324,8 @@ extension Bridge {
             request.share_access = open.sharing.rawValue
             request.create_disposition = open.disposition.rawValue
             request.create_options = open.options.rawValue
-            var contexts = CreateContext.encode(open.contexts)
+            let timeWarp = context.snapshot.map(CreateContext.timeWarp)
+            var contexts = CreateContext.encode(open.contexts + (timeWarp.map { [$0] } ?? []))
             let opened = Answer<OpenReply>(operation: operation)
             try append(opened) { callback, callbackData in
                 // libsmb2 copies the contexts and encodes the path, with `\` between its components, before the command
@@ -414,7 +426,8 @@ extension Bridge {
                 }
                 return try context.withReceivedOutputBuffer(
                     offset: Int(reply.output_buffer_offset),
-                    count: Int(clamping: reply.output_buffer_length)
+                    count: Int(clamping: reply.output_buffer_length),
+                    replySize: SMB2_QUERY_INFO_REPLY_SIZE
                 ) { try decode(ReplyReader($0, operation: operation, isPartial: isPartial)) }
             }
             return answer
@@ -528,10 +541,11 @@ extension Bridge {
             }
         }
 
-        /// Sends a control code with `input`, and has `decode` read what the server answers.
+        /// Sends a control code with `input`, and has `decode` read what the server answers, as it was received.
         ///
         /// - Parameters:
-        ///   - maximumLength: The most bytes the server may answer with, from 1 to 64 KiB.
+        ///   - maximumLength: The most bytes the server may answer with, at least one. See
+        /// ``Bridge/Context/maximumQueryLength(count:credits:)`` for more than 64 KiB.
         ///   - acceptsPartialReply: Whether a reply cut at `maximumLength` is worth reading. Otherwise it is an error.
         func control<Value>(
             _ code: ControlCode,
@@ -554,27 +568,30 @@ extension Bridge {
             }
             let answer = Answer<Value>(operation: operation)
             try append(answer) { callback, callbackData in
-                smb2_cmd_ioctl_async(context.raw, &request, callback, callbackData)
+                let pdu = smb2_cmd_ioctl_async(context.raw, &request, callback, callbackData)
+                if maximumLength > 65536 {
+                    // libsmb2 takes one credit for every control code (MS-SMB2 3.1.5.2).
+                    pdu?.pointee.header.credit_charge = UInt16(clamping: (maximumLength - 1) / 65536 + 1)
+                }
+                return pdu
             } receive: { [context, operation] status, commandData in
                 let isPartial = status == .bufferOverflow
                 guard status == .success || isPartial, let commandData else {
                     throw SMBError.fromStatus(status, operation: operation)
                 }
                 let reply = commandData.assumingMemoryBound(to: smb2_ioctl_reply.self).pointee
-                // libsmb2 copied the output, and leaves it to the caller to free.
-                defer {
-                    if let output = reply.output {
-                        smb2_free_data(context.raw, output)
-                    }
+                // libsmb2 made a copy, decoded for some codes, and leaves it to the caller to free.
+                if let output = reply.output {
+                    smb2_free_data(context.raw, output)
                 }
                 guard !isPartial || acceptsPartialReply else {
                     throw SMBError.fromStatus(status, operation: operation)
                 }
-                let output = UnsafeRawBufferPointer(
-                    start: reply.output,
-                    count: reply.output == nil ? 0 : Int(clamping: reply.output_count)
-                )
-                return try decode(ReplyReader(output, operation: operation, isPartial: isPartial))
+                return try context.withReceivedOutputBuffer(
+                    offset: Int(clamping: reply.output_offset),
+                    count: Int(clamping: reply.output_count),
+                    replySize: SMB2_IOCTL_REPLY_SIZE
+                ) { try decode(ReplyReader($0, operation: operation, isPartial: isPartial)) }
             }
             return answer
         }

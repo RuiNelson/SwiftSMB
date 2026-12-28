@@ -239,6 +239,8 @@ public extension SMBClient {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: "SMBClient.watchDirectory", allowRoot: true)
             let context = try requireContext()
+            // The server would never have anything to report.
+            try context.requireWritable(operation: "SMBClient.watchDirectory")
             let directory = try await Bridge.open(
                 context: context,
                 path: path,

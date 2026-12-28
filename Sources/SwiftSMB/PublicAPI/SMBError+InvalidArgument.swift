@@ -61,6 +61,9 @@ public extension SMBError {
         /// The ACL has more entries than SMB supports.
         case accessControlListHasTooManyEntries(Int)
 
+        /// The client reads a snapshot, which cannot be changed, nor watched for changes. See ``SMBClient/fork(at:)``.
+        case snapshotCannotChange
+
         /// The lease acknowledgement attempts to retain caching rights that the break revoked.
         case leaseAcknowledgementAddsCaching(String)
 
@@ -105,6 +108,8 @@ public extension SMBError {
                 "Security identifier has \(count) subauthorities; SMB supports at most 15"
             case let .accessControlListHasTooManyEntries(count):
                 "Access-control list has \(count) entries; SMB supports at most \(UInt16.max)"
+            case .snapshotCannotChange:
+                "A snapshot cannot be changed, nor watched for changes"
             case let .leaseAcknowledgementAddsCaching(state):
                 "Lease acknowledgement keeps caching the break took away: \(state)"
             }

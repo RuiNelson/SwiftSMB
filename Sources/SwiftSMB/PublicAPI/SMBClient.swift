@@ -31,6 +31,10 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// The configuration used to create the connection.
     public let configuration: SMBConfiguration
 
+    /// The snapshot of the share that the client reads, or `nil` if it reads and changes the share as it is. See
+    /// ``fork(at:)``.
+    public let snapshot: SMBSnapshot?
+
     /// The negotiated SMB dialect.
     public let negotiatedDialect: SMBConfiguration.Dialect
 
@@ -118,6 +122,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
         server: SMBLocation,
         share: String,
         configuration: SMBConfiguration,
+        snapshot: SMBSnapshot? = nil,
         credentials: SMBCredentials?,
         context: Bridge.Context,
         negotiatedDialect: SMBConfiguration.Dialect,
@@ -129,6 +134,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
         self.server = server
         self.share = share
         self.configuration = configuration
+        self.snapshot = snapshot
         self.credentials = credentials
         self.negotiatedDialect = negotiatedDialect
         self.serverGUID = serverGUID
@@ -214,6 +220,8 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// which shares it with this one: renames and deletes through either connection reach the files the other has
     /// open with that cache. To run operations without the cache, detach it from the new connection.
     ///
+    /// The fork of a connection that reads a snapshot reads the same ``snapshot``.
+    ///
     /// Cancelling the task interrupts the new connection, and leaves this one as it is.
     ///
     /// - Returns: A new connection to ``share``.
@@ -221,34 +229,40 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// task is cancelled, or ``SMBError`` if the new connection cannot be established.
     public func fork() async throws -> SMBClient {
         try await self.withOperation {
-            _ = try requireContext()
             let cacheAttachment = cacheAttachment
-            var configuration = configuration
-
-            // `nil` and `.infinity` both disable command timeouts, so an unchanged timeout keeps its configured form.
-            // A timeout the keep-alive imposed is left out: it would also bound the new connection's connect (1-2 s),
-            // and the fork has no keep-alive.
-            let configuredSeconds = SMBConfiguration.libsmb2TimeoutSeconds(for: configuration.timeout)
-            let userSeconds = protectedCommandTimeout.current.chosenByUser
-            if userSeconds != configuredSeconds {
-                configuration.timeout = userSeconds == 0 ? nil : TimeInterval(userSeconds)
-            }
-
-            let blockSize = max(acceptedReadBlockSize, acceptedWriteBlockSize)
-            if blockSize > 0 {
-                configuration.blockSize = blockSize
-            }
-
-            let forked = try await SMBClient(
-                server,
-                share: share,
-                credentials: credentials,
-                configuration: configuration
-            )
+            let forked = try await connectAgain(snapshot: snapshot)
             // The same attachment, not a new one, so both connections share its registry of open files.
             forked.protectedCacheAttachment.current = cacheAttachment
             return forked
         }
+    }
+
+    /// Makes a connection like this one, without its cache, to the share as it is or to one of its snapshots.
+    func connectAgain(snapshot: SMBSnapshot?) async throws -> SMBClient {
+        _ = try requireContext()
+        var configuration = configuration
+
+        // `nil` and `.infinity` both disable command timeouts, so an unchanged timeout keeps its configured form.
+        // A timeout the keep-alive imposed is left out: it would also bound the new connection's connect (1-2 s),
+        // and the fork has no keep-alive.
+        let configuredSeconds = SMBConfiguration.libsmb2TimeoutSeconds(for: configuration.timeout)
+        let userSeconds = protectedCommandTimeout.current.chosenByUser
+        if userSeconds != configuredSeconds {
+            configuration.timeout = userSeconds == 0 ? nil : TimeInterval(userSeconds)
+        }
+
+        let blockSize = max(acceptedReadBlockSize, acceptedWriteBlockSize)
+        if blockSize > 0 {
+            configuration.blockSize = blockSize
+        }
+
+        return try await SMBClient(
+            server,
+            share: share,
+            credentials: credentials,
+            configuration: configuration,
+            snapshot: snapshot
+        )
     }
 
     /// The round-trip time of an SMB echo request, in seconds.

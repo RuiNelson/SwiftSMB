@@ -89,6 +89,7 @@ downloading the image.
 - ``SMBOpenFlags``
 - ``SMBFileSharing``
 - ``SMBStream``
+- ``SMBSnapshot``
 - ``SMBSeekOrigin``
 - ``SMBLockMode``
 - ``SMBOpLock``

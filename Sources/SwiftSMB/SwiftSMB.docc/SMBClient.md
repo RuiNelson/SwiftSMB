@@ -67,6 +67,13 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 - ``streams(path:)``
 - ``filesystemStat(path:)``
 
+### Reading snapshots
+
+- ``snapshots()``
+- ``fork(at:)``
+- ``snapshot``
+- ``SMBSnapshot``
+
 ### Creating, renaming, and deleting
 
 - ``createDirectory(path:makePath:)``

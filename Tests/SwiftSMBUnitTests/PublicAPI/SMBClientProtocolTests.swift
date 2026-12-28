@@ -279,6 +279,9 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
 
     func attributes(path _: String) async throws -> SMBFileAttributes { [] }
     func streams(path _: String) async throws -> [SMBStream] { [SMBStream(name: "note", size: 4)] }
+    let snapshot: SMBSnapshot? = nil
+    func snapshots() async throws -> [SMBSnapshot] { [] }
+    func fork(at _: SMBSnapshot) async throws -> Self { throw Unsupported() }
     func canonicalPath(path: String) async throws -> String { path }
     func securityDescriptor(path _: String) async throws -> SMBSecurityDescriptor { SMBSecurityDescriptor() }
     func accessRights(path _: String) async throws -> SMBSecurityDescriptor.AccessMask { [.readData, .writeData] }

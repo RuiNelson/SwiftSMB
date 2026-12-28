@@ -284,6 +284,31 @@ let path = try await connection.canonicalPath(path: "ANNA/INBOX") // "Anna/Inbox
 
 Not every server can tell: one that cannot makes the call throw ``SMBStatus/notSupported``.
 
+## Reading earlier versions of a share
+
+Many servers take snapshots of a share, which Windows calls previous versions. ``SMBClient/snapshots()`` returns the
+ones the server keeps, the newest first, and ``SMBClient/fork(at:)`` opens a connection that reads one of them. Bring
+back a file that was deleted or changed by writing it to the share again:
+
+```swift
+let snapshots = try await connection.snapshots()
+if let snapshot = snapshots.first {
+    print("The share as it was on \(snapshot.date)")
+
+    let past = try await connection.fork(at: snapshot)
+    defer { try? await past.close() }
+
+    for entry in try await past.listDirectory(path: "Anna/Inbox") {
+        print(entry.name)
+    }
+    let report = try await past.loadFile(path: "Anna/Inbox/report.pdf")
+    try await connection.dumpToFile(report, path: "Anna/Inbox/report (restored).pdf")
+}
+```
+
+A snapshot cannot be changed: writing, renaming, or deleting through such a connection throws
+``SMBError/InvalidArgumentReason/snapshotCannotChange``, and leaves the share as it is.
+
 ## Truncating a file
 
 ``SMBClient/truncateFile(path:toSize:)`` resizes a file by path:

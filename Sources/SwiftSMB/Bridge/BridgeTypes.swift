@@ -45,8 +45,12 @@ extension Bridge {
         /// Receives the oplock and lease breaks the server sends. Confined to `queue`.
         var opLockBreakHandler: OpLockBreakHandler?
 
-        init(raw: UnsafeMutablePointer<smb2_context>) {
+        /// The time of the snapshot that the context reads, or `nil` if it reads the share as it is.
+        let snapshot: FileTime?
+
+        init(raw: UnsafeMutablePointer<smb2_context>, snapshot: FileTime? = nil) {
             self.raw = raw
+            self.snapshot = snapshot
         }
 
         // The `smb2_context` fields libsmb2 has no accessor for. Like `raw`, they are confined to `queue`.
@@ -66,23 +70,26 @@ extension Bridge {
             .init(rawValue: raw.pointee.security_mode)
         }
 
-        /// Hands `body` the output buffer of the QUERY_INFO reply whose callback is running, as it was received.
+        /// Hands `body` the output buffer of the reply whose callback is running, as it was received.
         ///
         /// libsmb2 keeps the vectors of a reply until its callback returns: from `header_iov`, the header, the fixed
         /// part and the variable part. The buffer is empty when the reply has none, or when it is not wholly inside the
         /// variable part.
         ///
         /// - Parameters:
-        ///   - offset: The reply's `OutputBufferOffset`, which counts from the start of the SMB2 header.
-        ///   - count: The reply's `OutputBufferLength`.
+        ///   - offset: Where the buffer is, from the start of the SMB2 header.
+        ///   - count: The length of the buffer.
+        ///   - replySize: The size of the reply that libsmb2 checks (`SMB2_…_REPLY_SIZE`), which tells how long its
+        /// fixed part is.
         func withReceivedOutputBuffer<Result>(
             offset: Int,
             count: Int,
+            replySize: Int32,
             _ body: (UnsafeRawBufferPointer) throws -> Result
         ) rethrows -> Result {
             let empty = UnsafeRawBufferPointer(start: nil, count: 0)
             let headerLength = 64
-            let fixedLength = Int(SMB2_QUERY_INFO_REPLY_SIZE) & ~1
+            let fixedLength = Int(replySize) & ~1
             let index = Int(raw.pointee.header_iov) + 2
             let start = offset - headerLength - fixedLength
             guard index < Int(raw.pointee.in.niov), index < Int(SMB2_MAX_VECTORS), start >= 0, count > 0 else {
