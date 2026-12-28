@@ -211,9 +211,13 @@ struct CookbookFileManagementTests {
             accessMask: [.readData, .readAttributes, .readControl],
             trustee: .everyone
         )
+        let firstInherited = list.entries.firstIndex { $0.flags.contains(.inherited) } ?? list.entries.endIndex
+        var entries = list.entries
+        entries.insert(readers, at: firstInherited)
+
         let extended = SMBSecurityDescriptor.AccessControlList(
             revision: list.revision,
-            entries: list.entries + [readers],
+            entries: entries,
             isProtected: list.isProtected,
             isAutoInherited: list.isAutoInherited
         )
@@ -222,6 +226,17 @@ struct CookbookFileManagementTests {
             path: path
         )
         #expect(try await connection.securityDescriptor(path: path).discretionaryAccessControlList == extended)
+
+        let rights = try await connection.accessRights(path: path)
+        #expect(rights.contains(.writeData))
+    }
+
+    @Test("canonicalPath compiles and runs")
+    func canonicalPath() async throws {
+        let connection = try await cookbookConnection()
+        defer { try? await connection.close() }
+        let path = try await connection.canonicalPath(path: "ANNA/INBOX")
+        #expect(path == "Anna/Inbox")
     }
 
     @Test("statFilesystem compiles and runs")

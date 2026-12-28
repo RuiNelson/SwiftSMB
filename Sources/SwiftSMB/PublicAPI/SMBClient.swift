@@ -322,13 +322,40 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// - Parameter path: The path to the item, relative to the share root. An empty path is the share root.
     /// - Returns: The security descriptor, without the system access-control list, which takes a privilege to read.
     /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError`` if the item
-    /// does
-    /// not exist or the server does not let the user read its descriptor.
+    /// does not exist or the server does not let the user read its descriptor.
     public func securityDescriptor(path: String) async throws -> SMBSecurityDescriptor {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: "SMBClient.securityDescriptor", allowRoot: true)
             let context = try requireContext()
             return try await SMBSecurityDescriptor(Bridge.securityDescriptor(context: context, path: path))
+        }
+    }
+
+    /// Returns what the user the client is connected as may do with an item.
+    ///
+    /// The server works it out from the access-control list of the item and the groups of the user, so it is the way to
+    /// find out, for example, whether to offer to change a file:
+    ///
+    /// ```swift
+    /// let rights = try await client.accessRights(path: "report.pdf")
+    /// let canWrite = rights.contains(.writeData)
+    /// ```
+    ///
+    /// A right is no promise that an operation succeeds: another client can have the file open, or the item can change
+    /// in the meantime. Windows servers leave out what the permissions of the share itself take away.
+    ///
+    /// - Parameter path: The path to the item, relative to the share root. An empty path is the share root.
+    /// - Returns: The rights, each on its own instead of as the generic ones. Empty if the server denies the user any
+    /// access to the item.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError`` if the item
+    /// does not exist or the server cannot tell.
+    public func accessRights(path: String) async throws -> SMBSecurityDescriptor.AccessMask {
+        try await self.withOperation {
+            let path = try self.validatePath(path, operation: "SMBClient.accessRights", allowRoot: true)
+            let context = try requireContext()
+            return try await SMBSecurityDescriptor.AccessMask(
+                rawValue: Bridge.maximalAccess(context: context, path: path).rawValue
+            )
         }
     }
 
@@ -808,6 +835,29 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
             return nil
         }
         return stat
+    }
+
+    /// Returns the path of an item the way the server stores it.
+    ///
+    /// Servers usually find an item whatever the case of the path it is asked for with. Its canonical path has the case
+    /// that a listing shows, which makes it the one to show to people, or to compare with other paths:
+    ///
+    /// ```swift
+    /// try await client.canonicalPath(path: "ANNA/INBOX") // "Anna/Inbox"
+    /// ```
+    ///
+    /// Windows servers can tell since Windows 10 and Windows Server version 1803, and only over SMB 3.1.1.
+    ///
+    /// - Parameter path: The path to the item, relative to the share root. An empty path is the share root.
+    /// - Returns: The path, relative to the share root.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError`` if the item
+    /// does not exist or, with ``SMBStatus/notSupported``, if the server cannot tell.
+    public func canonicalPath(path: String) async throws -> String {
+        try await self.withOperation {
+            let path = try self.validatePath(path, operation: "SMBClient.canonicalPath", allowRoot: true)
+            let context = try requireContext()
+            return try await Bridge.normalizedPath(context: context, path: path)
+        }
     }
 
     /// Changes the timestamps of a file or directory.

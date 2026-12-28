@@ -134,8 +134,14 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     /// Returns the Windows attributes of a file or directory.
     func attributes(path: String) async throws -> SMBFileAttributes
 
+    /// Returns the path of an item the way the server stores it, such as `Anna/Inbox` for `ANNA/INBOX`.
+    func canonicalPath(path: String) async throws -> String
+
     /// Returns the owner, group, and access-control list of an item.
     func securityDescriptor(path: String) async throws -> SMBSecurityDescriptor
+
+    /// Returns what the user the client is connected as may do with an item. Empty if the server denies any access.
+    func accessRights(path: String) async throws -> SMBSecurityDescriptor.AccessMask
 
     /// Returns the capacity of the file system that holds `path`.
     ///

@@ -29,6 +29,7 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 │   │   │   ├── Bridge-Compound.swift         # Compound: open an item, act on it and close it in one round trip, with raw commands.
 │   │   │   ├── Bridge-Connect.swift          # Connecting to a share: all the server's addresses, one deadline, cancellation.
 │   │   │   ├── Bridge-FilesystemStat.swift   # Capacity, volume and filesystem name, flags: raw filesystem queries.
+│   │   │   ├── Bridge-Inspection.swift       # What the server tells about an item that libsmb2 has no function for: effective access, canonical path.
 │   │   │   ├── Bridge-Links.swift            # Symlink read/create bridge calls.
 │   │   │   ├── Bridge-Locks.swift            # Byte-range lock bridge calls.
 │   │   │   ├── Bridge-Overlapped.swift       # Positional reads/writes and stats that share the connection in batches.
@@ -100,6 +101,7 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 │   │   ├── Bridge
 │   │   │   ├── ConnectionConfigurationTests.swift # Context configuration unit tests.
 │   │   │   ├── ConnectTests.swift        # Deadline, cancellation, and address fallback of connects, against local listeners.
+│   │   │   ├── CreateContextTests.swift  # The contexts of an open and of its answer, as they travel.
 │   │   │   ├── FilesystemStatDecodingTests.swift # Filesystem information replies and what SMBFilesystemStat makes of them.
 │   │   │   ├── ReplyReaderTests.swift    # Fields of a reply, and those past its end.
 │   │   │   ├── SecurityDescriptorCodingTests.swift # Security descriptors as they travel.
@@ -144,6 +146,8 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 │       │   ├── SMBConnectionFileTests.swift  # File convenience public API tests.
 │       │   ├── SMBConnectionTransferTests.swift # Upload/download convenience public API tests.
 │       │   ├── SMBFilesystemStatIntegrationTests.swift # filesystemStat values, paths, dialects, sealing.
+│       │   ├── SMBInspectionTests.swift      # accessRights and canonicalPath.
+│       │   ├── SMBSecurityTests.swift        # Security descriptors: reading, setting, setting back.
 │       │   ├── SMBFileLockTests.swift        # File byte-range lock public API tests.
 │       │   ├── SMBFileOpLockTests.swift      # File oplock/lease public API tests.
 │       │   ├── SMBNotifyTests.swift          # Notification public API and integration tests.
@@ -194,6 +198,8 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 - `Bridge.Compound` (`Bridge-Compound.swift`) is how to send what libsmb2's high-level functions cannot express: it opens an item with the raw commands, adds requests that act on it, and closes it, in one round trip. Each request returns an `Answer`, read once the compound has finished. A compound that only asks goes through `Bridge.ask`, so it overlaps its neighbours; one that changes something runs alone, with `perform` and `run()`. Do not write another set of callbacks for a new compound: add the request it lacks to `Compound`.
 - Replies to `Compound.query` are decoded in Swift, through `ReplyReader`, which checks every offset and length against the end of the reply. libsmb2 fails the whole connection when it cannot decode a reply, and some of its decoders reject what servers send: `FileFsAttributeInformation` under 20 bytes, so a filesystem name of up to three characters ("FAT", "UDF"; Samba's `fstype` sets it) would close the client. The compound therefore rewrites `info_type`/`file_info_class` of the created PDU, which libsmb2 only uses to pick the reply's decoder, to `FileStandardInformation` (it accepts any length), and reads the received bytes through `Bridge.Context.withReceivedOutputBuffer`. A merge from upstream that changes how `smb2->in` holds a reply (header, fixed part, variable part, from `header_iov`) must be checked against it.
 - Security descriptors (`Bridge-Security.swift`) are encoded and decoded in Swift. libsmb2's structures lose the control flags about inheritance and get the type of `ACCESS_DENIED_CALLBACK` wrong (`0x10` instead of `0x0A`). A list that is read and set back must stay the same: an entry of a kind SwiftSMB does not know keeps its bytes. `Compound.set` sends data already encoded, through libsmb2's passthrough mode, which is on only while that request is built.
+- An open can ask for more with `CreateContext`s, encoded and decoded in `Bridge-Compound.swift`: add the ones SwiftSMB needs to `CreateContext.Name`, and read the server's through `Compound.opened`.
+- `accessRights` asks with an `MxAc` context in an open that only reads attributes, never by opening with `MAXIMUM_ALLOWED`: that open fails when it conflicts with the sharing mode of another, and breaks its leases. Windows computes the answer from the access-control list of the item alone (MS-SMB2, Appendix A); libsmb2 drops the rights the share itself gives, which come with the tree connect.
 - `Bridge.statVFS` (`Bridge-FilesystemStat.swift`) does not use `smb2_statvfs`, which leaves the name length, flags and volume at 0 and reports the user's available blocks as the free ones. It queries `FULL_SIZE`, required, first, then `ATTRIBUTE` and `VOLUME`, optional. SMB has no file counts, so `SMBFilesystemStat` has none either.
 - Oplock and lease breaks: `Bridge.createContext` installs one break callback per context (`installOpLockBreakCallback`), found again through `smb2_set_opaque` because libsmb2's break callback carries no callback data. The callback runs on the context queue while libsmb2 services the context, so the `Context.opLockBreakHandler` it calls must return quickly and must not service the context. The connection's `SMBOpLockBreakRouter` routes a break to the file it names: a lease by its key, a classic oplock by its file ID.
 - Never let libsmb2 acknowledge a lease break: its automatic acknowledgement copies the notification's `ACK_REQUIRED` flag into the reserved Flags field, Samba refuses it, and the conflicting open waits for the server's 35-second break timeout. The callback always answers `SMB2_LEASE_STATE_NO_AUTO_ACK` and queues SwiftSMB's own acknowledgement (Flags 0) when nobody waits to acknowledge it. Breaks that do not require an acknowledgement get none. Classic oplock breaks are acknowledged by libsmb2, with the level the server asked for.

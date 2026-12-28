@@ -49,6 +49,65 @@ extension Bridge {
         let rawValue: UInt32
     }
 
+    /// Something an open asks for, or answers, besides the rest of its fields (MS-SMB2 2.2.13.2 and 2.2.14.2).
+    struct CreateContext: Equatable, Sendable {
+        /// The four letters that tell what the context is about.
+        enum Name: String, Sendable {
+            /// The rights the user has to the item.
+            case maximalAccess = "MxAc"
+        }
+
+        /// The bytes before the data: a header of 16 bytes, and the name, padded.
+        private static let dataOffset = 24
+
+        let name: Name
+        var data = Data()
+
+        /// Encodes `contexts` as a chain, each aligned to 8 bytes.
+        static func encode(_ contexts: [CreateContext]) -> Data {
+            var chain = Data()
+            for (index, context) in contexts.enumerated() {
+                let length = dataOffset + context.data.count
+                let paddedLength = (length + 7) & ~7
+                let isLast = index == contexts.count - 1
+                chain.appendLittleEndian(UInt32(isLast ? 0 : paddedLength))
+                chain.appendLittleEndian(UInt16(16))
+                chain.appendLittleEndian(UInt16(4))
+                chain.appendLittleEndian(UInt16(0))
+                chain.appendLittleEndian(UInt16(context.data.isEmpty ? 0 : dataOffset))
+                chain.appendLittleEndian(UInt32(context.data.count))
+                chain.append(contentsOf: context.name.rawValue.utf8)
+                chain.appendLittleEndian(UInt32(0))
+                chain.append(context.data)
+                chain.append(Data(count: isLast ? 0 : paddedLength - length))
+            }
+            return chain
+        }
+
+        /// Decodes the contexts of a reply, leaving out those SwiftSMB does not know.
+        static func decode(_ reply: ReplyReader) throws -> [CreateContext] {
+            var contexts: [CreateContext] = []
+            var offset = 0
+            while offset < reply.count {
+                let nextOffset = try reply.length(at: offset)
+                let nameBytes = try reply.bytes(
+                    at: offset + Int(reply.integer(at: offset + 4, as: UInt16.self)),
+                    count: Int(reply.integer(at: offset + 6, as: UInt16.self))
+                )
+                let data = try reply.bytes(
+                    at: offset + Int(reply.integer(at: offset + 10, as: UInt16.self)),
+                    count: reply.length(at: offset + 12)
+                )
+                if let name = Name(rawValue: String(decoding: nameBytes, as: UTF8.self)) {
+                    contexts.append(CreateContext(name: name, data: Data(data)))
+                }
+                guard nextOffset > 0 else { break }
+                offset += nextOffset
+            }
+            return contexts
+        }
+    }
+
     /// What a compound opens, and how.
     struct OpenRequest: Equatable, Sendable {
         var path: String
@@ -56,6 +115,17 @@ extension Bridge {
         var sharing: ShareAccess = .all
         var disposition: CreateDisposition = .openExisting
         var options: CreateOptions = []
+        var contexts: [CreateContext] = []
+    }
+
+    /// What the server answered to an open (MS-SMB2 2.2.14).
+    struct OpenReply: Equatable, Sendable {
+        let contexts: [CreateContext]
+
+        /// The data of the context named `name`, or `nil` when the server sent none.
+        func data(of name: CreateContext.Name) -> Data? {
+            contexts.first { $0.name == name }?.data
+        }
     }
 
     // MARK: - Information Classes
@@ -63,6 +133,7 @@ extension Bridge {
     /// The file information classes a compound can query or set (MS-FSCC 2.4).
     enum FileInformation: UInt8, Equatable, Sendable {
         case basic = 0x04
+        case normalizedName = 0x30
     }
 
     /// The parts of a security descriptor to query or set (MS-SMB2 2.2.37).
@@ -111,8 +182,7 @@ extension Bridge {
     /// Requests about one item that are sent together and answered in one round trip.
     ///
     /// Build it on the context queue: the initializer opens the item, and each method adds a request that acts on it
-    /// and
-    /// returns its ``Answer``. Then either ``run()`` it, alone on the queue, or ``send(completion:)`` it from an
+    /// and returns its ``Answer``. Then either ``run()`` it, alone on the queue, or ``send(completion:)`` it from an
     /// overlapped request, and read the answers once it has finished. A compound that is dropped before that frees what
     /// it built.
     ///
@@ -149,6 +219,9 @@ extension Bridge {
             }
         }
 
+        /// What the server answered to the open.
+        let opened: Answer<OpenReply>
+
         private let context: Context
         /// The operation reported in the errors.
         private let operation: String
@@ -163,6 +236,7 @@ extension Bridge {
         init(context: Context, operation: String, opening open: OpenRequest) throws {
             self.context = context
             self.operation = operation
+            opened = Answer(operation: operation)
 
             var request = smb2_create_request()
             request.requested_oplock_level = UInt8(SMB2_OPLOCK_LEVEL_NONE)
@@ -171,14 +245,29 @@ extension Bridge {
             request.share_access = open.sharing.rawValue
             request.create_disposition = open.disposition.rawValue
             request.create_options = open.options.rawValue
-            _ = try append { callback, callbackData in
-                // libsmb2 encodes the path, with `\` between its components, before the command is returned.
+            var contexts = CreateContext.encode(open.contexts)
+            try append(opened) { callback, callbackData in
+                // libsmb2 copies the contexts and encodes the path, with `\` between its components, before the command
+                // is returned.
                 open.path.withCString { path in
-                    request.name = path
-                    return smb2_cmd_create_async(context.raw, &request, callback, callbackData)
+                    contexts.withUnsafeMutableBytes { contexts in
+                        request.name = path
+                        request.create_context = contexts.baseAddress?.assumingMemoryBound(to: UInt8.self)
+                        request.create_context_length = UInt32(contexts.count)
+                        return smb2_cmd_create_async(context.raw, &request, callback, callbackData)
+                    }
                 }
-            } receive: { status, _ in
-                guard status == .success else { throw SMBError.fromStatus(status, operation: operation) }
+            } receive: { status, commandData in
+                guard status == .success, let commandData else {
+                    throw SMBError.fromStatus(status, operation: operation)
+                }
+                let reply = commandData.assumingMemoryBound(to: smb2_create_reply.self).pointee
+                // libsmb2 checked that the contexts are inside the reply.
+                let contexts = UnsafeRawBufferPointer(
+                    start: reply.create_context,
+                    count: reply.create_context == nil ? 0 : Int(reply.create_context_length)
+                )
+                return try OpenReply(contexts: CreateContext.decode(ReplyReader(contexts, operation: operation)))
             }
         }
 
@@ -194,17 +283,15 @@ extension Bridge {
         /// is empty when the server has nothing to report.
         ///
         /// libsmb2 takes a reply it cannot decode for a broken connection, and its decoders are strict where servers
-        /// are
-        /// not: it rejects a `FileFsAttributeInformation` of less than 20 bytes, which is what a filesystem with a name
-        /// of up to three characters ("FAT", "UDF") gives. So libsmb2 is told to decode every reply as
+        /// are not: it rejects a `FileFsAttributeInformation` of less than 20 bytes, which is what a filesystem with a
+        /// name of up to three characters ("FAT", "UDF") gives. So libsmb2 is told to decode every reply as
         /// `FileStandardInformation`, which accepts any length, and `decode` gets the bytes received instead. The
         /// request is already encoded by then, so the server still gets the right class.
         ///
         /// - Parameters:
         ///   - maximumLength: The most bytes the server may answer with, up to 64 KiB.
         ///   - acceptsPartialReply: Whether a reply cut at `maximumLength` is as good as a whole one. Otherwise it is
-        /// an
-        /// error.
+        /// an error.
         func query<Value>(
             _ information: InformationClass,
             maximumLength: Int = 4096,
@@ -218,7 +305,8 @@ extension Bridge {
             request.additional_information = information.additionalInformation
             request.output_buffer_length = UInt32(maximumLength)
             request.file_id = FileID.allOnes.raw
-            return try append(isRequired: isRequired) { callback, callbackData in
+            let answer = Answer<Value>(operation: operation)
+            try append(answer, isRequired: isRequired) { callback, callbackData in
                 let pdu = smb2_cmd_query_info_async(context.raw, &request, callback, callbackData)
                 pdu?.pointee.info_type = UInt8(SMB2_0_INFO_FILE)
                 pdu?.pointee.file_info_class = UInt8(SMB2_FILE_STANDARD_INFORMATION)
@@ -236,6 +324,7 @@ extension Bridge {
                     count: Int(clamping: reply.output_buffer_length)
                 ) { try decode(ReplyReader($0, operation: operation)) }
             }
+            return answer
         }
 
         /// Sets an information class of the item to `data`, encoded as the server takes it.
@@ -246,7 +335,7 @@ extension Bridge {
             request.additional_information = information.additionalInformation
             request.buffer_length = UInt32(data.count)
             request.file_id = FileID.allOnes.raw
-            _ = try append { callback, callbackData in
+            try append(Answer<Void>(operation: operation)) { callback, callbackData in
                 // In passthrough mode libsmb2 copies the data as it is, instead of encoding a C structure of its own.
                 // Only the encoding of this request sees the mode.
                 smb2_set_passthrough(context.raw, 1)
@@ -264,18 +353,19 @@ extension Bridge {
         /// Closes the item. A failed close takes nothing from what the requests before it answered, so it is no error.
         func close() throws {
             var request = smb2_close_request(flags: 0, file_id: FileID.allOnes.raw)
-            _ = try append(isRequired: false) { callback, callbackData in
+            try append(Answer<Void>(operation: operation), isRequired: false) { callback, callbackData in
                 smb2_cmd_close_async(context.raw, &request, callback, callbackData)
             } receive: { _, _ in
             }
         }
 
+        /// Adds the request that `command` creates. `receive` turns its reply into `answer`.
         private func append<Value>(
+            _ answer: Answer<Value>,
             isRequired: Bool = true,
             creating command: (smb2_command_cb, UnsafeMutableRawPointer) -> UnsafeMutablePointer<smb2_pdu>?,
             receive: @escaping (SMBStatus, UnsafeMutableRawPointer?) throws -> Value
-        ) throws -> Answer<Value> {
-            let answer = Answer<Value>(operation: operation)
+        ) throws {
             let request = Request(compound: self) { status, commandData in
                 let result = Result { try receive(status, commandData) }
                 answer.result = result
@@ -293,18 +383,15 @@ extension Bridge {
             else {
                 head = pdu
             }
-            return answer
         }
 
         // MARK: Sending
 
         /// Queues the compound. `completion` runs on the context queue after the last reply, with the error the
-        /// compound
-        /// failed with, or `nil`.
+        /// compound failed with, or `nil`.
         ///
         /// libsmb2 calls the callback of every request exactly once, also when it expires or the context is destroyed,
-        /// so
-        /// `completion` always runs. The compound keeps itself alive until then.
+        /// so `completion` always runs. The compound keeps itself alive until then.
         func send(completion: @escaping (any Error?) -> Void) {
             guard let head else { return }
             self.head = nil

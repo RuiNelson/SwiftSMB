@@ -232,7 +232,9 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
     }
 
     func attributes(path _: String) async throws -> SMBFileAttributes { [] }
+    func canonicalPath(path: String) async throws -> String { path }
     func securityDescriptor(path _: String) async throws -> SMBSecurityDescriptor { SMBSecurityDescriptor() }
+    func accessRights(path _: String) async throws -> SMBSecurityDescriptor.AccessMask { [.readData, .writeData] }
     func filesystemStat(path _: String) async throws -> SMBFilesystemStat {
         SMBFilesystemStat(blockSize: 4096, blocks: 100, freeBlocks: 10, flags: [.hardLinks], volumeName: "Double")
     }

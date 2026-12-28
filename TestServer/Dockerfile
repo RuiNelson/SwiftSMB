@@ -146,7 +146,10 @@ RUN cd /shares && \
     printf 'deleted since' > "windows-snapshots/@GMT-2026.01.02-03.04.05/Reports/deleted.txt" && \
     mkdir -p windows/Reports && \
     printf 'as of now' > windows/report.txt && \
-    chown -R smbuser:smbuser windows windows-snapshots
+    chown -R smbuser:smbuser windows windows-snapshots && \
+    mkdir windows/Locked && \
+    printf 'secret' > windows/Locked/secret.txt && \
+    chmod 700 windows/Locked
 
 EXPOSE 445
 

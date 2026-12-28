@@ -148,8 +148,7 @@ public struct SMBSecurityDescriptor: Equatable, Hashable, Sendable {
         /// The effect of an access-control entry.
         ///
         /// Windows defines more kinds than the ones named here. An entry of another kind keeps its ``rawValue``, the
-        /// type
-        /// of the entry in [MS-DTYP] 2.4.4.1.
+        /// type of the entry in [MS-DTYP] 2.4.4.1.
         public struct Kind: RawRepresentable, Equatable, Hashable, Sendable {
             /// The type of the entry, as the server sends it.
             public let rawValue: UInt8
@@ -201,8 +200,7 @@ public struct SMBSecurityDescriptor: Equatable, Hashable, Sendable {
         public let kind: Kind
 
         /// What an entry read from the server has between its mask and its trustee, which only entries about the
-        /// objects
-        /// of a directory service do. Kept so that the entry can be sent back.
+        /// objects of a directory service do. Kept so that the entry can be sent back.
         private let objectData: Data
 
         /// Inheritance and auditing flags.

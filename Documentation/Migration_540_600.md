@@ -482,6 +482,9 @@ and you relied on `close()` to free the budget, call `removeAll()`.
 - `SMBClient.listDirectory(path:recursive:)` supports recursive directory traversal, and `SMBDirectoryEntry.path`
   reports each entry's share-relative path.
 - `SMBClient.statFile(path:)` and `SMBClient.statDirectory(path:)` check for a file or directory specifically.
+- `SMBClient.securityDescriptor(path:)` reads the owner, the group and the access-control list of an item, and
+  `accessRights(path:)` returns what the user may do with it.
+- `SMBClient.canonicalPath(path:)` returns a path the way the server stores it.
 - `SMBClient.upload` and `SMBClient.download` can be called without a progress closure.
 - `SMBDirectory` conforms to `Identifiable` and `AsyncSequence`.
 - `SMBLocation` conforms to `ExpressibleByStringLiteral` and `LosslessStringConvertible`.

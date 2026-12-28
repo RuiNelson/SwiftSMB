@@ -62,6 +62,7 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 - ``stat(path:)``
 - ``statFile(path:)``
 - ``statDirectory(path:)``
+- ``canonicalPath(path:)``
 - ``filesystemStat(path:)``
 
 ### Creating, renaming, and deleting
@@ -111,6 +112,7 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 - ``attributes(path:)``
 - ``changeAttributes(path:_:)``
 - ``changeDate(path:creation:modification:change:access:)``
+- ``accessRights(path:)``
 - ``securityDescriptor(path:)``
 - ``setSecurityDescriptor(_:path:)``
 

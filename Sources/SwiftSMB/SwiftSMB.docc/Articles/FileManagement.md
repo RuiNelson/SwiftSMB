@@ -201,9 +201,14 @@ if let list = try await connection.securityDescriptor(path: path).discretionaryA
         accessMask: [.readData, .readAttributes, .readControl],
         trustee: .everyone
     )
+    // Windows wants the entries of the item itself before the ones it inherited.
+    let firstInherited = list.entries.firstIndex { $0.flags.contains(.inherited) } ?? list.entries.endIndex
+    var entries = list.entries
+    entries.insert(readers, at: firstInherited)
+
     let extended = SMBSecurityDescriptor.AccessControlList(
         revision: list.revision,
-        entries: list.entries + [readers],
+        entries: entries,
         isProtected: list.isProtected,
         isAutoInherited: list.isAutoInherited
     )
@@ -216,6 +221,18 @@ if let list = try await connection.securityDescriptor(path: path).discretionaryA
 
 An empty access-control list installs an empty DACL and therefore denies access; it does not leave the existing DACL
 unchanged. The authenticated user must have permission to change the requested owner, group, or DACL fields.
+
+### Checking what the user may do
+
+A list speaks of users and groups, so it does not say by itself what the user you connected as may do.
+``SMBClient/accessRights(path:)`` has the server work that out:
+
+```swift
+let rights = try await connection.accessRights(path: "Shared/report.pdf")
+if rights.contains(.writeData) {
+    print("Anna can change the report")
+}
+```
 
 ## Checking whether a path exists and reading metadata
 
@@ -247,6 +264,15 @@ Use ``SMBClient/statFile(path:)`` or ``SMBClient/statDirectory(path:)`` when you
 directory (each returns `nil` when the path is missing or has another type).
 
 Timestamps, Windows attributes, and node types are covered in <doc:FileProperties>.
+
+Servers usually find an item whatever the case of its path. ``SMBClient/canonicalPath(path:)`` returns the path as the
+server stores it, for example to show it, or to compare it with others:
+
+```swift
+let path = try await connection.canonicalPath(path: "ANNA/INBOX") // "Anna/Inbox"
+```
+
+Not every server can tell: one that cannot makes the call throw ``SMBStatus/notSupported``.
 
 ## Truncating a file
 

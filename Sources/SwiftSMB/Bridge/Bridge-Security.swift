@@ -4,8 +4,8 @@
 import Foundation
 
 // Security descriptors are encoded and decoded here instead of by libsmb2, whose structures lose what a descriptor
-// needs
-// to be read, changed and sent back: the flags that say how the list inherits, and the data of conditional entries.
+// needs to be read, changed and sent back: the flags that say how the list inherits, and the data of conditional
+// entries.
 
 extension Bridge {
     // MARK: - Types
@@ -233,8 +233,7 @@ extension Bridge.AccessControlEntry {
     }
 
     /// The flags and object types of an entry about the objects of a directory service (MS-DTYP 2.4.4.3), or nothing
-    /// for
-    /// any other kind.
+    /// for any other kind.
     private static func objectData(of entry: Bridge.ReplyReader, kind: UInt8) throws -> Data {
         switch kind {
         case 0x05 ... 0x08, 0x0B, 0x0C, 0x0F, 0x10:
