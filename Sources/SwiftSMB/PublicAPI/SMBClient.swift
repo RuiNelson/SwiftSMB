@@ -269,7 +269,8 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
 
     /// The round-trip time of an SMB echo request, in seconds.
     ///
-    /// Each access sends a request, so it also tells whether the server still answers.
+    /// Each access sends a request, so it also tells whether the server still answers. The time that the request waits
+    /// for other operations on the connection does not count.
     ///
     /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError`` if the echo
     /// request fails.
@@ -277,10 +278,17 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
         get async throws {
             try await self.withOperation {
                 let context = try requireContext()
-                let start = DispatchTime.now()
-                try await Bridge.echo(context: context)
-                let end = DispatchTime.now()
-                return Double(end.uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000_000
+                let times = Protected(
+                    (start: UInt64(0), end: UInt64(0)),
+                    label: "com.ruinelson.SwiftSMB.SMBClient.latency"
+                )
+                try await Bridge.echo(
+                    context: context,
+                    onStart: { times.withLock { $0.start = DispatchTime.now().uptimeNanoseconds } },
+                    onFinish: { _ in times.withLock { $0.end = DispatchTime.now().uptimeNanoseconds } }
+                )
+                let (start, end) = times.current
+                return TimeInterval(end - start) / 1_000_000_000
             }
         }
     }

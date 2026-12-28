@@ -7,6 +7,14 @@ struct SMBConcurrencyTests {
     /// Connections run on their own queues, so many connects overlap. With a timeout of 0, `smb2_connect_share` failed
     /// a connect whose TCP handshake crossed a wall-clock second boundary, with "Timeout expired and no connection
     /// exists"; `Bridge._connectShare` has a monotonic deadline of its own.
+    @Test("the latency leaves out the wait for other operations")
+    func latencyOfABusyConnection() async throws {
+        let connection = try await windowsShareConnection(share: TestShare.private)
+        defer { try? await connection.close() }
+        try connection.requireContext().enqueue { Thread.sleep(forTimeInterval: 1) }
+        #expect(try await connection.latency < 0.9)
+    }
+
     @Test("many concurrent connects with the default configuration succeed")
     func manyConcurrentConnectsWithDefaultConfigurationSucceed() async throws {
         for _ in 0 ..< 4 {
