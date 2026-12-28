@@ -696,11 +696,14 @@ public extension SMBDirectory {
 }
 
 /// Components parsed from an SMB URL, such as `smb://DOMAIN;user@server:445/share/path`.
+///
+/// The domain, the user, the share and the path are given without the percent escapes of the URL: `My%20Files` is
+/// `My Files`. One with a `%` that starts no escape is taken as it is.
 public struct SMBURL: Equatable, Hashable, Sendable {
     /// The server location, carrying host, optional port, and optional domain.
     public let location: SMBLocation
 
-    /// The user component, if present.
+    /// The user component, if present. A password after it in the URL is left out.
     public let user: String?
 
     /// The share component.
@@ -716,17 +719,25 @@ public struct SMBURL: Equatable, Hashable, Sendable {
     public init(_ string: String) throws {
         try SMBPathValidation.validateCString(string, operation: "SMBURL.init")
         let bridgeValue = try Bridge.parseURL(string)
-        try SMBPathValidation.validateShareName(bridgeValue.share, operation: "SMBURL.init")
-        if let path = bridgeValue.path {
+        func decoded(_ component: String) throws -> String {
+            let decoded = component.removingPercentEncoding ?? component
+            try SMBPathValidation.validateCString(decoded, operation: "SMBURL.init")
+            return decoded
+        }
+        share = try decoded(bridgeValue.share)
+        path = try bridgeValue.path.map(decoded)
+        // The colon is looked for before an escaped one becomes like it.
+        user = try bridgeValue.user.map { user in
+            try decoded(String(Substring(user.utf8.prefix { $0 != UInt8(ascii: ":") })))
+        }
+        try SMBPathValidation.validateShareName(share, operation: "SMBURL.init")
+        if let path {
             try SMBPathValidation.validatePath(path, operation: "SMBURL.init", allowRoot: true, validation: .smb)
         }
         var parsedLocation = SMBLocation(bridgeValue.server) ?? SMBLocation(host: bridgeValue.server)
         if let domain = bridgeValue.domain {
-            parsedLocation.domain = domain
+            parsedLocation.domain = try decoded(domain)
         }
         location = parsedLocation
-        user = bridgeValue.user
-        share = bridgeValue.share
-        path = bridgeValue.path
     }
 }
