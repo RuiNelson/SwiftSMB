@@ -19,7 +19,10 @@ enum CachePath {
     /// `path` relative to the share root, with `\` taken as a separator, as the server takes it, and `.` and `..`
     /// resolved. `..` never climbs above the share root.
     static func normalize(_ path: String) -> String {
-        let separated = path.contains("\\") ? path.replacingOccurrences(of: "\\", with: "/") : path
+        let backslash = UInt8(ascii: "\\")
+        let separated = path.utf8.contains(backslash)
+            ? String(decoding: path.utf8.map { $0 == backslash ? UInt8(ascii: "/") : $0 }, as: UTF8.self)
+            : path
         return ("/" + separated).pathComponents.path
     }
 
@@ -38,7 +41,8 @@ enum CachePath {
 
     /// `name` inside the directory `directory`, or `nil` when `name` does not name an entry of its own.
     static func child(_ name: String, of directory: String) -> String? {
-        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\\") else {
+        guard !name.isEmpty, name != ".", name != "..",
+              !name.utf8.contains(UInt8(ascii: "/")), !name.utf8.contains(UInt8(ascii: "\\")) else {
             return nil
         }
         return directory.isEmpty ? name : directory + "/" + name
@@ -136,7 +140,9 @@ enum CachePath {
     private static let percent = UInt8(ascii: "%")
 
     private static func components(of path: String) -> [Substring] {
-        path.isEmpty ? [] : path.split(separator: "/", omittingEmptySubsequences: false)
+        // Byte by byte: a separator before a combining mark is part of one `Character` with it.
+        path.isEmpty ? [] : path.utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false)
+            .map(Substring.init)
     }
 
     /// `path` with every scalar that has a one-scalar uppercase mapping replaced by it.
