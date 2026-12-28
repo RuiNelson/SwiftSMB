@@ -611,8 +611,8 @@ extension Bridge {
             try append(Answer<Void>(operation: operation), isRequired: false) { callback, callbackData in
                 smb2_cmd_close_async(context.raw, &request, callback, callbackData)
             } receive: { [unowned self] status, _ in
-                // These come from libsmb2: the connection is gone, or as good as gone.
-                if [.success, .shutdown, .cancelled, .ioTimeout].contains(status) {
+                // The last two come from libsmb2, about a connection that does not answer.
+                if [.success, .cancelled, .ioTimeout].contains(status) {
                     openedFileID = nil
                 }
             }
@@ -713,6 +713,10 @@ extension Bridge {
             }
             catch {
                 failure = failure ?? error
+            }
+            if status == .shutdown {
+                // The context is being destroyed, and takes no more requests.
+                openedFileID = nil
             }
             unansweredCount -= 1
             guard unansweredCount == 0 else { return }
