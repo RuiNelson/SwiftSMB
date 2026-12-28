@@ -1,3 +1,6 @@
+#if canImport(Android)
+    import Android
+#endif
 import Foundation
 
 // Listing directories. libsmb2's own listing hands over nothing before it has read the whole directory, one request of

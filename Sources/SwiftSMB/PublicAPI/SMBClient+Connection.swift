@@ -1,3 +1,6 @@
+#if canImport(Android)
+    import Android
+#endif
 import Foundation
 
 public extension SMBClient {
@@ -107,7 +110,7 @@ public extension SMBClient {
             // libsmb2 only accepts a dialect that it offered, and it offers only these.
             guard let dialect = SMBConfiguration.Dialect(rawValue: revision.rawValue) else {
                 throw SMBError.posix(
-                    code: POSIXErrorCode.EPROTONOSUPPORT.rawValue,
+                    code: EPROTONOSUPPORT,
                     operation: "smb2_connect_share",
                     message: "The server negotiated \(revision), which SwiftSMB does not support"
                 )

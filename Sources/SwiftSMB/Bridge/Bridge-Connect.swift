@@ -388,7 +388,7 @@ extension Bridge {
             message = "The server negotiated \(negotiated), but the configuration requires \(requirement)"
         }
         return .posix(
-            code: POSIXErrorCode.EPROTONOSUPPORT.rawValue,
+            code: EPROTONOSUPPORT,
             operation: connectOperation,
             message: message
         )

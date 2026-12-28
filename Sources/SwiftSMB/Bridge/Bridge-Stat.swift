@@ -1,3 +1,6 @@
+#if canImport(Android)
+    import Android
+#endif
 import Foundation
 import SMB2
 import SMB2.Raw

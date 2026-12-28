@@ -2,6 +2,9 @@
 import Foundation
 import SMB2
 import Testing
+#if canImport(Android)
+    import Android
+#endif
 
 // MARK: - Context configuration (no server required)
 
@@ -122,7 +125,7 @@ struct ContextConfigurationTests {
             error(.exact(.smb3_00), negotiated: .smb3_11),
         ]
         for error in unsupported {
-            #expect(error?.posixCode == POSIXErrorCode.EPROTONOSUPPORT.rawValue)
+            #expect(error?.posixCode == EPROTONOSUPPORT)
             #expect(error?.operation == "smb2_connect_share")
         }
 
