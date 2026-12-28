@@ -39,9 +39,8 @@ extension Bridge {
             protectedIsClosing.current = true
         }
 
-        /// Open local C allocations owned by this context. Confined to `queue`.
+        /// Open files, which have a C allocation owned by this context. Confined to `queue`.
         var fileHandles: [ObjectIdentifier: FileHandle] = [:]
-        var directoryHandles: [ObjectIdentifier: DirectoryHandle] = [:]
 
         /// Receives the oplock and lease breaks the server sends. Confined to `queue`.
         var opLockBreakHandler: OpLockBreakHandler?
@@ -331,57 +330,6 @@ extension Bridge {
         static let reparsePoint = FileAttributes(rawValue: 0x0000_0400)
     }
 
-    /// A timestamp for `smb2_set_basic_info`, in the `smb2_timeval` form libsmb2 takes.
-    struct BasicInfoTime: Sendable {
-        /// The timestamp as libsmb2 takes it.
-        let timeval: smb2_timeval
-
-        /// Leaves the timestamp unchanged.
-        ///
-        /// libsmb2 treats `tv_sec == 0xffffffff && tv_usec == 0xffffffff` as "leave unchanged". C converts both sides
-        /// to the wider type, so the fields must hold 4294967295 when they are 64-bit and -1 (the same bits) when they
-        /// are 32-bit, as on arm64_32.
-        static let unchanged = BasicInfoTime(timeval: smb2_timeval(
-            tv_sec: time_t(truncatingIfNeeded: UInt32.max),
-            tv_usec: CLong(truncatingIfNeeded: UInt32.max)
-        ))
-
-        private init(timeval: smb2_timeval) {
-            self.timeval = timeval
-        }
-
-        /// Converts a date without trapping; `nil` leaves the timestamp unchanged.
-        ///
-        /// - Throws: ``SMBError/posix(code:operation:message:)`` with `EINVAL` if the date is not finite or is outside
-        /// what an SMB file time can hold.
-        init(date: Date?) throws {
-            guard let date else {
-                self = .unchanged
-                return
-            }
-            let interval = date.timeIntervalSince1970
-            let maximumInterval = Double(UInt64.max) / 10_000_000 - 11_644_473_600
-            guard interval.isFinite,
-                  interval > -11_644_473_600,
-                  interval < maximumInterval,
-                  let seconds = time_t(exactly: interval.rounded(.down)) else {
-                throw SMBError.posix(
-                    code: POSIXErrorCode.EINVAL.rawValue,
-                    operation: "smb2_set_basic_info",
-                    message: "Timestamp cannot be represented as an SMB file time"
-                )
-            }
-            let microseconds = CLong((interval - Double(seconds)) * 1_000_000)
-            if seconds == 0, microseconds == 0 {
-                // libsmb2 interprets an all-zero timeval as "leave unchanged". An equivalent nonzero representation
-                // allows an explicit Unix epoch timestamp to be written instead of silently skipping it.
-                timeval = smb2_timeval(tv_sec: -1, tv_usec: 1_000_000)
-                return
-            }
-            timeval = smb2_timeval(tv_sec: seconds, tv_usec: microseconds)
-        }
-    }
-
     enum OpLockLevel: UInt8, Equatable, Sendable {
         case none = 0x00
         case levelII = 0x01
@@ -396,28 +344,6 @@ extension Bridge {
         static let readCaching = LeaseState(rawValue: 0x01)
         static let handleCaching = LeaseState(rawValue: 0x02)
         static let writeCaching = LeaseState(rawValue: 0x04)
-    }
-
-    /// A directory handle whose liveness is confined to its context queue.
-    final class DirectoryHandle: @unchecked Sendable {
-        private var raw: UnsafeMutablePointer<smb2dir>?
-
-        init(raw: UnsafeMutablePointer<smb2dir>) {
-            self.raw = raw
-        }
-
-        func requireRaw() throws -> UnsafeMutablePointer<smb2dir> {
-            guard let raw else {
-                throw SMBMisuseError.directoryUsedAfterClosing
-            }
-            return raw
-        }
-
-        /// Marks the handle closed before its C storage can be freed. Must run on the context queue.
-        func takeRaw() -> UnsafeMutablePointer<smb2dir>? {
-            defer { raw = nil }
-            return raw
-        }
     }
 
     enum ShareEnumerationLevel: Equatable, Sendable {
@@ -522,38 +448,6 @@ extension Bridge {
         }
     }
 
-    enum NodeType: Equatable, Sendable {
-        case file
-        case directory
-        case link
-        case fifo
-        case characterDevice
-        case blockDevice
-        case socket
-        case unknown(UInt32)
-
-        init(rawValue: UInt32) {
-            switch rawValue {
-            case UInt32(SMB2_TYPE_FILE):
-                self = .file
-            case UInt32(SMB2_TYPE_DIRECTORY):
-                self = .directory
-            case UInt32(SMB2_TYPE_LINK):
-                self = .link
-            case UInt32(SMB2_TYPE_FIFO):
-                self = .fifo
-            case UInt32(SMB2_TYPE_CHARDEV):
-                self = .characterDevice
-            case UInt32(SMB2_TYPE_BLOCKDEV):
-                self = .blockDevice
-            case UInt32(SMB2_TYPE_SOCKET):
-                self = .socket
-            default:
-                self = .unknown(rawValue)
-            }
-        }
-    }
-
     /// The version of the libsmb2 library linked into the process, from `smb2_get_libsmb2Version`.
     struct LibraryVersion: Equatable, Sendable {
         let major: UInt8
@@ -564,42 +458,6 @@ extension Bridge {
             major = version.major_version
             minor = version.minor_version
             patch = version.patch_version
-        }
-    }
-
-    /// A `smb2_stat_64`. Since libsmb2 7.0.0 the seconds fields hold a signed `time_t` (negative before 1970) in their
-    /// `uint64_t` storage, so they are read back as `Int64` bit patterns.
-    struct Stat: Equatable, Sendable {
-        let type: NodeType
-        let linkCount: UInt32
-        let inode: UInt64
-        let size: FileSize
-        let accessTime: Int64
-        let accessTimeNanoseconds: UInt64
-        let modificationTime: Int64
-        let modificationTimeNanoseconds: UInt64
-        let changeTime: Int64
-        let changeTimeNanoseconds: UInt64
-        let birthTime: Int64
-        let birthTimeNanoseconds: UInt64
-        let attributes: FileAttributes
-        let reparseTag: UInt32
-
-        init(_ stat: smb2_stat_64) {
-            type = NodeType(rawValue: stat.smb2_type)
-            linkCount = stat.smb2_nlink
-            inode = stat.smb2_ino
-            size = stat.smb2_size
-            accessTime = Int64(bitPattern: stat.smb2_atime)
-            accessTimeNanoseconds = stat.smb2_atime_nsec
-            modificationTime = Int64(bitPattern: stat.smb2_mtime)
-            modificationTimeNanoseconds = stat.smb2_mtime_nsec
-            changeTime = Int64(bitPattern: stat.smb2_ctime)
-            changeTimeNanoseconds = stat.smb2_ctime_nsec
-            birthTime = Int64(bitPattern: stat.smb2_btime)
-            birthTimeNanoseconds = stat.smb2_btime_nsec
-            attributes = FileAttributes(rawValue: stat.smb2_attributes)
-            reparseTag = stat.smb2_reparse_tag
         }
     }
 
@@ -638,16 +496,6 @@ extension Bridge {
             maximumNameLength = attributes?.maximumNameLength ?? 0
             volumeName = volume?.volumeName
             filesystemName = attributes?.filesystemName
-        }
-    }
-
-    struct DirectoryEntry: Equatable, Sendable {
-        let name: String
-        let stat: Stat
-
-        init(_ entry: smb2dirent) {
-            name = entry.name.map(String.init(cString:)) ?? ""
-            stat = Stat(entry.st)
         }
     }
 

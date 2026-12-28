@@ -489,14 +489,14 @@ struct StatDetailTests {
     @Test("stat has positive access time") func statHasPositiveAccessTime() async throws {
         try await withPublicShare { ctx in
             let stat = try await Bridge.fileStatistics(context: ctx, path: TestContent.helloPath)
-            #expect(stat.accessTime > 0)
+            #expect(stat.accessTime.seconds > 0)
         }
     }
 
     @Test("stat has positive modification time") func statHasPositiveModificationTime() async throws {
         try await withPublicShare { ctx in
             let stat = try await Bridge.fileStatistics(context: ctx, path: TestContent.helloPath)
-            #expect(stat.modificationTime > 0)
+            #expect(stat.modificationTime.seconds > 0)
         }
     }
 
@@ -653,7 +653,7 @@ struct SetBasicInfoTests {
             try await Bridge.setStats(context: ctx, path: path, lastWriteTime: newTime)
 
             let stat = try await Bridge.fileStatistics(context: ctx, path: path)
-            #expect(stat.modificationTime == UInt64(newTime.timeIntervalSince1970))
+            #expect(stat.modificationTime == Bridge.FileTime(newTime))
         }
     }
 
@@ -673,7 +673,7 @@ struct SetBasicInfoTests {
             try await Bridge.setStats(context: ctx, path: path, lastAccessTime: newTime)
 
             let stat = try await Bridge.fileStatistics(context: ctx, path: path)
-            #expect(stat.accessTime == UInt64(newTime.timeIntervalSince1970))
+            #expect(stat.accessTime == Bridge.FileTime(newTime))
         }
     }
 
@@ -693,7 +693,7 @@ struct SetBasicInfoTests {
             try await Bridge.setStats(context: ctx, path: path, creationTime: newTime)
 
             let stat = try await Bridge.fileStatistics(context: ctx, path: path)
-            #expect(stat.birthTime == UInt64(newTime.timeIntervalSince1970))
+            #expect(stat.creationTime == Bridge.FileTime(newTime))
         }
     }
 
@@ -724,10 +724,10 @@ struct SetBasicInfoTests {
             )
 
             let stat = try await Bridge.fileStatistics(context: ctx, path: path)
-            #expect(stat.accessTime == UInt64(access.timeIntervalSince1970))
-            #expect(stat.modificationTime == UInt64(write.timeIntervalSince1970))
+            #expect(stat.accessTime == Bridge.FileTime(access))
+            #expect(stat.modificationTime == Bridge.FileTime(write))
             // Samba reports change time as server-maintained metadata ctime.
-            #expect(stat.birthTime == UInt64(creation.timeIntervalSince1970))
+            #expect(stat.creationTime == Bridge.FileTime(creation))
         }
     }
 

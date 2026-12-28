@@ -103,6 +103,43 @@ extension Bridge {
         }
     }
 
+    /// An ``OverlappedRequest`` whose answer nobody waits for, so its failure goes unnoticed.
+    final class UnattendedRequest: OverlappedRequest, @unchecked Sendable {
+        typealias Submit = @Sendable (Context, _ completion: @escaping () -> Void) throws -> Void
+
+        private let submitBody: Submit
+        private(set) var isResolved = false
+
+        /// Creates a request that takes one credit. `submit` queues it, and calls the completion it gets once the
+        /// answer is here.
+        init(submit: @escaping Submit) {
+            submitBody = submit
+        }
+
+        var isWithdrawn: Bool {
+            false
+        }
+
+        func creditCharge(context _: Context) -> Int {
+            1
+        }
+
+        func submit(context: Context) throws {
+            try submitBody(context) { self.isResolved = true }
+        }
+
+        func fail(_: any Error) {
+            isResolved = true
+        }
+
+        func failWithClosedContext() {
+            isResolved = true
+        }
+
+        func overrideAnswer(with _: any Error) {
+        }
+    }
+
     /// Runs a request that may overlap its neighbours.
     ///
     /// - Parameters:
@@ -423,73 +460,6 @@ extension Bridge {
             smb2_queue_pdu(context.raw, pdu)
         }
     }
-
-    // MARK: - File Statistics
-
-    private final class StatState {
-        let call: OverlappedCall<Stat>
-        let context: Context
-        let operation: String
-        let pointer = UnsafeMutablePointer<smb2_stat_64>.allocate(capacity: 1)
-
-        init(call: OverlappedCall<Stat>, context: Context, operation: String) {
-            self.call = call
-            self.context = context
-            self.operation = operation
-            pointer.initialize(to: smb2_stat_64())
-        }
-
-        deinit {
-            pointer.deallocate()
-        }
-    }
-
-    private static let overlappedStatCallback: smb2_command_cb = { _, status, _, callbackData in
-        guard let callbackData else { return }
-        let state = Unmanaged<StatState>.fromOpaque(callbackData).takeRetainedValue()
-        guard status == 0 else {
-            // libsmb2 has just recorded this failure on the context; the next one must not find it there.
-            state.call.fail(SMBError.fromBridge(state.context, operation: state.operation, status: status))
-            state.context.clearError()
-            return
-        }
-        state.call.resolve(.success(Stat(state.pointer.pointee)))
-    }
-
-    private static func submitStat(
-        context: Context,
-        call: OverlappedCall<Stat>,
-        operation: String,
-        _ body: (UnsafeMutablePointer<smb2_stat_64>, UnsafeMutableRawPointer) -> Int32
-    ) throws {
-        let state = StatState(call: call, context: context, operation: operation)
-        let callbackData = Unmanaged.passRetained(state).toOpaque()
-        let status = body(state.pointer, callbackData)
-        guard status == 0 else {
-            Unmanaged<StatState>.fromOpaque(callbackData).release()
-            defer { context.clearError() }
-            throw SMBError.fromBridge(context, operation: operation, status: status)
-        }
-    }
-
-    /// Returns file statistics for an open file handle. Stats requested together overlap.
-    static func fileStatistics(context: Context, file: FileHandle) async throws -> Stat {
-        try await performOverlapped(context: context, pduCount: 2, isWithdrawable: false) { context, call in
-            let raw = try file.requireRaw()
-            try submitStat(context: context, call: call, operation: "smb2_fstat") {
-                smb2_fstat_async(context.raw, raw, $0, overlappedStatCallback, $1)
-            }
-        }
-    }
-
-    /// Returns file statistics for a path. Stats requested together overlap.
-    static func fileStatistics(context: Context, path: String) async throws -> Stat {
-        try await performOverlapped(context: context, pduCount: 4, isWithdrawable: false) { context, call in
-            try submitStat(context: context, call: call, operation: "smb2_stat") { pointer, data in
-                path.withCString { smb2_stat_async(context.raw, $0, pointer, overlappedStatCallback, data) }
-            }
-        }
-    }
 }
 
 // MARK: - Context Support
@@ -562,6 +532,20 @@ extension Bridge.Context {
     /// The largest payload the available credits pay for.
     fileprivate var payloadLimit: Int {
         max(availableCredits, 1) * Self.bytesPerCredit
+    }
+
+    /// The most bytes to ask for with each of `count` queries of a compound that share `credits`.
+    ///
+    /// Their answers come in one reply, and libsmb2 takes one that is much longer than a read or a write for a broken
+    /// connection.
+    func maximumQueryLength(count: Int, credits: Int) -> Int {
+        let charge = raw.pointee.supports_multi_credit != 0 ? max(credits / count, 1) : 1
+        let replyLength = max(raw.pointee.max_read_size, raw.pointee.max_write_size)
+        return min(
+            charge * Self.bytesPerCredit,
+            Int(clamping: raw.pointee.max_transact_size),
+            Int(clamping: replyLength) / count
+        )
     }
 
     /// The timeout of a request that `serve(_:context:)` times itself. libsmb2 never reaches it.

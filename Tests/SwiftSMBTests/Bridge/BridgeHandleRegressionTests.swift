@@ -8,12 +8,12 @@ struct BridgeHandleRegressionTests {
     func negativeDirectoryPositionsRejected() async throws {
         try await withPublicShare { context in
             let directory = try await Bridge.openDir(context: context, path: "")
-            defer { try? await Bridge.closeDir(context: context, directory: directory) }
-            #expect(try await Bridge.tellDir(context: context, directory: directory) == 0)
+            defer { await Bridge.closeDir(context: context, directory: directory) }
+            #expect(try directory.withState { $0.position } == 0)
             await #expect(throws: SMBError.self) {
                 try await Bridge.seekDir(context: context, directory: directory, location: -1)
             }
-            #expect(try await Bridge.tellDir(context: context, directory: directory) == 0)
+            #expect(try directory.withState { $0.position } == 0)
         }
     }
 
@@ -106,7 +106,7 @@ struct BridgeHandleRegressionTests {
             )
             try await Bridge.close(context: context, file: file)
             try await Bridge.setStats(context: context, path: path, lastWriteTime: Date(timeIntervalSince1970: 0))
-            #expect(try await Bridge.fileStatistics(context: context, path: path).modificationTime == 0)
+            #expect(try await Bridge.fileStatistics(context: context, path: path).modificationTime.seconds == 0)
         }
     }
 }

@@ -44,6 +44,12 @@ change that the compiler reports. The ones it cannot report are listed first —
   untrusted input.
 - **Cancelling a task interrupts a connection being established.** `SMBClient.init`, `fork()` and `listShares` throw
   `CancellationError` at once. They used to ignore the cancellation until the server answered or the timeout expired.
+- **Timestamps have all the digits of the server.** Servers count in units of 100 nanoseconds, and timestamps used to be
+  cut to the microsecond. A timestamp you stored with 5.4.0 can therefore differ from the one you now read for a file
+  that did not change. Compare those up to the microsecond (`nanoseconds / 1000`), or store them again.
+- **`SMBDirectory` reads its entries in parts, as you get to them.** `openDirectory` used to read the whole directory
+  before it returned. A file that is created or deleted while you iterate may now be among the entries or not, and an
+  error of the server can come from `readNext()`.
 - **`SMBConfiguration.timeout` bounds a connection as a whole.** Each step of the negotiation used to have the timeout to
   itself, so connecting could take several times as long. An address that does not answer no longer uses it up when the
   server's name has others: the next one is tried after a moment.

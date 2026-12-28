@@ -235,6 +235,9 @@ for try await entry in directory {
 }
 ```
 
+The entries come from the server in parts, as you get to them, so the first ones of a large directory don't wait for the
+last. A file that is created or deleted meanwhile may be among them or not.
+
 Or call ``SMBDirectory/readNext()`` one entry at a time, or ``SMBDirectory/readAll()`` to read all remaining entries at once:
 
 ```swift

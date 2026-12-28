@@ -1,6 +1,5 @@
 @testable import SwiftSMB
 import Foundation
-import SMB2
 import Testing
 
 // MARK: Paths
@@ -569,7 +568,7 @@ struct ReferenceCacheVersionEdgeTests {
                 CacheFuzz.entry(
                     "reparse",
                     CacheFuzz.stat(
-                        type: SMB2_TYPE_FILE,
+                        type: .file,
                         size: 1,
                         modificationTime: 5,
                         changeTime: nil,

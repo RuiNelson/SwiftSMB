@@ -1536,10 +1536,10 @@ private func directoryListsBothSpellings(
         }
     }
     catch {
-        try? await Bridge.closeDir(context: context, directory: directory)
+        await Bridge.closeDir(context: context, directory: directory)
         throw error
     }
-    try? await Bridge.closeDir(context: context, directory: directory)
+    await Bridge.closeDir(context: context, directory: directory)
     return listsSource && listsDestination
 }
 

@@ -86,49 +86,6 @@ struct SMBStatusSeverityTests {
     }
 }
 
-// MARK: - Bridge.SMB2NodeType
-
-struct SMB2NodeTypeTests {
-    // SMB2_TYPE_FILE = 0, SMB2_TYPE_DIRECTORY = 1, SMB2_TYPE_LINK = 2 (from libsmb2.h)
-
-    @Test("file from raw value") func fileFromRawValue() {
-        #expect(Bridge.NodeType(rawValue: 0) == .file)
-    }
-
-    @Test("directory from raw value") func directoryFromRawValue() {
-        #expect(Bridge.NodeType(rawValue: 1) == .directory)
-    }
-
-    @Test("link from raw value") func linkFromRawValue() {
-        #expect(Bridge.NodeType(rawValue: 2) == .link)
-    }
-
-    @Test("WSL special file types from raw value") func wslSpecialFileTypesFromRawValue() {
-        // SMB2_TYPE_FIFO = 3, SMB2_TYPE_CHARDEV = 4, SMB2_TYPE_BLOCKDEV = 5, SMB2_TYPE_SOCKET = 6
-        #expect(Bridge.NodeType(rawValue: 3) == .fifo)
-        #expect(Bridge.NodeType(rawValue: 4) == .characterDevice)
-        #expect(Bridge.NodeType(rawValue: 5) == .blockDevice)
-        #expect(Bridge.NodeType(rawValue: 6) == .socket)
-    }
-
-    @Test("public node type mirrors the bridge node type") func publicNodeTypeMirrorsBridge() {
-        #expect(SMBNodeType(Bridge.NodeType.fifo) == .fifo)
-        #expect(SMBNodeType(Bridge.NodeType.characterDevice) == .characterDevice)
-        #expect(SMBNodeType(Bridge.NodeType.blockDevice) == .blockDevice)
-        #expect(SMBNodeType(Bridge.NodeType.socket) == .socket)
-    }
-
-    @Test("unknown from unrecognized raw value") func unknownFromUnrecognizedRawValue() {
-        let raw: UInt32 = 99
-        switch Bridge.NodeType(rawValue: raw) {
-        case let .unknown(value):
-            #expect(value == raw)
-        default:
-            Issue.record("Expected .unknown for raw value \(raw)")
-        }
-    }
-}
-
 // MARK: - Bridge.SMB2ShareKind
 
 struct SMB2ShareKindTests {
@@ -907,10 +864,17 @@ struct SMBFilesystemStatTests {
 
 struct StatAttributesTests {
     private func makeStat(attributes: UInt32, reparseTag: UInt32) -> SMBStat {
-        var raw = smb2_stat_64()
-        raw.smb2_attributes = attributes
-        raw.smb2_reparse_tag = reparseTag
-        return .init(Bridge.Stat(raw))
+        let time = Bridge.FileTime(rawValue: 1)
+        return SMBStat(Bridge.Stat(
+            attributes: Bridge.FileAttributes(rawValue: attributes),
+            reparseTag: reparseTag,
+            inode: 1,
+            size: 0,
+            creationTime: time,
+            accessTime: time,
+            modificationTime: time,
+            changeTime: time
+        ))
     }
 
     @Test("attributes are copied from the raw stat") func attributesAreCopied() {
@@ -976,28 +940,5 @@ struct LinkTargetLookupTests {
     @Test("a target above the share root cannot be looked up") func escapesShareRoot() {
         #expect(lookup("../../x", from: "a/link") == nil)
         #expect(lookup("../x", from: "link") == nil)
-    }
-}
-
-// MARK: - SMBStat times before 1970
-
-@Suite("SMBStat times before 1970")
-struct StatPre1970Tests {
-    @Test("negative seconds from libsmb2 come out as dates before 1970")
-    func negativeSeconds() {
-        // 1960-01-01T00:00:00Z. libsmb2 7.0.0 stores the negative `time_t` in the `uint64_t` field.
-        let seconds: Int64 = -315_619_200
-        var raw = smb2_stat_64()
-        raw.smb2_mtime = UInt64(bitPattern: seconds)
-        raw.smb2_mtime_nsec = 500_000_000
-        raw.smb2_btime = UInt64(bitPattern: seconds)
-
-        let stat = SMBStat(Bridge.Stat(raw))
-
-        #expect(stat.modificationTime.seconds == seconds)
-        #expect(stat.creationTime.seconds == seconds)
-        let expectedModification = Date(timeIntervalSince1970: -315_619_199.5)
-        #expect(stat.modificationTime.date == expectedModification)
-        #expect(stat.creationTime.date == Date(timeIntervalSince1970: -315_619_200))
     }
 }

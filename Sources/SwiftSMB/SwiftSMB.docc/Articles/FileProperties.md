@@ -100,7 +100,7 @@ try await connection.changeDate(
 ## Reading timestamps
 
 Use ``SMBClient/stat(path:)`` to read the current metadata. Each timestamp is an ``SMBTimestamp`` holding exact whole
-seconds and nanoseconds alongside a ``SMBTimestamp/date`` value:
+seconds and nanoseconds, down to the 100 nanoseconds that servers count in, alongside a ``SMBTimestamp/date`` value:
 
 ```swift
 if let info = try await connection.stat(path: "report.pdf") {

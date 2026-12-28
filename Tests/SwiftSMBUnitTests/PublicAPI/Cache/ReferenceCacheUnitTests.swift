@@ -268,7 +268,7 @@ struct ReferenceCacheVersionTests {
         // The access and creation times say nothing about the contents.
         let cache = Fuzz.makeCache()
         await Fuzz.cacheFile(cache, path: "f", contents: bytes(100))
-        await Fuzz.stat(cache, Fuzz.file(size: 100, accessTime: 5000, birthTime: 7), path: "f")
+        await Fuzz.stat(cache, Fuzz.file(size: 100, accessTime: 5000, creationTime: 7), path: "f")
         #expect(await cache.cachedRanges(path: "f") == [0 ..< 100])
     }
 

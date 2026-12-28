@@ -258,16 +258,15 @@ public enum SMBNodeType: Equatable, Hashable, Sendable {
             self = .blockDevice
         case .socket:
             self = .socket
-        case let .unknown(rawValue):
-            self = .unknown(rawValue)
         }
     }
 }
 
 /// A high-precision file timestamp reported by an SMB server.
 ///
-/// Preserves the server's whole seconds and nanoseconds so version comparisons keep full precision while ``date``
-/// converts to Foundation's `Date`.
+/// Servers keep dates in units of 100 nanoseconds, and a timestamp has every digit of them, so that two versions of a
+/// file can be told apart. ``date`` converts to Foundation's `Date`, which for a current date counts in steps of more
+/// than that.
 public struct SMBTimestamp: Equatable, Hashable, Comparable, Sendable {
     /// Whole seconds since the Unix epoch (negative before 1970-01-01).
     public let seconds: Int64
@@ -289,6 +288,11 @@ public struct SMBTimestamp: Equatable, Hashable, Comparable, Sendable {
     /// Creates a timestamp from a `Date`.
     public init(_ date: Date) {
         (seconds, nanoseconds) = date.secondsAndNanoseconds
+    }
+
+    /// Creates a timestamp from the time a server keeps.
+    init(_ bridgeValue: Bridge.FileTime) {
+        self.init(seconds: bridgeValue.seconds, nanoseconds: bridgeValue.nanoseconds)
     }
 
     public static func < (lhs: SMBTimestamp, rhs: SMBTimestamp) -> Bool {
@@ -412,13 +416,10 @@ public struct SMBStat: Equatable, Hashable, Sendable {
         linkCount = bridgeValue.linkCount
         inode = bridgeValue.inode
         size = bridgeValue.size
-        accessTime = SMBTimestamp(seconds: bridgeValue.accessTime, nanoseconds: bridgeValue.accessTimeNanoseconds)
-        modificationTime = SMBTimestamp(
-            seconds: bridgeValue.modificationTime,
-            nanoseconds: bridgeValue.modificationTimeNanoseconds
-        )
-        changeTime = SMBTimestamp(seconds: bridgeValue.changeTime, nanoseconds: bridgeValue.changeTimeNanoseconds)
-        creationTime = SMBTimestamp(seconds: bridgeValue.birthTime, nanoseconds: bridgeValue.birthTimeNanoseconds)
+        accessTime = SMBTimestamp(bridgeValue.accessTime)
+        modificationTime = SMBTimestamp(bridgeValue.modificationTime)
+        changeTime = SMBTimestamp(bridgeValue.changeTime)
+        creationTime = SMBTimestamp(bridgeValue.creationTime)
         attributes = SMBFileAttributes(rawValue: bridgeValue.attributes.rawValue)
         let isReparsePoint = attributes.contains(.reparsePoint)
         reparseTag = isReparsePoint && bridgeValue.reparseTag != 0 ? bridgeValue.reparseTag : nil

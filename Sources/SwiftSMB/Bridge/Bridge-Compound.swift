@@ -100,9 +100,7 @@ extension Bridge {
         /// Decodes the contexts of a reply, leaving out those SwiftSMB does not know.
         static func decode(_ reply: ReplyReader) throws -> [CreateContext] {
             var contexts: [CreateContext] = []
-            var offset = 0
-            while offset < reply.count {
-                let nextOffset = try reply.length(at: offset)
+            try reply.forEachEntry(minimumLength: 16) { offset in
                 let nameBytes = try reply.bytes(
                     at: offset + Int(reply.integer(at: offset + 4, as: UInt16.self)),
                     count: Int(reply.integer(at: offset + 6, as: UInt16.self))
@@ -114,8 +112,6 @@ extension Bridge {
                 if let name = Name(rawValue: String(decoding: nameBytes, as: UTF8.self)) {
                     contexts.append(CreateContext(name: name, data: Data(data)))
                 }
-                guard nextOffset > 0 else { break }
-                offset += nextOffset
             }
             return contexts
         }
@@ -148,7 +144,9 @@ extension Bridge {
     /// The file information classes a compound can query or set (MS-FSCC 2.4).
     enum FileInformation: UInt8, Equatable, Sendable {
         case basic = 0x04
+        case all = 0x12
         case stream = 0x16
+        case attributeTag = 0x23
         case normalizedName = 0x30
     }
 
@@ -246,7 +244,7 @@ extension Bridge {
         /// open of what it leads to is another compound.
         private(set) var linkOnPath: LinkOnPath?
 
-        private let context: Context
+        let context: Context
         /// The operation reported in the errors.
         private let operation: String
         /// The file the requests name: an open one, or the one that the first request opens.
@@ -260,18 +258,21 @@ extension Bridge {
         private var failure: any Error?
         private var completion: ((any Error?) -> Void)?
 
-        /// Starts a compound about an item that it opens first, with ``open(_:)``.
-        init(context: Context, operation: String) {
+        /// Starts a compound about something open on the server or, by default, about an item that it opens first, with
+        /// ``open(_:)``.
+        init(context: Context, operation: String, fileID: FileID = .allOnes) {
             self.context = context
             self.operation = operation
-            fileID = .allOnes
+            self.fileID = fileID
         }
 
         /// Starts a compound about an open file.
-        init(context: Context, operation: String, file: FileHandle) throws {
-            self.context = context
-            self.operation = operation
-            fileID = try FileID(Bridge.fileID(of: file, context: context))
+        convenience init(context: Context, operation: String, file: FileHandle) throws {
+            try self.init(
+                context: context,
+                operation: operation,
+                fileID: FileID(Bridge.fileID(of: file, context: context))
+            )
         }
 
         /// Starts a compound that opens an item.
@@ -394,6 +395,37 @@ extension Bridge {
                     offset: Int(reply.output_buffer_offset),
                     count: Int(clamping: reply.output_buffer_length)
                 ) { try decode(ReplyReader($0, operation: operation, isPartial: isPartial)) }
+            }
+            return answer
+        }
+
+        /// Asks for the next entries of a directory. The answer is `nil` when there are no more.
+        ///
+        /// - Parameter maximumLength: The most bytes the server may answer with. See
+        /// ``Bridge/Context/maximumQueryLength(count:credits:)``.
+        func queryDirectory(maximumLength: Int, isRequired: Bool = true) throws -> Answer<[DirectoryEntry]?> {
+            var request = smb2_query_directory_request()
+            request.file_information_class = UInt8(SMB2_FILE_ID_FULL_DIRECTORY_INFORMATION)
+            request.output_buffer_length = UInt32(maximumLength)
+            request.file_id = fileID.raw
+            let answer = Answer<[DirectoryEntry]?>(operation: operation)
+            try append(answer, isRequired: isRequired) { callback, callbackData in
+                "*".withCString { pattern in
+                    request.name = pattern
+                    return smb2_cmd_query_directory_async(context.raw, &request, callback, callbackData)
+                }
+            } receive: { [operation] status, commandData in
+                guard status != .noMoreFiles else { return nil }
+                guard status == .success, let commandData else {
+                    throw SMBError.fromStatus(status, operation: operation)
+                }
+                let reply = commandData.assumingMemoryBound(to: smb2_query_directory_reply.self).pointee
+                let page = UnsafeRawBufferPointer(
+                    start: reply.output_buffer,
+                    count: reply.output_buffer == nil ? 0 : Int(clamping: reply.output_buffer_length)
+                )
+                let entries = try DirectoryEntry.decode(ReplyReader(page, operation: operation))
+                return entries.isEmpty ? nil : entries
             }
             return answer
         }

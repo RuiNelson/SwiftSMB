@@ -43,9 +43,27 @@ extension Bridge {
 
         /// The 32-bit integer at `offset`, as a length or an offset into the reply.
         func length(at offset: Int) throws -> Int {
-            // Clamping keeps a value that does not fit a 32-bit `Int` from trapping; no reply is that long, so using it
-            // fails.
-            try Int(clamping: integer(at: offset, as: UInt32.self))
+            // No reply is as long as the limit, so using a value past it fails anyway. The limit leaves room to add
+            // other offsets to it where `Int` has 32 bits.
+            try Int(min(integer(at: offset, as: UInt32.self), 1 << 30))
+        }
+
+        /// Runs `body` with the offset of each entry of a chain, whose entries start with how far away the next one is,
+        /// or zero in the last one. An empty reply has none.
+        ///
+        /// - Parameter minimumLength: The least an entry takes. Entries that overlapped would make a short reply say as
+        /// much as a long one.
+        func forEachEntry(minimumLength: Int, _ body: (_ offset: Int) throws -> Void) throws {
+            var offset = 0
+            while offset < count {
+                try body(offset)
+                let distance = try length(at: offset)
+                guard distance > 0 else { return }
+                guard distance >= minimumLength, distance < count - offset else {
+                    throw malformed("Server returned entries that overlap or end before their reply does")
+                }
+                offset += distance
+            }
         }
 
         /// The UTF-16 string at `offset`, `byteCount` bytes long.

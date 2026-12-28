@@ -19,6 +19,17 @@ enum TestShare {
     static let links = "links"
 }
 
+/// A directory of the `windows` share that takes several requests to list.
+enum ManyEntries {
+    static let path = "Many"
+    static let count = 12000
+
+    /// The name of an entry, from 1 to ``count``.
+    static func name(_ index: Int) -> String {
+        "entry-\(String(repeating: "0", count: 5 - String(index).count))\(index) with a name that takes some room.txt"
+    }
+}
+
 enum TestCredentials {
     static let user = "smbuser"
     static let password = "smbpass123"
@@ -115,7 +126,7 @@ func allEntries(context: Bridge.Context, directory: Bridge.DirectoryHandle) asyn
 
 func listDirectory(context: Bridge.Context, path: String) async throws -> [Bridge.DirectoryEntry] {
     let dir = try await Bridge.openDir(context: context, path: path)
-    defer { try? await Bridge.closeDir(context: context, directory: dir) }
+    defer { await Bridge.closeDir(context: context, directory: dir) }
     return try await allEntries(context: context, directory: dir)
 }
 

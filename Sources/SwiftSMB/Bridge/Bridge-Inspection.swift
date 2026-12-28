@@ -68,8 +68,7 @@ extension Bridge.NamedStream {
     /// Decodes the streams of an item (MS-FSCC 2.4.49), leaving out the contents of a file, whose name is empty.
     static func decode(_ reply: Bridge.ReplyReader) throws -> [Self] {
         var streams: [Self] = []
-        var offset = 0
-        while offset < reply.count {
+        try reply.forEachEntry(minimumLength: 24) { offset in
             // `:name:$DATA`, where the name can have any character but `:`.
             let fullName = try reply.string(at: offset + 24, byteCount: reply.length(at: offset + 4))
             let parts = fullName.split(separator: ":", omittingEmptySubsequences: false)
@@ -79,9 +78,6 @@ extension Bridge.NamedStream {
             if !parts[1].isEmpty {
                 try streams.append(Self(name: String(parts[1]), size: reply.integer(at: offset + 8)))
             }
-            let nextOffset = try reply.length(at: offset)
-            guard nextOffset > 0 else { break }
-            offset += nextOffset
         }
         return streams
     }

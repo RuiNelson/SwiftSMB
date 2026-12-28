@@ -50,24 +50,17 @@ struct BridgeRegressionTests {
     func capturedDirectoryHandleRejectsOperationsAfterClose() async throws {
         let context = try Bridge.createContext()
         defer { await Bridge.destroyContext(context: context) }
-        let pointer = UnsafeMutablePointer<smb2dir>.allocate(capacity: 1)
-        defer { pointer.deallocate() }
-        let directory = Bridge.DirectoryHandle(raw: pointer)
-        _ = try await Bridge.perform(context: context) { directory.takeRaw() != nil }
+        let directory = Bridge.DirectoryHandle(fileID: nil)
+        await Bridge.closeDir(context: context, directory: directory)
 
         await #expect(throws: SMBMisuseError.directoryUsedAfterClosing) {
             try await Bridge.readDir(context: context, directory: directory)
         }
-        await #expect(throws: SMBMisuseError.directoryUsedAfterClosing) {
-            try await Bridge.rewindDir(context: context, directory: directory)
-        }
-        await #expect(throws: SMBMisuseError.directoryUsedAfterClosing) {
-            try await Bridge.tellDir(context: context, directory: directory)
-        }
+        #expect(throws: SMBMisuseError.directoryUsedAfterClosing) { try directory.withState { $0.position } }
         await #expect(throws: SMBMisuseError.directoryUsedAfterClosing) {
             try await Bridge.seekDir(context: context, directory: directory, location: 0)
         }
-        try await Bridge.closeDir(context: context, directory: directory)
+        await Bridge.closeDir(context: context, directory: directory)
     }
 
     @Test("seek arithmetic rejects positions past the signed offset of libsmb2")
@@ -79,22 +72,6 @@ struct BridgeRegressionTests {
         #expect(throws: SMBError.self) { try Bridge.seekDestination(from: last, offset: 1) }
         #expect(throws: SMBError.self) { try Bridge.seekDestination(from: 0, offset: last + 1) }
         #expect(throws: SMBError.self) { try Bridge.seekDestination(from: .max, offset: 1) }
-    }
-
-    @Test("basic information timestamps handle the Unix epoch and invalid dates")
-    func basicInformationTimestamps() throws {
-        var epoch = try Bridge.BasicInfoTime(date: Date(timeIntervalSince1970: 0)).timeval
-        #expect(epoch.tv_sec != 0 || epoch.tv_usec != 0)
-        #expect(smb2_timeval_to_win(&epoch) == 116_444_736_000_000_000)
-
-        let omitted = try Bridge.BasicInfoTime(date: nil).timeval
-        #expect(omitted.tv_sec == 0xFFFF_FFFF)
-        #expect(UInt32(truncatingIfNeeded: omitted.tv_usec) == UInt32.max)
-        for interval in [Double.nan, .infinity, -.infinity, Double.greatestFiniteMagnitude, -11_644_473_601] {
-            #expect(throws: SMBError.self) {
-                try Bridge.BasicInfoTime(date: Date(timeIntervalSince1970: interval))
-            }
-        }
     }
 
     @Test("oversized ACL wire lengths are rejected before queuing a request")

@@ -6,7 +6,7 @@ struct DirectoryTests {
     @Test("open and close root directory") func openAndCloseRootDirectory() async throws {
         try await withPublicShare { ctx in
             let dir = try await Bridge.openDir(context: ctx, path: "")
-            try await Bridge.closeDir(context: ctx, directory: dir)
+            await Bridge.closeDir(context: ctx, directory: dir)
         }
     }
 
@@ -59,10 +59,10 @@ struct DirectoryTests {
     @Test("rewind directory reads from start") func rewindDirectoryReadsFromStart() async throws {
         try await withPublicShare { ctx in
             let dir = try await Bridge.openDir(context: ctx, path: TestContent.testdirPath)
-            defer { try? await Bridge.closeDir(context: ctx, directory: dir) }
+            defer { await Bridge.closeDir(context: ctx, directory: dir) }
 
             let first = try await allEntries(context: ctx, directory: dir)
-            try await Bridge.rewindDir(context: ctx, directory: dir)
+            try dir.withState { $0.position = 0 }
             let second = try await allEntries(context: ctx, directory: dir)
 
             #expect(first.map(\.name) == second.map(\.name))
@@ -72,21 +72,21 @@ struct DirectoryTests {
     @Test("tell dir at start is zero") func tellDirAtStartIsZero() async throws {
         try await withPublicShare { ctx in
             let dir = try await Bridge.openDir(context: ctx, path: TestContent.testdirPath)
-            defer { try? await Bridge.closeDir(context: ctx, directory: dir) }
-            #expect(try await Bridge.tellDir(context: ctx, directory: dir) == 0)
+            defer { await Bridge.closeDir(context: ctx, directory: dir) }
+            #expect(try dir.withState { $0.position } == 0)
         }
     }
 
     @Test("tell and seek return to same position") func tellAndSeekReturnToSamePosition() async throws {
         try await withPublicShare { ctx in
             let dir = try await Bridge.openDir(context: ctx, path: TestContent.testdirPath)
-            defer { try? await Bridge.closeDir(context: ctx, directory: dir) }
+            defer { await Bridge.closeDir(context: ctx, directory: dir) }
 
             let firstEntry = try await Bridge.readDir(context: ctx, directory: dir)
-            let posAfterFirst = try await Bridge.tellDir(context: ctx, directory: dir)
+            let posAfterFirst = try dir.withState { $0.position }
 
             let secondEntry = try await Bridge.readDir(context: ctx, directory: dir)
-            let posAfterSecond = try await Bridge.tellDir(context: ctx, directory: dir)
+            let posAfterSecond = try dir.withState { $0.position }
 
             #expect(firstEntry?.name != secondEntry?.name)
             #expect(posAfterFirst != posAfterSecond)

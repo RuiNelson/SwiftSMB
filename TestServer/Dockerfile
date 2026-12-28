@@ -25,7 +25,7 @@ COPY --chmod=644 <<'SMB_CONF' /etc/samba/smb.conf
     max log size = 50
     dns proxy = no
     smb ports = 445
-    min protocol = SMB2
+    min protocol = SMB2_02
     map to guest = Bad User
     nt pipe support = yes
 
@@ -154,8 +154,9 @@ RUN cd /shares && \
         chown -R smbuser:smbuser "windows-snapshots/$snapshot"; \
     done && \
     printf 'deleted since' > "windows-snapshots/@GMT-2026.01.02-03.04.05/Reports/deleted.txt" && \
-    mkdir -p windows/Reports && \
+    mkdir -p windows/Reports windows/Many && \
     printf 'as of now' > windows/report.txt && \
+    (cd windows/Many && seq -f 'entry-%05g with a name that takes some room.txt' 12000 | tr '\n' '\0' | xargs -0 touch) && \
     chown -R smbuser:smbuser windows windows-snapshots && \
     mkdir windows/Locked && \
     printf 'secret' > windows/Locked/secret.txt && \

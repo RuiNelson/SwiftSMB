@@ -63,10 +63,10 @@ public extension SMBReferenceCache {
     /// stat the connection makes when it closes a file it wrote, with the size, last write time
     /// (``SMBStat/modificationTime``), and change time (``SMBStat/changeTime``) of the version its blocks came from,
     /// and drops the blocks of a file that no longer matches. It also drops what the connection reports as changed.
-    /// That costs nothing. SMB servers keep times in 100-nanosecond units and `libsmb2` reports them to the
-    /// microsecond, so two versions of a file rarely look alike, though a server may update the times of a file another
-    /// client is writing only when that client closes it. Without a check, changes made by anything else while a file
-    /// stays open go unnoticed, since nothing stats the file then.
+    /// That costs nothing. SMB servers keep times in units of 100 nanoseconds, so two versions of a file rarely look
+    /// alike, though a server may update the times of a file another client is writing only when that client closes it.
+    /// Without a check, changes made by anything else while a file stays open go unnoticed, since nothing stats the
+    /// file then.
     ///
     /// The other policies add checks over the cache's control connection, before the cache answers a read with cached
     /// bytes of a file that ``Configuration/revalidationInterval`` says is due for one. A file that fails a check,

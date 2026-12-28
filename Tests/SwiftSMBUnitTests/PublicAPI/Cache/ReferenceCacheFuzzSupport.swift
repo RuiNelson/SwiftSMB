@@ -1,6 +1,5 @@
 @testable import SwiftSMB
 import Foundation
-import SMB2
 import Testing
 
 // MARK: Fuzzing
@@ -125,26 +124,23 @@ enum CacheFuzz {
 
     /// A stat as the server reports it.
     static func stat(
-        type: Int32,
+        type: SMBNodeType,
         size: UInt64,
         modificationTime: UInt64,
         changeTime: UInt64?,
         attributes: SMBFileAttributes = [],
         accessTime: UInt64 = 99,
-        birthTime: UInt64 = 1
+        creationTime: UInt64 = 1
     ) -> SMBStat {
-        var raw = smb2_stat_64()
-        raw.smb2_type = UInt32(type)
-        raw.smb2_size = size
-        raw.smb2_mtime = modificationTime
-        raw.smb2_mtime_nsec = 500
-        raw.smb2_ctime = changeTime ?? modificationTime
-        raw.smb2_ctime_nsec = 700
-        raw.smb2_atime = accessTime
-        raw.smb2_btime = birthTime
-        raw.smb2_nlink = 1
-        raw.smb2_attributes = attributes.rawValue
-        return .init(Bridge.Stat(raw))
+        SMBStat(
+            type: type,
+            size: size,
+            attributes: attributes,
+            modificationTime: SMBTimestamp(seconds: Int64(modificationTime), nanoseconds: 500),
+            changeTime: SMBTimestamp(seconds: Int64(changeTime ?? modificationTime), nanoseconds: 700),
+            accessTime: SMBTimestamp(seconds: Int64(accessTime)),
+            creationTime: SMBTimestamp(seconds: Int64(creationTime))
+        )
     }
 
     /// A stat of a regular file.
@@ -153,22 +149,22 @@ enum CacheFuzz {
         modificationTime: UInt64 = 1000,
         changeTime: UInt64? = nil,
         accessTime: UInt64 = 99,
-        birthTime: UInt64 = 1
+        creationTime: UInt64 = 1
     ) -> SMBStat {
         stat(
-            type: SMB2_TYPE_FILE,
+            type: .file,
             size: size,
             modificationTime: modificationTime,
             changeTime: changeTime,
             accessTime: accessTime,
-            birthTime: birthTime
+            creationTime: creationTime
         )
     }
 
     /// A stat of a directory.
     static func directory(modificationTime: UInt64 = 1000) -> SMBStat {
         stat(
-            type: SMB2_TYPE_DIRECTORY,
+            type: .directory,
             size: 0,
             modificationTime: modificationTime,
             changeTime: nil,
@@ -179,7 +175,7 @@ enum CacheFuzz {
     /// A stat of a symbolic link, as a listing reports it.
     static func link(modificationTime: UInt64 = 1000) -> SMBStat {
         stat(
-            type: SMB2_TYPE_LINK,
+            type: .link,
             size: 7,
             modificationTime: modificationTime,
             changeTime: nil,
@@ -189,22 +185,7 @@ enum CacheFuzz {
 
     /// A directory entry named `name`.
     static func entry(_ name: String, _ stat: SMBStat) -> SMBDirectoryEntry {
-        var raw = smb2dirent()
-        raw.st.smb2_type = stat.type == .file ? UInt32(SMB2_TYPE_FILE)
-            : stat.type == .directory ? UInt32(SMB2_TYPE_DIRECTORY) : UInt32(SMB2_TYPE_LINK)
-        raw.st.smb2_size = stat.size
-        raw.st.smb2_mtime = UInt64(bitPattern: stat.modificationTime.seconds)
-        raw.st.smb2_mtime_nsec = stat.modificationTime.nanoseconds
-        raw.st.smb2_ctime = UInt64(bitPattern: stat.changeTime.seconds)
-        raw.st.smb2_ctime_nsec = stat.changeTime.nanoseconds
-        raw.st.smb2_atime = UInt64(bitPattern: stat.accessTime.seconds)
-        raw.st.smb2_btime = UInt64(bitPattern: stat.creationTime.seconds)
-        raw.st.smb2_nlink = stat.linkCount
-        raw.st.smb2_attributes = stat.attributes.rawValue
-        return name.withCString { pointer in
-            raw.name = pointer
-            return SMBDirectoryEntry(Bridge.DirectoryEntry(raw), inDirectory: "")
-        }
+        SMBDirectoryEntry(name: name, stat: stat)
     }
 
     /// `count` bytes counting up from `first`, so bytes from different places never match.

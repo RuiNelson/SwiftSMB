@@ -3,8 +3,8 @@ import Foundation
 /// An open directory handle on an SMB share.
 ///
 /// Iterate a directory directly with `for try await`, or step through it with ``readNext()``, ``tell()``,
-/// ``seek(to:)``, and ``rewind()``. Using a directory handle after its ``close()``, or after its client's, is an
-/// ``SMBMisuseError``.
+/// ``seek(to:)``, and ``rewind()``. The handle keeps the entries it has read, so going back finds the same ones. Using
+/// a directory handle after its ``close()``, or after its client's, is an ``SMBMisuseError``.
 public final class SMBDirectory: Identifiable, AsyncSequence, Sendable {
     public typealias Element = SMBDirectoryEntry
 
@@ -68,15 +68,15 @@ public final class SMBDirectory: Identifiable, AsyncSequence, Sendable {
 
     /// Closes the directory handle.
     ///
-    /// Calling this method more than once is allowed. Releasing a directory handle is local to `libsmb2` and sends no
-    /// network request, so this method does not throw.
+    /// Calling this method more than once is allowed. It asks the server only if some of the directory was left to
+    /// read, and does not throw: a directory that was only read has nothing to lose.
     public func close() async {
         guard let handle = takeHandle(),
               let context = connection.currentLiveContext() else {
             return
         }
         await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
-            try? await Bridge.closeDir(context: context, directory: handle)
+            await Bridge.closeDir(context: context, directory: handle)
         }
     }
 
@@ -99,9 +99,8 @@ public final class SMBDirectory: Identifiable, AsyncSequence, Sendable {
     /// - Throws: ``SMBMisuseError`` if the directory or client is closed, or ``SMBError``.
     public func rewind() async throws {
         try await connection.withOperation {
-            let context = try connection.requireContext()
-            let handle = try requireHandle()
-            try await Bridge.rewindDir(context: context, directory: handle)
+            _ = try connection.requireContext()
+            try requireHandle().withState { $0.position = 0 }
         }
     }
 
@@ -111,9 +110,8 @@ public final class SMBDirectory: Identifiable, AsyncSequence, Sendable {
     /// - Throws: ``SMBMisuseError`` if the directory or client is closed, or ``SMBError``.
     public func tell() async throws -> Int {
         try await connection.withOperation {
-            let context = try connection.requireContext()
-            let handle = try requireHandle()
-            return try await Bridge.tellDir(context: context, directory: handle)
+            _ = try connection.requireContext()
+            return try requireHandle().withState { $0.position }
         }
     }
 
@@ -130,7 +128,7 @@ public final class SMBDirectory: Identifiable, AsyncSequence, Sendable {
     }
 
     /// Returns the live bridge handle or reports misuse if the directory is closed.
-    private func requireHandle() throws -> Bridge.DirectoryHandle {
+    func requireHandle() throws -> Bridge.DirectoryHandle {
         try protectedHandle.require(orMisuse: .directoryUsedAfterClosing)
     }
 

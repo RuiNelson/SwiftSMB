@@ -529,6 +529,9 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
 
     /// Opens a directory on the connected share.
     ///
+    /// The entries are read from the server in parts, as ``SMBDirectory`` gets to them. A file that is created or
+    /// deleted in the directory meanwhile may be among them or not.
+    ///
     /// - Parameter path: The directory path, relative to the share root.
     /// - Returns: An open directory handle.
     /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError`` if the

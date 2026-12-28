@@ -1,6 +1,5 @@
 @testable import SwiftSMB
 import Foundation
-import SMB2
 import Testing
 
 /// Calls of every kind, in any order and with any arguments, including ones the connection never makes: whatever it is
@@ -64,7 +63,7 @@ struct ReferenceCacheInvariantFuzzTests {
         default:
             // A file that is a reparse point, as the server may report one it followed or did not.
             return CacheFuzz.stat(
-                type: SMB2_TYPE_FILE,
+                type: .file,
                 size: size,
                 modificationTime: time,
                 changeTime: nil,
