@@ -488,6 +488,7 @@ and you relied on `close()` to free the budget, call `removeAll()`.
 - `SMBClient.openFile` can let others rename or delete the file while it is open, or keep them from reading or writing
   it, with `sharing:`. It opens a named stream with `stream:`, and `SMBClient.streams(path:)` lists the streams of an
   item.
+- `SMBFile.setSparse(_:)`, `zero(_:)` and `allocatedRanges(in:)` work with files that take no space for their zeros.
 - `SMBClient.openFile` follows symbolic links also when it asks for a lease, on servers that leave them to the client.
 - `SMBClient.upload` and `SMBClient.download` can be called without a progress closure.
 - `SMBDirectory` conforms to `Identifiable` and `AsyncSequence`.

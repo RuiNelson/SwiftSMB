@@ -184,6 +184,32 @@ print("Modified: \(info.modificationTime)")
 try await file.truncate(toSize: 1024)
 ```
 
+## Working with sparse files
+
+A sparse file takes no space on the server for the parts that were never written, or that ``SMBFile/zero(_:)`` cleared.
+They read as zeros. Mark a file as sparse before writing it with gaps:
+
+```swift
+let disk = try await connection.openFile([.read, .write, .create], path: "disk.img")
+try await disk.setSparse(true)
+try await disk.truncate(toSize: 64 << 30)
+try await disk.pwrite(Data("boot".utf8), at: 0)
+
+// Give the space of a part that is no longer needed back.
+try await disk.zero(1 << 20 ..< 2 << 20)
+```
+
+``SMBFile/allocatedRanges(in:)`` returns the parts that do take space, so that a copy can skip the others:
+
+```swift
+for range in try await disk.allocatedRanges() {
+    print("\(range.count) bytes at \(range.lowerBound)")
+}
+```
+
+Check ``SMBFilesystemStat/Flags/sparseFiles`` to know whether a share has sparse files. A file that isn't sparse can be
+cleared too, but the range may go on taking space.
+
 ## Flushing writes
 
 ```swift

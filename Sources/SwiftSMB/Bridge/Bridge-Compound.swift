@@ -193,14 +193,21 @@ extension Bridge {
         }
     }
 
+    /// The control codes a compound can send (MS-FSCC 2.3 and MS-SMB2 2.2.31).
+    enum ControlCode: UInt32, Equatable, Sendable {
+        case setSparse = 0x0009_00C4
+        case setZeroData = 0x0009_80C8
+        case queryAllocatedRanges = 0x0009_40CF
+    }
+
     // MARK: - Compounds
 
     /// Requests about one item that are sent together and answered in one round trip.
     ///
-    /// Build it on the context queue: the initializer opens the item, and each method adds a request that acts on it
-    /// and returns its ``Answer``. Then either ``run()`` it, alone on the queue, or ``send(completion:)`` it from an
-    /// overlapped request, and read the answers once it has finished. A compound that is dropped before that frees what
-    /// it built.
+    /// Build it on the context queue: ``open(_:)`` opens the item, unless the compound is about a file that is open
+    /// already, and each of the other methods adds a request that acts on it. They return its ``Answer``. Then either
+    /// ``run()`` it, alone on the queue, or ``send(completion:)`` it from an overlapped request, and read the answers
+    /// once it has finished. A compound that is dropped before that frees what it built.
     ///
     /// A required request that the server refuses, or whose reply cannot be decoded, makes the compound fail with that
     /// error, the first one if there are several: when the open fails, the server fails the rest with it.
@@ -235,8 +242,6 @@ extension Bridge {
             }
         }
 
-        /// What the server answered to the open.
-        let opened: Answer<OpenReply>
         /// The link that made the open fail with ``SMBStatus/stoppedOnSymlink``, once the compound has finished. The
         /// open of what it leads to is another compound.
         private(set) var linkOnPath: LinkOnPath?
@@ -244,19 +249,48 @@ extension Bridge {
         private let context: Context
         /// The operation reported in the errors.
         private let operation: String
+        /// The file the requests name: an open one, or the one that the first request opens.
+        private let fileID: FileID
         /// The first request, chained to the others, until libsmb2 takes them.
         private var head: UnsafeMutablePointer<smb2_pdu>?
         private var requests: [Request] = []
+        /// Data that libsmb2 sends from where it is, freed with the compound.
+        private var inputs: [UnsafeMutableRawBufferPointer] = []
         private var unansweredCount = 0
         private var failure: any Error?
         private var completion: ((any Error?) -> Void)?
 
-        /// Starts a compound that opens an item.
-        init(context: Context, operation: String, opening open: OpenRequest) throws {
+        /// Starts a compound about an item that it opens first, with ``open(_:)``.
+        init(context: Context, operation: String) {
             self.context = context
             self.operation = operation
-            opened = Answer(operation: operation)
+            fileID = .allOnes
+        }
 
+        /// Starts a compound about an open file.
+        init(context: Context, operation: String, file: FileHandle) throws {
+            self.context = context
+            self.operation = operation
+            fileID = try FileID(Bridge.fileID(of: file, context: context))
+        }
+
+        /// Starts a compound that opens an item.
+        convenience init(context: Context, operation: String, opening open: OpenRequest) throws {
+            self.init(context: context, operation: operation)
+            _ = try self.open(open)
+        }
+
+        deinit {
+            if let head {
+                smb2_free_pdu(context.raw, head)
+            }
+            inputs.forEach { $0.deallocate() }
+        }
+
+        // MARK: Requests
+
+        /// Opens an item, which every other request of the compound acts on. Must be the first request.
+        func open(_ open: OpenRequest) throws -> Answer<OpenReply> {
             var request = smb2_create_request()
             request.requested_oplock_level = open.opLockLevel.rawValue
             request.impersonation_level = UInt32(SMB2_IMPERSONATION_IMPERSONATION)
@@ -265,6 +299,7 @@ extension Bridge {
             request.create_disposition = open.disposition.rawValue
             request.create_options = open.options.rawValue
             var contexts = CreateContext.encode(open.contexts)
+            let opened = Answer<OpenReply>(operation: operation)
             try append(opened) { callback, callbackData in
                 // libsmb2 copies the contexts and encodes the path, with `\` between its components, before the command
                 // is returned.
@@ -276,7 +311,7 @@ extension Bridge {
                         return smb2_cmd_create_async(context.raw, &request, callback, callbackData)
                     }
                 }
-            } receive: { [unowned self] status, commandData in
+            } receive: { [unowned self, operation] status, commandData in
                 guard status == .success, let commandData else {
                     if status == .stoppedOnSymlink, let commandData {
                         linkOnPath = try Self.linkOnPath(
@@ -297,6 +332,7 @@ extension Bridge {
                     contexts: CreateContext.decode(ReplyReader(contexts, operation: operation))
                 )
             }
+            return opened
         }
 
         private static func linkOnPath(_ error: smb2_error_reply, operation: String) throws -> LinkOnPath {
@@ -309,14 +345,6 @@ extension Bridge {
                 isInErrorContext: error.error_context_count > 0
             )
         }
-
-        deinit {
-            if let head {
-                smb2_free_pdu(context.raw, head)
-            }
-        }
-
-        // MARK: Requests
 
         /// Asks for an information class of the item, and has `decode` read the reply as the server sent it. The reply
         /// is empty when the server has nothing to report.
@@ -343,7 +371,7 @@ extension Bridge {
             request.file_info_class = information.infoClass
             request.additional_information = information.additionalInformation
             request.output_buffer_length = UInt32(maximumLength)
-            request.file_id = FileID.allOnes.raw
+            request.file_id = fileID.raw
             let answer = Answer<Value>(operation: operation)
             try append(answer, isRequired: isRequired) { callback, callbackData in
                 let pdu = smb2_cmd_query_info_async(context.raw, &request, callback, callbackData)
@@ -351,17 +379,21 @@ extension Bridge {
                 pdu?.pointee.file_info_class = UInt8(SMB2_FILE_STANDARD_INFORMATION)
                 return pdu
             } receive: { [context, operation] status, commandData in
-                guard status == .success || (status == .bufferOverflow && acceptsPartialReply), let commandData else {
+                let isPartial = status == .bufferOverflow
+                guard status == .success || isPartial, let commandData else {
                     throw SMBError.fromStatus(status, operation: operation)
                 }
                 let reply = commandData.assumingMemoryBound(to: smb2_query_info_reply.self).pointee
                 if let decoded = reply.output_buffer {
                     smb2_free_data(context.raw, decoded)
                 }
+                guard !isPartial || acceptsPartialReply else {
+                    throw SMBError.fromStatus(status, operation: operation)
+                }
                 return try context.withReceivedOutputBuffer(
                     offset: Int(reply.output_buffer_offset),
                     count: Int(clamping: reply.output_buffer_length)
-                ) { try decode(ReplyReader($0, operation: operation)) }
+                ) { try decode(ReplyReader($0, operation: operation, isPartial: isPartial)) }
             }
             return answer
         }
@@ -373,7 +405,7 @@ extension Bridge {
             request.file_info_class = information.infoClass
             request.additional_information = information.additionalInformation
             request.buffer_length = UInt32(data.count)
-            request.file_id = FileID.allOnes.raw
+            request.file_id = fileID.raw
             try append(Answer<Void>(operation: operation)) { callback, callbackData in
                 // In passthrough mode libsmb2 copies the data as it is, instead of encoding a C structure of its own.
                 // Only the encoding of this request sees the mode.
@@ -389,9 +421,60 @@ extension Bridge {
             }
         }
 
+        /// Sends a control code with `input`, and has `decode` read what the server answers.
+        ///
+        /// - Parameters:
+        ///   - maximumLength: The most bytes the server may answer with, from 1 to 64 KiB.
+        ///   - acceptsPartialReply: Whether a reply cut at `maximumLength` is worth reading. Otherwise it is an error.
+        func control<Value>(
+            _ code: ControlCode,
+            input: Data = Data(),
+            maximumLength: Int = 4096,
+            acceptsPartialReply: Bool = false,
+            decode: @escaping (ReplyReader) throws -> Value
+        ) throws -> Answer<Value> {
+            var request = smb2_ioctl_request()
+            request.ctl_code = code.rawValue
+            request.file_id = fileID.raw
+            request.max_output_response = UInt32(maximumLength)
+            request.flags = UInt32(SMB2_0_IOCTL_IS_FSCTL)
+            if !input.isEmpty {
+                let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: input.count, alignment: 1)
+                buffer.copyBytes(from: input)
+                inputs.append(buffer)
+                request.input = buffer.baseAddress
+                request.input_count = UInt32(input.count)
+            }
+            let answer = Answer<Value>(operation: operation)
+            try append(answer) { callback, callbackData in
+                smb2_cmd_ioctl_async(context.raw, &request, callback, callbackData)
+            } receive: { [context, operation] status, commandData in
+                let isPartial = status == .bufferOverflow
+                guard status == .success || isPartial, let commandData else {
+                    throw SMBError.fromStatus(status, operation: operation)
+                }
+                let reply = commandData.assumingMemoryBound(to: smb2_ioctl_reply.self).pointee
+                // libsmb2 copied the output, and leaves it to the caller to free.
+                defer {
+                    if let output = reply.output {
+                        smb2_free_data(context.raw, output)
+                    }
+                }
+                guard !isPartial || acceptsPartialReply else {
+                    throw SMBError.fromStatus(status, operation: operation)
+                }
+                let output = UnsafeRawBufferPointer(
+                    start: reply.output,
+                    count: reply.output == nil ? 0 : Int(clamping: reply.output_count)
+                )
+                return try decode(ReplyReader(output, operation: operation, isPartial: isPartial))
+            }
+            return answer
+        }
+
         /// Closes the item. A failed close takes nothing from what the requests before it answered, so it is no error.
         func close() throws {
-            var request = smb2_close_request(flags: 0, file_id: FileID.allOnes.raw)
+            var request = smb2_close_request(flags: 0, file_id: fileID.raw)
             try append(Answer<Void>(operation: operation), isRequired: false) { callback, callbackData in
                 smb2_cmd_close_async(context.raw, &request, callback, callbackData)
             } receive: { _, _ in

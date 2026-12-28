@@ -9,10 +9,13 @@ extension Bridge {
         let buffer: UnsafeRawBufferPointer
         /// The operation reported in a thrown error.
         let operation: String
+        /// Whether the server had more to say than the length it was given.
+        let isPartial: Bool
 
-        init(_ buffer: UnsafeRawBufferPointer, operation: String) {
+        init(_ buffer: UnsafeRawBufferPointer, operation: String, isPartial: Bool = false) {
             self.buffer = buffer
             self.operation = operation
+            self.isPartial = isPartial
         }
 
         var count: Int {

@@ -20,6 +20,7 @@ struct SMBClientProtocolTests {
         #expect(try await file.pread(upTo: 10, at: 100) == nil)
         try await file.pwrite(Data("J".utf8), at: 0)
         #expect(try await file.stat.size == 5)
+        #expect(try await file.allocatedRanges() == [0 ..< 5])
         try await file.lock(.exclusive, nonBlocking: true)
         try await file.unlock()
         try await file.close()
@@ -182,6 +183,16 @@ private final class InMemoryFile: SMBFileProtocol, @unchecked Sendable {
     }
 
     func truncate(toSize newSize: FileSize) async throws { storage[path] = Data(contents.prefix(Int(newSize))) }
+    func setSparse(_: Bool) async throws {
+    }
+
+    func zero(_: Range<FileOffset>) async throws {
+    }
+
+    func allocatedRanges(in range: Range<FileOffset>?) async throws -> [Range<FileOffset>] {
+        [range ?? 0 ..< FileOffset(contents.count)]
+    }
+
     func lock(_: SMBLockMode, nonBlocking _: Bool, range _: Range<FileOffset>?) async throws {
     }
 

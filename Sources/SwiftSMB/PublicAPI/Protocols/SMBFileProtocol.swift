@@ -93,6 +93,20 @@ public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
     /// - Parameter newSize: The size the file is given.
     func truncate(toSize newSize: FileSize) async throws
 
+    // MARK: Sparse files
+
+    /// Marks the file as sparse, or as not sparse. The parts of a sparse file that were never written, or that
+    /// ``zero(_:)`` cleared, take no space on the server.
+    func setSparse(_ isSparse: Bool) async throws
+
+    /// Fills a range of the file with zeros, without sending them. The size of the file stays the same.
+    func zero(_ range: Range<FileOffset>) async throws
+
+    /// Returns the parts of the file that take space on the server, in ascending order. The others read as zeros.
+    ///
+    /// - Parameter range: The part of the file to look at, or `nil` for all of it.
+    func allocatedRanges(in range: Range<FileOffset>?) async throws -> [Range<FileOffset>]
+
     // MARK: Locks
 
     /// Acquires a byte-range lock on the file.
@@ -133,6 +147,11 @@ public extension SMBFileProtocol {
     /// Writes `data` starting at `offset`, in blocks of the client's default size.
     @discardableResult func pwrite(_ data: Data, at offset: FileOffset) async throws -> FileSize {
         try await pwrite(data, at: offset, blockSize: nil)
+    }
+
+    /// Returns the parts of the whole file that take space on the server.
+    func allocatedRanges() async throws -> [Range<FileOffset>] {
+        try await allocatedRanges(in: nil)
     }
 
     /// Locks the whole file.

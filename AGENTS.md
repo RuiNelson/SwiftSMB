@@ -38,6 +38,7 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 │   │   │   ├── Bridge-Platform.swift         # Per-platform pieces: Winsock start-up, waiting on the socket (poll / WSAPoll).
 │   │   │   ├── Bridge-Rename.swift           # Rename that has the server replace its destination.
 │   │   │   ├── Bridge-Security.swift         # Security descriptors: reading, setting, and their wire format.
+│   │   │   ├── Bridge-Sparse.swift           # Sparse files: control codes on an open file.
 │   │   │   ├── Bridge-OpLockBreaks.swift     # Oplock/lease break callback, routing handler, and lease acknowledgements.
 │   │   │   ├── Bridge-ShareEnum.swift        # IPC$ share enumeration bridge calls.
 │   │   │   ├── Bridge-URL.swift              # SMB URL parsing bridge calls.
@@ -55,6 +56,7 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 │   │       ├── SMBClient+Transfers.swift     # Upload/download and stream transfer convenience methods.
 │   │       ├── SMBClient+CompareFiles.swift  # Block-by-block file comparison (remote/remote, local/remote).
 │   │       ├── SMBFile.swift                 # OOP file handle.
+│   │       ├── SMBFile+Sparse.swift          # Sparse files: setSparse, zero, allocatedRanges.
 │   │       ├── SMBDirectory.swift            # OOP directory handle.
 │   │       ├── SMBDirectory+Conveniences.swift # Directory convenience methods built from primitives.
 │   │       ├── Notify.swift                  # AsyncSequence-based public SMB directory notifications.
@@ -102,6 +104,7 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 │   │   ├── Bridge
 │   │   │   ├── ConnectionConfigurationTests.swift # Context configuration unit tests.
 │   │   │   ├── ConnectTests.swift        # Deadline, cancellation, and address fallback of connects, against local listeners.
+│   │   │   ├── AllocatedRangesTests.swift # Allocated ranges of a sparse file, as they travel.
 │   │   │   ├── CreateContextTests.swift  # The contexts of an open and of its answer, as they travel.
 │   │   │   ├── FilesystemStatDecodingTests.swift # Filesystem information replies and what SMBFilesystemStat makes of them.
 │   │   │   ├── LinkOnPathTests.swift     # Links the server leaves to the client, and the path that leads past them.
@@ -153,6 +156,7 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 │       │   ├── SMBFilesystemStatIntegrationTests.swift # filesystemStat values, paths, dialects, sealing.
 │       │   ├── SMBInspectionTests.swift      # accessRights and canonicalPath.
 │       │   ├── SMBSecurityTests.swift        # Security descriptors: reading, setting, setting back.
+│       │   ├── SMBSparseFileTests.swift      # setSparse, zero, allocatedRanges.
 │       │   ├── SMBFileLockTests.swift        # File byte-range lock public API tests.
 │       │   ├── SMBFileOpLockTests.swift      # File oplock/lease public API tests.
 │       │   ├── SMBNotifyTests.swift          # Notification public API and integration tests.
@@ -206,7 +210,8 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 - Files are opened by `Bridge.open` (`Bridge-Open.swift`) with the raw CREATE, never with `smb2_open`, which always shares the file for reading and writing and nothing else. The handle is still libsmb2's (`smb2_fh_from_file_id`), so its reads, writes and close work; its `end_of_file` stays 0, so never seek with `SEEK_END` through libsmb2 (`Bridge.seek` stats the file). A server that leaves links to the client answers `STATUS_STOPPED_ON_SYMLINK`, which `openFollowingLinks` follows as libsmb2 did, with the same oplock or lease; no other operation follows them. The `links` share of the test server (`follow symlinks = no`) answers that way. Samba leaves the stream out of the unparsed length when the link is the last component.
 - A file opened on a named stream, or with `SMBFileSharing.delete`, is not `isCacheable` (`SMBFile+Cache.swift`): the cache is about the contents of the file at a path, which the first is not, and which the second can stop being without the connection learning. It still registers with the attachment, and every change through it invalidates the path.
 - Security descriptors (`Bridge-Security.swift`) are encoded and decoded in Swift. libsmb2's structures lose the control flags about inheritance and get the type of `ACCESS_DENIED_CALLBACK` wrong (`0x10` instead of `0x0A`). A list that is read and set back must stay the same: an entry of a kind SwiftSMB does not know keeps its bytes. `Compound.set` sends data already encoded, through libsmb2's passthrough mode, which is on only while that request is built.
-- An open can ask for more with `CreateContext`s, encoded and decoded in `Bridge-Compound.swift`: add the ones SwiftSMB needs to `CreateContext.Name`, and read the server's through `Compound.opened`.
+- An open can ask for more with `CreateContext`s, encoded and decoded in `Bridge-Compound.swift`: add the ones SwiftSMB needs to `CreateContext.Name`, and read the server's in the answer of `Compound.open(_:)`.
+- A compound can also be about a file that is open already (`Compound(context:operation:file:)`). `Compound.control` sends a control code: libsmb2 does not copy its input, so the compound keeps it until every reply has arrived. A reply that was cut says so in `ReplyReader.isPartial`, and is an error unless the request accepts it.
 - `accessRights` asks with an `MxAc` context in an open that only reads attributes, never by opening with `MAXIMUM_ALLOWED`: that open fails when it conflicts with the sharing mode of another, and breaks its leases. Windows computes the answer from the access-control list of the item alone (MS-SMB2, Appendix A); libsmb2 drops the rights the share itself gives, which come with the tree connect.
 - `Bridge.statVFS` (`Bridge-FilesystemStat.swift`) does not use `smb2_statvfs`, which leaves the name length, flags and volume at 0 and reports the user's available blocks as the free ones. It queries `FULL_SIZE`, required, first, then `ATTRIBUTE` and `VOLUME`, optional. SMB has no file counts, so `SMBFilesystemStat` has none either.
 - Oplock and lease breaks: `Bridge.createContext` installs one break callback per context (`installOpLockBreakCallback`), found again through `smb2_set_opaque` because libsmb2's break callback carries no callback data. The callback runs on the context queue while libsmb2 services the context, so the `Context.opLockBreakHandler` it calls must return quickly and must not service the context. The connection's `SMBOpLockBreakRouter` routes a break to the file it names: a lease by its key, a classic oplock by its file ID.

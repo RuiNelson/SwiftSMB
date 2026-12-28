@@ -54,10 +54,11 @@ extension Bridge {
     ) throws -> OpenReply {
         var open = open
         for _ in 0 ... maximumLinkCount {
-            let compound = try Compound(context: context, operation: operation, opening: open)
+            let compound = Compound(context: context, operation: operation)
+            let opened = try compound.open(open)
             do {
                 try compound.run()
-                return try compound.opened.get()
+                return try opened.get()
             }
             catch {
                 guard let link = compound.linkOnPath else { throw error }

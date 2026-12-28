@@ -347,7 +347,7 @@ extension Bridge {
         state.call.resolve(.success(written))
     }
 
-    private static func fileID(of file: FileHandle, context: Context) throws -> smb2_file_id {
+    static func fileID(of file: FileHandle, context: Context) throws -> smb2_file_id {
         guard let fileID = try smb2_get_file_id(file.requireRaw()) else {
             throw SMBError.fromBridge(context, operation: "smb2_get_file_id")
         }

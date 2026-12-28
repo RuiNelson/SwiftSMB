@@ -85,6 +85,23 @@ extension SMBFile {
         }
     }
 
+    /// Runs a call that changes the contents or the metadata of the file, and reports the change.
+    func changingContents(_ body: (Bridge.Context, Bridge.FileHandle) async throws -> Void) async throws {
+        try await connection.withOperation {
+            let context = try connection.requireContext()
+            let handle = try requireHandle()
+            do {
+                try await body(context, handle)
+            }
+            catch {
+                // The change may have reached the server anyway.
+                await reportContentsChange()
+                throw error
+            }
+            await reportContentsChange()
+        }
+    }
+
     /// Hands the cache the bytes a write acknowledged, after invalidating the file when bytes the server did not
     /// acknowledge may still have reached it. Appends report only how many bytes they appended.
     ///

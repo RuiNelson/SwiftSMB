@@ -616,18 +616,8 @@ public final class SMBFile: SMBFileProtocol {
     /// - Parameter newSize: The size the file is given.
     /// - Throws: ``SMBMisuseError`` or ``SMBError``.
     public func truncate(toSize newSize: FileSize) async throws {
-        try await connection.withOperation {
-            let context = try connection.requireContext()
-            let handle = try requireHandle()
-            do {
-                try await Bridge.truncate(context: context, file: handle, length: newSize)
-            }
-            catch {
-                // The truncation may have reached the server anyway.
-                await reportContentsChange()
-                throw error
-            }
-            await reportContentsChange()
+        try await changingContents { context, handle in
+            try await Bridge.truncate(context: context, file: handle, length: newSize)
         }
     }
 

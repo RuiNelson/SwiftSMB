@@ -333,6 +333,28 @@ struct CookbookHandlesTests {
         try await exclusive.close()
     }
 
+    @Test("working with a sparse file compiles and runs")
+    func sparseFile() async throws {
+        let connection = try await windowsShareConnection()
+        defer { try? await connection.close() }
+        let path = uniquePath("cookbook-sparse") + ".img"
+        let disk = try await connection.openFile([.read, .write, .create], path: path)
+        defer { try? await connection.deleteFile(path: path) }
+        try await disk.setSparse(true)
+        try await disk.truncate(toSize: 64 << 30)
+        try await disk.pwrite(Data("boot".utf8), at: 0)
+        try await disk.zero(1 << 20 ..< 2 << 20)
+
+        var allocated: FileSize = 0
+        for range in try await disk.allocatedRanges() {
+            _ = "\(range.count) bytes at \(range.lowerBound)"
+            allocated += range.upperBound - range.lowerBound
+        }
+        #expect(allocated < 1 << 20)
+        #expect(try await disk.stat.size == 64 << 30)
+        try await disk.close()
+    }
+
     @Test("listing and opening named streams compiles and runs")
     func namedStreams() async throws {
         let connection = try await windowsShareConnection()

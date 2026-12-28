@@ -54,6 +54,12 @@ server won't let anyone rename or delete the file, unless it was opened with ``S
 - ``truncate(toSize:)``
 - ``fsync()``
 
+### Working with sparse files
+
+- ``setSparse(_:)``
+- ``zero(_:)``
+- ``allocatedRanges(in:)``
+
 ### Locking byte ranges
 
 - ``lock(_:nonBlocking:range:)``

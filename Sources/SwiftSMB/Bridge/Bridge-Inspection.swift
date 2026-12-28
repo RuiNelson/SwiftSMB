@@ -10,17 +10,14 @@ extension Bridge {
     static func maximalAccess(context: Context, path: String) async throws -> AccessRights {
         do {
             return try await ask(context: context, requestCount: 2) { context in
-                let compound = try Compound(
-                    context: context,
-                    operation: "accessRights",
-                    opening: OpenRequest(
-                        path: path,
-                        access: .readAttributes,
-                        contexts: [CreateContext(name: .maximalAccess)]
-                    )
-                )
+                let compound = Compound(context: context, operation: "accessRights")
+                let opened = try compound.open(OpenRequest(
+                    path: path,
+                    access: .readAttributes,
+                    contexts: [CreateContext(name: .maximalAccess)]
+                ))
                 try compound.close()
-                return (compound, { try AccessRights(maximalAccessIn: compound.opened.get()) })
+                return (compound, { try AccessRights(maximalAccessIn: opened.get()) })
             }
         }
         catch let error as SMBError where error.ntStatus == .accessDenied {
