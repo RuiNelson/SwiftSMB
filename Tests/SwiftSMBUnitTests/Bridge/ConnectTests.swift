@@ -5,6 +5,8 @@
         import Android
     #endif
     import Foundation
+    import SMB2
+    import SMB2.Internal
     import Testing
 
     /// Connects against local listeners that never speak SMB, so no server is needed.
@@ -56,6 +58,35 @@
             #expect(error?.posixCode == ECONNREFUSED)
             #expect(error?.operation == "smb2_connect_share")
             #expect(Self.elapsed(since: start) < Self.promptly)
+        }
+
+        /// Without the protection this ends the test process, with SIGPIPE.
+        @Test("writing to a connection that the server closed is an error, and not a signal")
+        func writeAfterServerClosed() async throws {
+            let listener = try #require(LocalListener())
+            let context = try Bridge.createContext()
+            defer { Bridge._destroyContext(context: context) }
+            #expect(smb2_connect_async(context.raw, listener.location.address, { _, _, _, _ in }, nil) == 0)
+            for _ in 0 ..< 100 where !context.hasConnectedSocket {
+                let events = try Bridge.waitForConnectionEvents(
+                    context: context,
+                    timeoutMilliseconds: 50,
+                    failureMessage: "poll"
+                )
+                #expect(smb2_service(context.raw, events) == 0)
+            }
+            try #require(context.hasConnectedSocket)
+            #expect(listener.resetNextConnection())
+            try await Task.sleep(nanoseconds: 100_000_000)
+
+            // Nothing was negotiated, so there are no credits to send with.
+            context.raw.pointee.credits = 128
+            #expect(smb2_echo_async(context.raw, { _, _, _, _ in }, nil) == 0)
+            // The first write can still report the reset; the ones after it find the connection closed.
+            for _ in 0 ..< 3 {
+                #expect(smb2_write_to_socket(context.raw) == -1)
+            }
+            #expect(smb2_get_error(context.raw).map { String(cString: $0) }?.contains("closed") == true)
         }
 
         @Test("a name that does not resolve fails without a connection")
@@ -320,6 +351,16 @@
                 next = info.pointee.ai_next
             }
             return families
+        }
+
+        /// Accepts a connection and resets it at once. Returns whether there was one.
+        func resetNextConnection() -> Bool {
+            let connection = accept(socket, nil, nil)
+            guard connection >= 0 else { return false }
+            var lingering = linger(l_onoff: 1, l_linger: 0)
+            setsockopt(connection, SOL_SOCKET, SO_LINGER, &lingering, socklen_t(MemoryLayout<linger>.size))
+            Self.closeSocket(connection)
+            return true
         }
 
         var location: SMBLocation {
