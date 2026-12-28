@@ -50,7 +50,7 @@ struct BridgeRegressionTests {
     func capturedDirectoryHandleRejectsOperationsAfterClose() async throws {
         let context = try Bridge.createContext()
         defer { await Bridge.destroyContext(context: context) }
-        let directory = Bridge.DirectoryHandle(fileID: nil)
+        let directory = Bridge.DirectoryHandle(fileID: .allOnes)
         await Bridge.closeDir(context: context, directory: directory)
 
         await #expect(throws: SMBMisuseError.directoryUsedAfterClosing) {

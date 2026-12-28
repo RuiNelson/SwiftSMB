@@ -34,21 +34,21 @@ struct SMBDirectoryReadingTests {
         defer { try? await client.close() }
         let directory = try await client.openDirectory(path: ManyEntries.path)
         #expect(try await directory.readNext() != nil)
-        let (count, isOpenOnServer) = try directory.requireHandle().withState { ($0.entries.count, $0.fileID != nil) }
+        let (count, isAtEnd) = try directory.requireHandle().withState { ($0.entries.count, $0.isAtEnd) }
         #expect(count < ManyEntries.count / 10)
-        #expect(isOpenOnServer)
+        #expect(!isAtEnd)
         // Giving up half-way leaves nothing behind.
         await directory.close()
         #expect(directory.closed)
         #expect(try await client.stat(path: ManyEntries.path) != nil)
     }
 
-    @Test("a small directory takes one round trip, and is closed on the server by then")
+    @Test("a small directory is read whole when it is opened")
     func smallDirectory() async throws {
         let client = try await windowsShareConnection()
         defer { try? await client.close() }
         let directory = try await client.openDirectory(path: "Reports")
-        #expect(try directory.requireHandle().withState { $0.fileID == nil })
+        #expect(try directory.requireHandle().withState { $0.isAtEnd })
         #expect(try await directory.readAll().map(\.name).sorted() == [".", ".."])
         await directory.close()
     }
@@ -157,8 +157,8 @@ struct SMBDirectoryReadingTests {
         defer { try? await client.close() }
         #expect(try await client.listDirectory(path: path, matching: "*.nothing").isEmpty)
         let directory = try await client.openDirectory(path: path, matching: "*.nothing")
+        #expect(try directory.requireHandle().withState { $0.isAtEnd })
         #expect(try await directory.readNext() == nil)
-        #expect(try directory.requireHandle().withState { $0.fileID == nil })
         await directory.close()
     }
 

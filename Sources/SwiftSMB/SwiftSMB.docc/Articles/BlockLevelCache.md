@@ -49,9 +49,9 @@ With the default configuration the cache:
   timestamps, attributes or security descriptor, or server-side copy onto it — and notices changes made by others the
   next time the file is opened.
 
-Two kinds of handles read from the server whatever the cache has, and only tell it that the file changed: those opened on
-a named stream, which is not the contents of the file, and those opened with ``SMBFileSharing/delete``, since others may
-rename or replace the file while it is open.
+Two kinds of handles read from the server whatever the cache has, and only tell it that the file changed: those opened
+on a named stream, which is not the contents of the file, and those opened with ``SMBFileSharing/delete``, since others
+may rename or replace the file while it is open.
 
 A cache never makes an operation fail. If it has nothing, or runs into trouble, the connection simply reads from the
 server.
@@ -65,7 +65,8 @@ While a cache is attached, the connection makes two extra round trips the cache 
 - closing a file you wrote to stats it first, so the cache learns which version of the file the written blocks belong
   to.
 
-A connection without a cache attached makes neither.
+A connection without a cache attached makes neither. It also reads a file that fits one block in a single round trip
+with ``SMBClient/loadFile(path:blockSize:)``, which has to open the file first while a cache is attached.
 
 Stats and directory listings go to the server as before. ``SMBClient/stat(path:)``,
 ``SMBClient/statFile(path:)``, ``SMBClient/statDirectory(path:)``, and ``SMBClient/listDirectory(path:recursive:)``

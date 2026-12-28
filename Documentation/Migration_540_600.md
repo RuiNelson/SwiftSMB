@@ -322,9 +322,9 @@ let canBeSparse = stat.flags.contains(.sparseFiles)
 - **Affects:** code that uses `SMBSecurityDescriptor.AccessControlEntry.Kind`
 - **Compiler error:** yes, in a `switch` without a `default`
 
-`Kind` is a `RawRepresentable` `struct` instead of an `enum`, because `SMBClient.securityDescriptor(path:)` now reads the
-entries of a server, which can be of kinds that SwiftSMB has no name for. `.allowed`, `.denied` and `.systemAudit` keep
-their names. `Kind(rawValue:)` no longer returns an optional.
+`Kind` is a `RawRepresentable` `struct` instead of an `enum`, because `SMBClient.securityDescriptor(path:)` now reads
+the entries of a server, which can be of kinds that SwiftSMB has no name for. `.allowed`, `.denied` and `.systemAudit`
+keep their names. `Kind(rawValue:)` no longer returns an optional.
 
 `AccessControlList` adds `isProtected` and `isAutoInherited`, `false` by default. When you change a list that you read,
 pass on what it says.
@@ -489,6 +489,8 @@ and you relied on `close()` to free the budget, call `removeAll()`.
   reports each entry's share-relative path.
 - `SMBClient.listDirectory(path:matching:)` and `openDirectory(path:matching:)` have the server pick the entries whose
   names match a pattern, such as `*.jpg`.
+- `SMBClient.loadFile(path:)` takes one round trip for a file of up to one block (2 MiB by default) instead of three,
+  and `listDirectory(path:)` takes one for a directory of up to some thousand entries instead of four.
 - `SMBClient.statFile(path:)` and `SMBClient.statDirectory(path:)` check for a file or directory specifically.
 - `SMBClient.securityDescriptor(path:)` reads the owner, the group and the access-control list of an item, and
   `accessRights(path:)` returns what the user may do with it.

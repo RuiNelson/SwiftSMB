@@ -128,9 +128,18 @@ extension Bridge {
         var contexts: [CreateContext] = []
     }
 
+    /// What tells a file from another one that takes its place, or from itself after a change.
+    struct FileVersion: Equatable, Sendable {
+        let size: FileSize
+        let creationTime: FileTime
+        let modificationTime: FileTime
+        let changeTime: FileTime
+    }
+
     /// What the server answered to an open (MS-SMB2 2.2.14).
     struct OpenReply: Equatable, Sendable {
         let fileID: FileID
+        let version: FileVersion
         let contexts: [CreateContext]
 
         /// The data of the context named `name`, or `nil` when the server sent none.
@@ -252,8 +261,13 @@ extension Bridge {
         /// The first request, chained to the others, until libsmb2 takes them.
         private var head: UnsafeMutablePointer<smb2_pdu>?
         private var requests: [Request] = []
+        private var answered: [Request] = []
         /// Data that libsmb2 sends from where it is, freed with the compound.
         private var inputs: [UnsafeMutableRawBufferPointer] = []
+        /// Whether a request of the compound closes what it opened.
+        private var closesItem = false
+        /// What the compound opened, until the server closed it.
+        private var openedFileID: FileID?
         private var unansweredCount = 0
         private var failure: any Error?
         private var completion: ((any Error?) -> Void)?
@@ -323,6 +337,7 @@ extension Bridge {
                     throw SMBError.fromStatus(status, operation: operation)
                 }
                 let reply = commandData.assumingMemoryBound(to: smb2_create_reply.self).pointee
+                openedFileID = FileID(reply.file_id)
                 // libsmb2 checked that the contexts are inside the reply.
                 let contexts = UnsafeRawBufferPointer(
                     start: reply.create_context,
@@ -330,6 +345,12 @@ extension Bridge {
                 )
                 return try OpenReply(
                     fileID: FileID(reply.file_id),
+                    version: FileVersion(
+                        size: reply.end_of_file,
+                        creationTime: FileTime(rawValue: reply.creation_time),
+                        modificationTime: FileTime(rawValue: reply.last_write_time),
+                        changeTime: FileTime(rawValue: reply.change_time)
+                    ),
                     contexts: CreateContext.decode(ReplyReader(contexts, operation: operation))
                 )
             }
@@ -399,7 +420,7 @@ extension Bridge {
             return answer
         }
 
-        /// Asks for the next entries of a directory. The answer is `nil` when there are no more.
+        /// Asks for the next entries of a directory.
         ///
         /// - Parameters:
         ///   - pattern: What their names must match, with `*` for any characters and `?` for one. The server keeps to
@@ -410,12 +431,12 @@ extension Bridge {
             matching pattern: String,
             maximumLength: Int,
             isRequired: Bool = true
-        ) throws -> Answer<[DirectoryEntry]?> {
+        ) throws -> Answer<DirectoryPage> {
             var request = smb2_query_directory_request()
             request.file_information_class = UInt8(SMB2_FILE_ID_FULL_DIRECTORY_INFORMATION)
             request.output_buffer_length = UInt32(maximumLength)
             request.file_id = fileID.raw
-            let answer = Answer<[DirectoryEntry]?>(operation: operation)
+            let answer = Answer<DirectoryPage>(operation: operation)
             try append(answer, isRequired: isRequired) { callback, callbackData in
                 pattern.withCString { pattern in
                     request.name = pattern
@@ -423,7 +444,7 @@ extension Bridge {
                 }
             } receive: { [operation] status, commandData in
                 // The first answer is the other one when no name matches.
-                guard status != .noMoreFiles, status != .noSuchFile else { return nil }
+                guard status != .noMoreFiles, status != .noSuchFile else { return .end }
                 guard status == .success, let commandData else {
                     throw SMBError.fromStatus(status, operation: operation)
                 }
@@ -433,7 +454,53 @@ extension Bridge {
                     count: reply.output_buffer == nil ? 0 : Int(clamping: reply.output_buffer_length)
                 )
                 let entries = try DirectoryEntry.decode(ReplyReader(page, operation: operation))
-                return entries.isEmpty ? nil : entries
+                return entries.isEmpty ? .end : .entries(entries)
+            }
+            return answer
+        }
+
+        /// Memory that a read fills.
+        private final class ReadBuffer {
+            let bytes: UnsafeMutablePointer<UInt8>
+
+            init(count: Int) {
+                bytes = .allocate(capacity: count)
+            }
+
+            deinit {
+                bytes.deallocate()
+            }
+        }
+
+        /// Reads bytes of the file. The answer is shorter than `count` at the end of the file, and empty past it.
+        ///
+        /// - Parameters:
+        ///   - offset: Where in the file the bytes start.
+        ///   - count: How many bytes to read, no more than ``Bridge/Context/maximumReadLength(reserving:)``.
+        func read(at offset: FileOffset, count: Int, isRequired: Bool = true) throws -> Answer<Data> {
+            let buffer = ReadBuffer(count: count)
+            var request = smb2_read_request()
+            request.file_id = fileID.raw
+            request.offset = offset
+            request.length = UInt32(count)
+            request.buf = buffer.bytes
+            let answer = Answer<Data>(operation: operation)
+            try append(answer, isRequired: isRequired) { callback, callbackData in
+                smb2_cmd_read_async(context.raw, &request, callback, callbackData)
+            } receive: { [operation] status, commandData in
+                guard status != .endOfFile else { return Data() }
+                guard status == .success, let commandData else {
+                    throw SMBError.fromStatus(status, operation: operation)
+                }
+                let reply = commandData.assumingMemoryBound(to: smb2_read_reply.self).pointee
+                let length = Int(clamping: reply.data_length)
+                guard length <= count else {
+                    throw SMBError.unknown(
+                        operation: operation,
+                        message: "Server returned more bytes than requested"
+                    )
+                }
+                return Data(bytes: buffer.bytes, count: length)
             }
             return answer
         }
@@ -513,11 +580,24 @@ extension Bridge {
         }
 
         /// Closes the item. A failed close takes nothing from what the requests before it answered, so it is no error.
+        ///
+        /// A server may fail a request of a compound with the error of the one before it (MS-SMB2 3.3.5.2.7.2), and a
+        /// read at the end of a file is an error too. If that keeps the item open, the compound closes it with a
+        /// request of its own before it finishes.
         func close() throws {
+            closesItem = true
+            try appendClose(of: fileID)
+        }
+
+        private func appendClose(of fileID: FileID) throws {
             var request = smb2_close_request(flags: 0, file_id: fileID.raw)
             try append(Answer<Void>(operation: operation), isRequired: false) { callback, callbackData in
                 smb2_cmd_close_async(context.raw, &request, callback, callbackData)
-            } receive: { _, _ in
+            } receive: { [unowned self] status, _ in
+                // These come from libsmb2: the connection is gone, or as good as gone.
+                if [.success, .shutdown, .cancelled, .ioTimeout].contains(status) {
+                    openedFileID = nil
+                }
             }
         }
 
@@ -555,12 +635,30 @@ extension Bridge {
         /// libsmb2 calls the callback of every request exactly once, also when it expires or the context is destroyed,
         /// so `completion` always runs. The compound keeps itself alive until then.
         func send(completion: @escaping (any Error?) -> Void) {
-            guard let head else { return }
-            self.head = nil
+            guard head != nil else { return }
             self.completion = completion
-            unansweredCount = requests.count
             _ = Unmanaged.passRetained(self)
+            if !queueRequests() {
+                finish(SMBError.fromBridge(context, operation: operation))
+            }
+        }
+
+        /// Hands the requests added since the last time to libsmb2. Returns `false` if it refused them, in which case
+        /// it calls no callback.
+        private func queueRequests() -> Bool {
+            guard let head else { return false }
+            self.head = nil
+            unansweredCount = requests.count
             smb2_queue_pdu(context.raw, head)
+            return context.raw.pointee.queue_rejected == 0
+        }
+
+        private func finish(_ error: any Error?) {
+            let completion = completion
+            self.completion = nil
+            completion?(error)
+            // Balances `send(completion:)`. Nothing may touch `self` after this.
+            Unmanaged.passUnretained(self).release()
         }
 
         private final class RunState: PendingOperationState {
@@ -601,26 +699,38 @@ extension Bridge {
             }
             unansweredCount -= 1
             guard unansweredCount == 0 else { return }
-            let completion = completion
-            self.completion = nil
-            completion?(failure)
-            // Balances `send(completion:)`. Nothing may touch `self` after this.
-            Unmanaged.passUnretained(self).release()
+            if closesItem, let openedFileID {
+                self.openedFileID = nil
+                // The answered requests stay until the compound is gone: libsmb2 is still in the callback of the last.
+                answered += requests
+                requests = []
+                if (try? appendClose(of: openedFileID)) != nil, queueRequests() {
+                    return
+                }
+            }
+            finish(failure)
         }
     }
 
     /// Sends a compound that changes nothing on the server, so it overlaps the requests around it.
     ///
     /// - Parameters:
-    ///   - requestCount: The requests of the compound, which decide its credits.
+    ///   - requestCount: The requests of the compound, which decide its credits, with `byteCount`.
+    ///   - byteCount: The most bytes the compound reads.
     ///   - build: Makes the compound, on the context queue, and the closure that gives the answer once all its replies
     /// have arrived.
     static func ask<Value: Sendable>(
         context: Context,
         requestCount: Int,
+        byteCount: Int = 0,
         build: @escaping @Sendable (Context) throws -> (compound: Compound, answer: () throws -> Value)
     ) async throws -> Value {
-        try await performOverlapped(context: context, pduCount: requestCount, isWithdrawable: false) { context, call in
+        try await performOverlapped(
+            context: context,
+            byteCount: byteCount,
+            pduCount: requestCount,
+            isWithdrawable: false
+        ) { context, call in
             let (compound, answer) = try build(context)
             compound.send { error in
                 call.resolve(Result {

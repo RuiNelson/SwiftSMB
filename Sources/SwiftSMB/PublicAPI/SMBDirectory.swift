@@ -68,8 +68,8 @@ public final class SMBDirectory: Identifiable, AsyncSequence, Sendable {
 
     /// Closes the directory handle.
     ///
-    /// Calling this method more than once is allowed. It asks the server only if some of the directory was left to
-    /// read, and does not throw: a directory that was only read has nothing to lose.
+    /// Calling this method more than once is allowed. It returns once the server has closed the directory, and does not
+    /// throw: a directory that was only read has nothing to lose.
     public func close() async {
         guard let handle = takeHandle(),
               let context = connection.currentLiveContext() else {

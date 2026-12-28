@@ -5,26 +5,6 @@ import Foundation
 import PathWorks
 
 public extension SMBClient {
-    /// Reads an entire file into memory.
-    ///
-    /// - Parameters:
-    ///   - path: The path to the file, relative to the share root.
-    ///   - blockSize: The preferred read block size. Values above the server maximum are clamped automatically. Zero
-    /// stops the process.
-    /// - Returns: The file contents (empty `Data` for an empty file).
-    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing``, ``SMBError``, or `CancellationError`.
-    func loadFile(path: String, blockSize: FileSize? = nil) async throws -> Data {
-        if let blockSize {
-            precondition(blockSize > 0, "blockSize must be greater than zero")
-        }
-        return try await self.withOperation {
-            let path = try self.validatePath(path, operation: "SMBClient.loadFile")
-            let file = try await openFile([.read], path: path)
-            defer { try? await file.close() }
-            return try await file.readAll(blockSize: blockSize) ?? Data()
-        }
-    }
-
     /// Writes data to a file.
     ///
     /// By default, this creates the file if needed and truncates any existing file at `path`. The blocks are sent
@@ -114,15 +94,31 @@ public extension SMBClient {
     func listDirectory(path: String = "", matching pattern: String) async throws -> [SMBDirectoryEntry] {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: "SMBClient.listDirectory", allowRoot: true)
+            try SMBPathValidation.validatePattern(pattern, operation: "SMBClient.listDirectory")
             return try await listOnServer(path: path, matching: pattern)
         }
     }
 
     /// Lists the direct entries of one validated directory on the server, excluding `.` and `..`.
-    private func listOnServer(path: String, matching pattern: String? = nil) async throws -> [SMBDirectoryEntry] {
-        let directory = try await openDirectory(path: path, matching: pattern)
-        defer { await directory.close() }
-        return try await directory.readAll().filter { $0.name != "." && $0.name != ".." }
+    private func listOnServer(path: String, matching pattern: String = "*") async throws -> [SMBDirectoryEntry] {
+        func listLargeDirectory() async throws -> [SMBDirectoryEntry] {
+            let directory = try await openDirectory(path: path, matching: pattern)
+            defer { await directory.close() }
+            return try await directory.readAll()
+        }
+
+        try Task.checkCancellation()
+        let entries = if let entries = try await Bridge.listDir(
+            context: requireContext(),
+            path: path,
+            pattern: pattern
+        ) {
+            entries.map { SMBDirectoryEntry($0, inDirectory: path) }
+        }
+        else {
+            try await listLargeDirectory()
+        }
+        return entries.filter { $0.name != "." && $0.name != ".." }
     }
 
     /// Lists the direct entries of one validated directory, excluding `.` and `..`, consulting and updating the cache.

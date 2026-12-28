@@ -12,30 +12,34 @@ extension Bridge {
         let stat: Stat
     }
 
+    /// What the server answers when it is asked for the next entries of a directory.
+    enum DirectoryPage: Sendable {
+        case entries([DirectoryEntry])
+        case end
+    }
+
     /// An open directory, with the entries read from it so far.
     ///
-    /// The directory stays open on the server until everything was read. The entries stay here, so that the position
-    /// can move back, as it does without asking the server.
+    /// The entries stay here, so that the position can move back, as it does without asking the server.
     final class DirectoryHandle: Sendable {
         struct State: Sendable {
             fileprivate(set) var entries: [DirectoryEntry] = []
             /// The index of the next entry to return.
             var position = 0
-            /// The directory on the server, or `nil` once there is nothing more to read.
-            fileprivate(set) var fileID: FileID?
+            /// Whether the server has no more entries.
+            fileprivate(set) var isAtEnd = false
             fileprivate var isClosed = false
         }
 
+        /// The directory on the server, which stays open there until the handle is closed.
+        let fileID: FileID
         /// What the names of the entries match.
         let pattern: String
-        private let state: Protected<State>
+        private let state = Protected(State(), label: "com.ruinelson.SwiftSMB.bridge.directory")
 
-        init(fileID: FileID?, pattern: String = "*") {
+        init(fileID: FileID, pattern: String = "*") {
+            self.fileID = fileID
             self.pattern = pattern
-            state = Protected(
-                State(fileID: fileID),
-                label: "com.ruinelson.SwiftSMB.bridge.directory"
-            )
         }
 
         /// Runs `body` on the entries and the position, or reports misuse if the directory is closed.
@@ -49,103 +53,105 @@ extension Bridge {
             return value
         }
 
-        /// Closes the directory, and returns what is left to close on the server.
-        fileprivate func close() -> FileID? {
+        /// Marks the directory closed. Returns whether it was open.
+        fileprivate func close() -> Bool {
             state.withLock { state in
                 defer { state = State(isClosed: true) }
-                return state.fileID
+                return !state.isClosed
             }
         }
 
         /// Keeps the entries of `pages`, which were asked for together, in order.
-        ///
-        /// - Returns: The directory, to close it on the server, if those were the last entries.
-        fileprivate func receive(_ pages: [Compound.Answer<[DirectoryEntry]?>]) throws -> FileID? {
-            var received: [DirectoryEntry] = []
-            var isAtEnd = false
-            for (index, page) in pages.enumerated() {
-                let entries: [DirectoryEntry]?
-                do {
-                    entries = try page.get()
-                }
-                catch {
-                    guard index > 0 else { throw error }
-                    // Asking again tells whether it is the directory or the asking for two pages that failed.
-                    break
-                }
-                guard let entries else {
-                    isAtEnd = true
-                    break
-                }
-                received += entries
+        fileprivate func receive(_ pages: [Compound.Answer<DirectoryPage>]) throws {
+            var page = try pages.first?.get()
+            var remaining = pages.dropFirst()
+            while case let .entries(entries) = page {
+                state.withLock { $0.entries += entries }
+                // If this one failed, asking again tells whether it was for being asked together with another.
+                page = try? remaining.popFirst()?.get()
             }
-            return state.withLock { [received, isAtEnd] state in
-                guard !state.isClosed else { return nil }
-                state.entries += received
-                guard isAtEnd else { return nil }
-                defer { state.fileID = nil }
-                return state.fileID
+            if case .end = page {
+                state.withLock { $0.isAtEnd = true }
             }
         }
     }
 
     // MARK: - Opening and Closing
 
-    /// Opens a directory and reads its first entries, in one round trip.
+    private static func directoryRequest(path: String) -> OpenRequest {
+        OpenRequest(path: path, access: [.readData, .readAttributes], options: .directoryFile)
+    }
+
+    /// Lists a directory in one round trip that also opens and closes it.
     ///
     /// - Parameter pattern: What the names of the entries must match, with `*` for any characters and `?` for one.
-    static func openDir(context: Context, path: String, pattern: String = "*") async throws -> DirectoryHandle {
-        try await ask(context: context, requestCount: 3) { context in
-            let compound = Compound(context: context, operation: "openDirectory")
-            let opened = try compound.open(OpenRequest(
-                path: path,
-                access: [.readData, .readAttributes],
-                options: .directoryFile
-            ))
-            // Short pages, so that the first entries come soon. The second one tells that a small directory is over.
+    /// - Returns: The entries, or `nil` if there are more than fit: some thousand of them.
+    static func listDir(context: Context, path: String, pattern: String = "*") async throws -> [DirectoryEntry]? {
+        try await ask(context: context, requestCount: 4) { context in
+            let compound = try Compound(
+                context: context,
+                operation: "listDirectory",
+                opening: directoryRequest(path: path)
+            )
             let pages = try compound.queryDirectoryPages(matching: pattern, count: 2, credits: 2)
+            try compound.close()
             return (compound, {
-                let fileID = try opened.get().fileID
-                let directory = DirectoryHandle(fileID: fileID, pattern: pattern)
-                do {
-                    if let finished = try directory.receive(pages) {
-                        closeInBackground(context: context, fileID: finished)
-                    }
-                }
-                catch {
-                    closeInBackground(context: context, fileID: fileID)
-                    throw error
-                }
-                return directory
+                guard case let .entries(entries) = try pages[0].get() else { return [] }
+                guard case .end = try? pages[1].get() else { return nil }
+                return entries
             })
         }
     }
 
+    /// Opens a directory and reads its first entries, in one round trip.
+    ///
+    /// - Parameter pattern: What the names of the entries must match, with `*` for any characters and `?` for one.
+    static func openDir(context: Context, path: String, pattern: String = "*") async throws -> DirectoryHandle {
+        let (directory, failure) = try await ask(context: context, requestCount: 3) { context in
+            let compound = Compound(context: context, operation: "openDirectory")
+            let opened = try compound.open(directoryRequest(path: path))
+            // Short pages, so that the first entries come soon.
+            let pages = try compound.queryDirectoryPages(matching: pattern, count: 2, credits: 2)
+            return (compound, { () throws -> (DirectoryHandle, any Error?) in
+                let directory = try DirectoryHandle(fileID: opened.get().fileID, pattern: pattern)
+                do {
+                    try directory.receive(pages)
+                    return (directory, nil)
+                }
+                catch {
+                    return (directory, error)
+                }
+            })
+        }
+        if let failure {
+            await closeDir(context: context, directory: directory)
+            throw failure
+        }
+        return directory
+    }
+
+    private static func closeCompound(context: Context, directory: DirectoryHandle) throws -> Compound {
+        let compound = Compound(context: context, operation: "closeDirectory", fileID: directory.fileID)
+        try compound.close()
+        return compound
+    }
+
     /// Closes a directory. An error of the server is ignored: a directory that was only read has nothing to lose.
     static func closeDir(context: Context, directory: DirectoryHandle) async {
-        guard let fileID = directory.close() else { return }
+        guard directory.close() else { return }
         try? await ask(context: context, requestCount: 1) { context in
-            let compound = Compound(context: context, operation: "closeDirectory", fileID: fileID)
-            try compound.close()
-            return (compound, {
+            try (closeCompound(context: context, directory: directory), {
             })
         }
     }
 
     /// Closes a directory without waiting. Used from `deinit`, which cannot await.
     static func closeDirInBackground(context: Context, directory: DirectoryHandle) {
-        if let fileID = directory.close() {
-            closeInBackground(context: context, fileID: fileID)
+        guard directory.close() else { return }
+        performInBackground(context: context) {
+            guard context.isAlive else { return }
+            try? closeCompound(context: context, directory: directory).run()
         }
-    }
-
-    /// Closes something open on the server without waiting. Requests made meanwhile overlap it.
-    private static func closeInBackground(context: Context, fileID: FileID) {
-        context.enqueueOverlapped(UnattendedRequest { context, completion in
-            let compound = Compound(context: context, operation: "close", fileID: fileID)
-            try compound.close()
-            compound.send { _ in completion() }
-        })
     }
 
     // MARK: - Reading
@@ -159,7 +165,7 @@ extension Bridge {
     ) async throws -> Value? {
         while true {
             let (value, count, isAtEnd) = try directory.withState { state in
-                (body(&state), state.entries.count, state.fileID == nil)
+                (body(&state), state.entries.count, state.isAtEnd)
             }
             if value != nil || isAtEnd {
                 return value
@@ -172,9 +178,8 @@ extension Bridge {
     /// directory find out at the same time that they need more.
     private static func readPages(context: Context, directory: DirectoryHandle, after count: Int) async throws {
         try await perform(context: context) {
-            let fileID = try directory.withState { $0.entries.count == count ? $0.fileID : nil }
-            guard let fileID else { return }
-            let compound = Compound(context: context, operation: "readDirectory", fileID: fileID)
+            guard try directory.withState({ $0.entries.count == count && !$0.isAtEnd }) else { return }
+            let compound = Compound(context: context, operation: "readDirectory", fileID: directory.fileID)
             // Nothing else is under way, so all the credits are for these.
             let credits = max(context.availableCredits, 1)
             let pages = try compound.queryDirectoryPages(
@@ -183,9 +188,7 @@ extension Bridge {
                 credits: credits
             )
             try compound.run()
-            if let finished = try directory.receive(pages) {
-                closeInBackground(context: context, fileID: finished)
-            }
+            try directory.receive(pages)
         }
     }
 
@@ -231,7 +234,7 @@ private extension Bridge.Compound {
         matching pattern: String,
         count: Int,
         credits: Int
-    ) throws -> [Answer<[Bridge.DirectoryEntry]?>] {
+    ) throws -> [Answer<Bridge.DirectoryPage>] {
         let length = min(context.maximumQueryLength(count: count, credits: credits), 1 << 20)
         return try (0 ..< count).map { _ in
             try queryDirectory(matching: pattern, maximumLength: length, isRequired: false)

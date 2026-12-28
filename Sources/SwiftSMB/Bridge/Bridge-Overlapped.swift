@@ -103,43 +103,6 @@ extension Bridge {
         }
     }
 
-    /// An ``OverlappedRequest`` whose answer nobody waits for, so its failure goes unnoticed.
-    final class UnattendedRequest: OverlappedRequest, @unchecked Sendable {
-        typealias Submit = @Sendable (Context, _ completion: @escaping () -> Void) throws -> Void
-
-        private let submitBody: Submit
-        private(set) var isResolved = false
-
-        /// Creates a request that takes one credit. `submit` queues it, and calls the completion it gets once the
-        /// answer is here.
-        init(submit: @escaping Submit) {
-            submitBody = submit
-        }
-
-        var isWithdrawn: Bool {
-            false
-        }
-
-        func creditCharge(context _: Context) -> Int {
-            1
-        }
-
-        func submit(context: Context) throws {
-            try submitBody(context) { self.isResolved = true }
-        }
-
-        func fail(_: any Error) {
-            isResolved = true
-        }
-
-        func failWithClosedContext() {
-            isResolved = true
-        }
-
-        func overrideAnswer(with _: any Error) {
-        }
-    }
-
     /// Runs a request that may overlap its neighbours.
     ///
     /// - Parameters:
@@ -532,6 +495,12 @@ extension Bridge.Context {
     /// The largest payload the available credits pay for.
     fileprivate var payloadLimit: Int {
         max(availableCredits, 1) * Self.bytesPerCredit
+    }
+
+    /// The most bytes that a read can ask for when `count` credits are for other requests of its compound.
+    func maximumReadLength(reserving count: Int) -> Int {
+        let charge = raw.pointee.supports_multi_credit != 0 ? max(availableCredits - count, 1) : 1
+        return charge * Self.bytesPerCredit
     }
 
     /// The most bytes to ask for with each of `count` queries of a compound that share `credits`.

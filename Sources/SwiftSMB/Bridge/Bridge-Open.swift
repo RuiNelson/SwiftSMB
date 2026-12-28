@@ -146,6 +146,45 @@ extension Bridge {
     }
 }
 
+extension Bridge {
+    // MARK: - Reading Without an Open File
+
+    /// Part of a file, and what the file was when it was read.
+    struct FilePart: Sendable {
+        /// The bytes, or `nil` if the server opens the file but does not read it in the same request.
+        let data: Data?
+        let version: FileVersion
+        /// Whether ``data`` ends where the file does.
+        let isAtEnd: Bool
+    }
+
+    /// Reads up to `count` bytes of a file at `offset`, in one round trip that also opens and closes it.
+    ///
+    /// Links that the server leaves to the client are not followed.
+    static func readPart(
+        context: Context,
+        path: String,
+        offset: FileOffset,
+        count: Int
+    ) async throws -> FilePart {
+        try await ask(context: context, requestCount: 3, byteCount: count) { context in
+            let compound = Compound(context: context, operation: "loadFile")
+            let opened = try compound.open(OpenRequest(path: path, flags: OpenFlags(), sharing: [.read, .write]))
+            let length = min(count, context.maximumReadLength(reserving: 2))
+            let read = try compound.read(at: offset, count: length, isRequired: false)
+            try compound.close()
+            return (compound, {
+                let version = try opened.get().version
+                let data = try? read.get()
+                let end = offset + FileOffset(data?.count ?? 0)
+                // A read that went past the size of the file, and still came short, found the end as well.
+                let isAtEnd = data.map { end == version.size || (end > version.size && $0.count < length) } ?? false
+                return FilePart(data: data, version: version, isAtEnd: isAtEnd)
+            })
+        }
+    }
+}
+
 // MARK: - Decoding
 
 extension Bridge.LinkOnPath {

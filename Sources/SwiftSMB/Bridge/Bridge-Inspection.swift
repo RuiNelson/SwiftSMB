@@ -17,7 +17,7 @@ extension Bridge {
                     contexts: [CreateContext(name: .maximalAccess)]
                 ))
                 try compound.close()
-                return (compound, { try AccessRights(maximalAccessIn: opened.get()) })
+                return (compound, { try AccessRights(maximalAccess: opened.get().data(of: .maximalAccess)) })
             }
         }
         catch let error as SMBError where error.ntStatus == .accessDenied {
@@ -84,10 +84,11 @@ extension Bridge.NamedStream {
 }
 
 extension Bridge.AccessRights {
-    /// Decodes the answer to a ``Bridge/CreateContext/Name/maximalAccess`` context (MS-SMB2 2.2.14.2.5).
-    init(maximalAccessIn reply: Bridge.OpenReply) throws {
+    /// Decodes the answer to a ``Bridge/CreateContext/Name/maximalAccess`` context (MS-SMB2 2.2.14.2.5), `nil` when the
+    /// server sent none.
+    init(maximalAccess data: Data?) throws {
         let operation = "accessRights"
-        guard let data = reply.data(of: .maximalAccess) else {
+        guard let data else {
             throw SMBError.fromStatus(.notSupported, operation: operation)
         }
         self = try data.withUnsafeBytes { buffer in
