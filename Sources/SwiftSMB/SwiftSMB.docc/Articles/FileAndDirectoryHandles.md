@@ -19,7 +19,7 @@ defer { try? await connection.close() }
 
 ## Opening a file handle
 
-``SMBClient/openFile(_:path:opLock:)`` returns an ``SMBFile`` handle:
+``SMBClient/openFile(_:path:stream:sharing:opLock:)`` returns an ``SMBFile`` handle:
 
 ```swift
 let file = try await connection.openFile([.read], path: "Anna/Inbox/report.pdf")
@@ -45,6 +45,40 @@ let file = try await connection.openFile([.read, .write, .create, .append], path
 Append refreshes the file's length before each write. If multiple connections append to the same file, coordinate
 their writes with an exclusive file lock to prevent them from choosing the same offset. Append does not acquire locks
 automatically.
+
+### Sharing an open file
+
+While a file is open, others may read and write it, but not rename or delete it. Pass another ``SMBFileSharing`` to
+change what they may do. For example, let them rename or delete a file that you only read:
+
+```swift
+let file = try await connection.openFile(.read, path: "report.pdf", sharing: [.read, .write, .delete])
+```
+
+Or keep everyone else out while you rewrite it:
+
+```swift
+let file = try await connection.openFile([.read, .write], path: "report.pdf", sharing: [])
+```
+
+An open that conflicts with another one fails with ``SMBStatus/sharingViolation``, whichever of the two came first.
+
+## Opening a named stream
+
+File systems such as NTFS keep named streams beside the contents of a file. ``SMBClient/streams(path:)`` lists them, and
+the `stream` parameter opens one, which then reads and writes like a file:
+
+```swift
+for stream in try await connection.streams(path: "report.pdf") {
+    print("\(stream.name): \(stream.size) bytes")
+}
+
+let note = try await connection.openFile([.write, .create], path: "report.pdf", stream: "note")
+try await note.write(Data("Ask Anna about page 3".utf8))
+try await note.close()
+```
+
+Check ``SMBFilesystemStat/Flags/namedStreams`` in ``SMBClient/filesystemStat(path:)`` to know whether a share has them.
 
 ## Reading from a file handle
 

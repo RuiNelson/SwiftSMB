@@ -202,28 +202,17 @@ extension Bridge {
         case readOnly
         case writeOnly
         case readWrite
-
-        var rawValue: Int32 {
-            switch self {
-            case .readOnly:
-                OpenFlagValues.readOnly
-            case .writeOnly:
-                OpenFlagValues.writeOnly
-            case .readWrite:
-                OpenFlagValues.readWrite
-            }
-        }
     }
 
     struct OpenOptions: OptionSet, Equatable, Sendable {
         let rawValue: Int32
 
-        static let synchronous = OpenOptions(rawValue: OpenFlagValues.synchronous)
-        static let create = OpenOptions(rawValue: OpenFlagValues.create)
-        static let exclusive = OpenOptions(rawValue: OpenFlagValues.exclusive)
-        static let truncate = OpenOptions(rawValue: OpenFlagValues.truncate)
-        static let append = OpenOptions(rawValue: OpenFlagValues.append)
-        static let directory = OpenOptions(rawValue: OpenFlagValues.directory)
+        static let synchronous = OpenOptions(rawValue: 1 << 0)
+        static let create = OpenOptions(rawValue: 1 << 1)
+        static let exclusive = OpenOptions(rawValue: 1 << 2)
+        static let truncate = OpenOptions(rawValue: 1 << 3)
+        static let append = OpenOptions(rawValue: 1 << 4)
+        static let directory = OpenOptions(rawValue: 1 << 5)
     }
 
     struct OpenFlags: Equatable, Sendable {
@@ -236,10 +225,6 @@ extension Bridge {
         ) {
             self.accessMode = accessMode
             self.options = options
-        }
-
-        var rawValue: Int32 {
-            accessMode.rawValue | options.rawValue
         }
     }
 

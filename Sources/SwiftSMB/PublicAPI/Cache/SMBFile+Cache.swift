@@ -6,10 +6,19 @@ import Foundation
 // MARK: Cache reports
 
 extension SMBFile {
+    /// Whether what the cache holds for the file's path is about what this handle reads and writes.
+    ///
+    /// The cache knows the contents of the file at a path. A named stream is something else, and a file that others may
+    /// rename or replace while it is open can leave its path without the cache learning about it. Such a handle neither
+    /// asks the cache nor hands it anything, but a change through it still invalidates the path.
+    var isCacheable: Bool {
+        stream == nil && !sharing.contains(.delete)
+    }
+
     /// Whether reads consult the cache: the file uses one, and was opened for reading. A file not opened for reading
     /// fails its reads at the server, whatever the cache holds.
     var consultsCache: Bool {
-        cacheAttachment != nil && registration != nil && flags.contains(.read)
+        isCacheable && cacheAttachment != nil && registration != nil && flags.contains(.read)
     }
 
     /// The path the file reports to the cache under, which follows renames through the connection and its forks, or
@@ -95,6 +104,10 @@ extension SMBFile {
         since snapshot: OpenFileRegistry.ChangeCounts?
     ) async {
         guard cacheAttachment != nil, acknowledged > 0 || inFlight > 0 else {
+            return
+        }
+        guard isCacheable else {
+            await reportContentsChange()
             return
         }
 
@@ -245,7 +258,7 @@ extension SMBFile {
     /// Stats the open file on the server and, when the file uses a cache, hands the cache the result in a request of
     /// its own, so the cache can refuse it if anything changed at the file's path since it began.
     func statReportingToCache(context: Bridge.Context, handle: Bridge.FileHandle) async throws -> SMBStat {
-        guard let cache = cacheAttachment?.cache, changeSnapshot != nil else {
+        guard isCacheable, let cache = cacheAttachment?.cache, changeSnapshot != nil else {
             return try await SMBStat(Bridge.fileStatistics(context: context, file: handle))
         }
 
@@ -284,7 +297,7 @@ extension SMBFile {
 
         // The final stat of a written file is a request of its own, so the cache can refuse it if anything changed at
         // the file's path since it began.
-        let request: SMBCacheRequestID? = if cache != nil, wroteToFile, changeSnapshot != nil {
+        let request: SMBCacheRequestID? = if isCacheable, cache != nil, wroteToFile, changeSnapshot != nil {
             SMBCacheRequestID()
         }
         else {

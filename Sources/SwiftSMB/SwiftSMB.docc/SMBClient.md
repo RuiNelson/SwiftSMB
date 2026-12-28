@@ -63,6 +63,7 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 - ``statFile(path:)``
 - ``statDirectory(path:)``
 - ``canonicalPath(path:)``
+- ``streams(path:)``
 - ``filesystemStat(path:)``
 
 ### Creating, renaming, and deleting
@@ -88,7 +89,7 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 
 ### Opening handles
 
-- ``openFile(_:path:opLock:)``
+- ``openFile(_:path:stream:sharing:opLock:)``
 - ``openDirectory(path:)``
 
 ### Uploading and downloading

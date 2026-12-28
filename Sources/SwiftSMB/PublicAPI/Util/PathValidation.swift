@@ -78,6 +78,16 @@ enum SMBPathValidation {
 
         return path
     }
+
+    /// Validates the name of a stream: 1 to 255 UTF-16 code units, none of them `/`, `\`, `:` or NUL ([MS-FSCC]
+    /// 2.1.5.3).
+    static func validateStreamName(_ name: String, operation: String) throws {
+        let forbidden: Set<Unicode.Scalar> = ["/", "\\", ":", "\0"]
+        guard !name.isEmpty, name.utf16.count <= maximumComponentLength,
+              name.unicodeScalars.allSatisfy({ !forbidden.contains($0) }) else {
+            throw SMBError.invalidArgument(.invalidStreamName(name), operation: operation)
+        }
+    }
 }
 
 extension SMBClient {

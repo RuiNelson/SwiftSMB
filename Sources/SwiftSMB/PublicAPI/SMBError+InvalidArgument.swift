@@ -18,6 +18,9 @@ public extension SMBError {
         /// A path component is invalid under the configured ``SMBConfiguration/PathValidation`` rules.
         case invalidPathComponent(String)
 
+        /// A stream name is empty, longer than 255 UTF-16 code units, or contains `/`, `\`, `:` or a NUL.
+        case invalidStreamName(String)
+
         /// A path is longer than the 32,760 UTF-16 code units SMB allows ([MS-FSCC] 2.1.5). The value is its length.
         case pathTooLong(Int)
 
@@ -70,6 +73,8 @@ public extension SMBError {
                 "Path must contain at least one component"
             case let .invalidPathComponent(component):
                 "Invalid path component '\(component)'"
+            case let .invalidStreamName(name):
+                "Invalid stream name '\(name)'"
             case let .pathTooLong(length):
                 "Path is \(length) UTF-16 code units long, more than the \(SMBPathValidation.maximumPathLength) SMB allows"
             case .openFlagsMustIncludeReadOrWrite:

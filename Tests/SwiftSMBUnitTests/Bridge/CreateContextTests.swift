@@ -60,7 +60,7 @@ struct CreateContextTests {
 
     @Test("the rights of the user come with a status of their own") func maximalAccess() throws {
         func rights(_ data: [UInt8]) throws -> Bridge.AccessRights {
-            try Bridge.AccessRights(maximalAccessIn: Bridge.OpenReply(contexts: [
+            try Bridge.AccessRights(maximalAccessIn: Bridge.OpenReply(fileID: .allOnes, contexts: [
                 CreateContext(name: .maximalAccess, data: Data(data)),
             ]))
         }
@@ -71,7 +71,7 @@ struct CreateContextTests {
         let cut = #expect(throws: SMBError.self) { try rights([0, 0, 0, 0, 1]) }
         #expect(cut?.ntStatus == .invalidNetworkResponse)
         let missing = #expect(throws: SMBError.self) {
-            try Bridge.AccessRights(maximalAccessIn: Bridge.OpenReply(contexts: []))
+            try Bridge.AccessRights(maximalAccessIn: Bridge.OpenReply(fileID: .allOnes, contexts: []))
         }
         #expect(missing?.ntStatus == .notSupported)
     }

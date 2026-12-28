@@ -36,14 +36,16 @@ extension SMBError {
     }
 
     /// The error of a raw command that ended with `status`. libsmb2 records nothing on the context for those.
-    static func fromStatus(_ status: SMBStatus, operation: String) -> SMBError {
+    ///
+    /// - Parameter message: What went wrong, or `nil` to say only which status it was.
+    static func fromStatus(_ status: SMBStatus, operation: String, message: String? = nil) -> SMBError {
         let name = nterror_to_str(status.rawValue).map(String.init(cString:)) ?? ""
         let code = String(status.rawValue, radix: 16)
         return .ntStatus(
             status,
             posixCode: nil,
             operation: operation,
-            message: "Request failed with (0x\(code)) \(name)"
+            message: message ?? "Request failed with (0x\(code)) \(name)"
         )
     }
 

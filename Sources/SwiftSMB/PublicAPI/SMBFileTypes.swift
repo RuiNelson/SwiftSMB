@@ -160,3 +160,56 @@ public struct SMBOpenFlags: OptionSet, Equatable, Hashable, Sendable {
         return Bridge.OpenFlags(accessMode, options: options)
     }
 }
+
+/// What other opens of a file may do while it is open.
+///
+/// The server holds every open of the file to it, whichever client it comes from: one that asks for something the file
+/// doesn't share fails with ``SMBStatus/sharingViolation``. It works both ways, so opening a file also fails when an
+/// earlier open of it does something that `sharing` leaves out.
+public struct SMBFileSharing: OptionSet, Equatable, Hashable, Sendable {
+    /// The raw sharing bitfield.
+    public let rawValue: UInt32
+
+    /// Others may open the file for reading.
+    public static let read = SMBFileSharing(rawValue: 0x01)
+
+    /// Others may open the file for writing.
+    public static let write = SMBFileSharing(rawValue: 0x02)
+
+    /// Others may rename or delete the file.
+    ///
+    /// A file deleted while it is open can still be read and written through the handles it has, and is gone once the
+    /// last one closes.
+    public static let delete = SMBFileSharing(rawValue: 0x04)
+
+    /// Creates a sharing mode from a raw bitfield.
+    public init(rawValue: UInt32) {
+        self.rawValue = rawValue
+    }
+
+    /// The bridge representation of this sharing mode.
+    var bridgeValue: Bridge.ShareAccess {
+        .init(rawValue: rawValue)
+    }
+}
+
+/// A named stream of a file or directory: data kept under a name of its own, beside the contents of the file.
+///
+/// Windows and macOS keep data about a file this way, such as where it was downloaded from. A file is copied with its
+/// streams only by programs that know about them.
+///
+/// ``SMBClient/streams(path:)`` lists the streams of an item, and ``SMBClient/openFile(_:path:stream:sharing:opLock:)``
+/// opens one.
+public struct SMBStream: Equatable, Hashable, Sendable {
+    /// The name of the stream, without the name of its file.
+    public let name: String
+
+    /// The size of the stream, in bytes.
+    public let size: FileSize
+
+    /// Creates a stream description, for a client of your own.
+    public init(name: String, size: FileSize) {
+        self.name = name
+        self.size = size
+    }
+}

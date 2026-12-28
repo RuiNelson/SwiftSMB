@@ -34,7 +34,7 @@ let cache = SMBReferenceCache(configuration: .init())
 connection.attachCache(cache)
 ```
 
-Nothing else changes in your code. Files you open with ``SMBClient/openFile(_:path:opLock:)``,
+Nothing else changes in your code. Files you open with ``SMBClient/openFile(_:path:stream:sharing:opLock:)``,
 `upload` and `download` (for files and streams), `loadFile`, `compareFiles`, and the
 AVFoundation and EXIFKit integrations all go through the cache from now on: reads ask it first, and what is written is
 handed to it. The first read of a range comes from the
@@ -48,6 +48,10 @@ With the default configuration the cache:
 - forgets a file as soon as it changes through the connection — a write, rename, delete, truncation, change of
   timestamps, attributes or security descriptor, or server-side copy onto it — and notices changes made by others the
   next time the file is opened.
+
+Two kinds of handles read from the server whatever the cache has, and only tell it that the file changed: those opened on
+a named stream, which is not the contents of the file, and those opened with ``SMBFileSharing/delete``, since others may
+rename or replace the file while it is open.
 
 A cache never makes an operation fail. If it has nothing, or runs into trouble, the connection simply reads from the
 server.

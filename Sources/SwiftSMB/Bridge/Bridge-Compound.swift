@@ -26,6 +26,7 @@ extension Bridge {
         static let readControl = AccessRights(rawValue: UInt32(SMB2_READ_CONTROL))
         static let writeDACL = AccessRights(rawValue: UInt32(SMB2_WRITE_DACL))
         static let writeOwner = AccessRights(rawValue: UInt32(SMB2_WRITE_OWNER))
+        static let synchronize = AccessRights(rawValue: UInt32(SMB2_SYNCHRONIZE))
     }
 
     /// What other opens of an item may do while it is open (MS-SMB2 2.2.13).
@@ -42,17 +43,29 @@ extension Bridge {
     /// What an open does depending on whether the item exists (MS-SMB2 2.2.13).
     enum CreateDisposition: UInt32, Equatable, Sendable {
         case openExisting = 1
+        case createNew = 2
+        case openOrCreate = 3
+        case truncateExisting = 4
+        case createOrTruncate = 5
     }
 
     /// Options of an open (MS-SMB2 2.2.13).
     struct CreateOptions: OptionSet, Hashable, Sendable {
         let rawValue: UInt32
+
+        /// The item must be a directory.
+        static let directoryFile = CreateOptions(rawValue: UInt32(SMB2_FILE_DIRECTORY_FILE))
+        /// The item must not be a directory.
+        static let nonDirectoryFile = CreateOptions(rawValue: UInt32(SMB2_FILE_NON_DIRECTORY_FILE))
+        static let noIntermediateBuffering = CreateOptions(rawValue: UInt32(SMB2_FILE_NO_INTERMEDIATE_BUFFERING))
     }
 
     /// Something an open asks for, or answers, besides the rest of its fields (MS-SMB2 2.2.13.2 and 2.2.14.2).
     struct CreateContext: Equatable, Sendable {
         /// The four letters that tell what the context is about.
         enum Name: String, Sendable {
+            /// A lease on the file.
+            case lease = "RqLs"
             /// The rights the user has to the item.
             case maximalAccess = "MxAc"
         }
@@ -115,11 +128,13 @@ extension Bridge {
         var sharing: ShareAccess = .all
         var disposition: CreateDisposition = .openExisting
         var options: CreateOptions = []
+        var opLockLevel: OpLockLevel = .none
         var contexts: [CreateContext] = []
     }
 
     /// What the server answered to an open (MS-SMB2 2.2.14).
     struct OpenReply: Equatable, Sendable {
+        let fileID: FileID
         let contexts: [CreateContext]
 
         /// The data of the context named `name`, or `nil` when the server sent none.
@@ -133,6 +148,7 @@ extension Bridge {
     /// The file information classes a compound can query or set (MS-FSCC 2.4).
     enum FileInformation: UInt8, Equatable, Sendable {
         case basic = 0x04
+        case stream = 0x16
         case normalizedName = 0x30
     }
 
@@ -221,6 +237,9 @@ extension Bridge {
 
         /// What the server answered to the open.
         let opened: Answer<OpenReply>
+        /// The link that made the open fail with ``SMBStatus/stoppedOnSymlink``, once the compound has finished. The
+        /// open of what it leads to is another compound.
+        private(set) var linkOnPath: LinkOnPath?
 
         private let context: Context
         /// The operation reported in the errors.
@@ -239,7 +258,7 @@ extension Bridge {
             opened = Answer(operation: operation)
 
             var request = smb2_create_request()
-            request.requested_oplock_level = UInt8(SMB2_OPLOCK_LEVEL_NONE)
+            request.requested_oplock_level = open.opLockLevel.rawValue
             request.impersonation_level = UInt32(SMB2_IMPERSONATION_IMPERSONATION)
             request.desired_access = open.access.rawValue
             request.share_access = open.sharing.rawValue
@@ -257,8 +276,14 @@ extension Bridge {
                         return smb2_cmd_create_async(context.raw, &request, callback, callbackData)
                     }
                 }
-            } receive: { status, commandData in
+            } receive: { [unowned self] status, commandData in
                 guard status == .success, let commandData else {
+                    if status == .stoppedOnSymlink, let commandData {
+                        linkOnPath = try Self.linkOnPath(
+                            commandData.assumingMemoryBound(to: smb2_error_reply.self).pointee,
+                            operation: operation
+                        )
+                    }
                     throw SMBError.fromStatus(status, operation: operation)
                 }
                 let reply = commandData.assumingMemoryBound(to: smb2_create_reply.self).pointee
@@ -267,8 +292,22 @@ extension Bridge {
                     start: reply.create_context,
                     count: reply.create_context == nil ? 0 : Int(reply.create_context_length)
                 )
-                return try OpenReply(contexts: CreateContext.decode(ReplyReader(contexts, operation: operation)))
+                return try OpenReply(
+                    fileID: FileID(reply.file_id),
+                    contexts: CreateContext.decode(ReplyReader(contexts, operation: operation))
+                )
             }
+        }
+
+        private static func linkOnPath(_ error: smb2_error_reply, operation: String) throws -> LinkOnPath {
+            let data = UnsafeRawBufferPointer(
+                start: error.error_data,
+                count: error.error_data == nil ? 0 : Int(clamping: error.byte_count)
+            )
+            return try LinkOnPath(
+                ReplyReader(data, operation: operation),
+                isInErrorContext: error.error_context_count > 0
+            )
         }
 
         deinit {

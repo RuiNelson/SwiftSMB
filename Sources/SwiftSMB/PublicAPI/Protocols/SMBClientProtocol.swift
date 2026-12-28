@@ -134,6 +134,9 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     /// Returns the Windows attributes of a file or directory.
     func attributes(path: String) async throws -> SMBFileAttributes
 
+    /// Returns the named streams of a file or directory, without the contents of the file.
+    func streams(path: String) async throws -> [SMBStream]
+
     /// Returns the path of an item the way the server stores it, such as `Anna/Inbox` for `ANNA/INBOX`.
     func canonicalPath(path: String) async throws -> String
 
@@ -276,8 +279,16 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     /// - Parameters:
     ///   - flags: What to open the file for, and whether to create or truncate it.
     ///   - path: The path of the file.
+    ///   - stream: The named stream to open, or `nil` for the contents of the file.
+    ///   - sharing: What others may do with the file while it is open.
     ///   - opLock: The opportunistic lock to request.
-    func openFile(_ flags: SMBOpenFlags, path: String, opLock: SMBOpLock) async throws -> File
+    func openFile(
+        _ flags: SMBOpenFlags,
+        path: String,
+        stream: String?,
+        sharing: SMBFileSharing,
+        opLock: SMBOpLock
+    ) async throws -> File
 
     /// Reads a whole file into memory.
     ///
@@ -449,7 +460,22 @@ public extension SMBClientProtocol {
 
     /// Opens a file without an opportunistic lock.
     func openFile(_ flags: SMBOpenFlags, path: String) async throws -> File {
-        try await openFile(flags, path: path, opLock: .none)
+        try await openFile(flags, path: path, stream: nil, sharing: [.read, .write], opLock: .none)
+    }
+
+    /// Opens a file with an opportunistic lock.
+    func openFile(_ flags: SMBOpenFlags, path: String, opLock: SMBOpLock) async throws -> File {
+        try await openFile(flags, path: path, stream: nil, sharing: [.read, .write], opLock: opLock)
+    }
+
+    /// Opens a named stream of a file, or the contents of the file if `stream` is `nil`.
+    func openFile(_ flags: SMBOpenFlags, path: String, stream: String?) async throws -> File {
+        try await openFile(flags, path: path, stream: stream, sharing: [.read, .write], opLock: .none)
+    }
+
+    /// Opens a file, letting others do with it only what `sharing` says.
+    func openFile(_ flags: SMBOpenFlags, path: String, sharing: SMBFileSharing) async throws -> File {
+        try await openFile(flags, path: path, stream: nil, sharing: sharing, opLock: .none)
     }
 
     /// Reads a whole file into memory, in blocks of the client's default size.

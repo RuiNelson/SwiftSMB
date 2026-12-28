@@ -67,8 +67,12 @@ import Foundation
 /// paths they were opened with, compared byte by byte: not through symbolic links, hard links, or names that differ
 /// only in case.
 ///
-/// SwiftSMB opens files without delete sharing, so servers normally refuse to rename or delete a file that is open,
-/// or a directory above it. The connection does not rely on that.
+/// SwiftSMB opens files without delete sharing by default, so servers normally refuse to rename or delete a file that
+/// is open, or a directory above it. The connection does not rely on that for the changes it makes itself. A file
+/// opened with ``SMBFileSharing/delete`` can also be renamed or replaced by others, which the connection does not learn
+/// about, so it neither asks the cache about such a file nor hands over anything about it. The same goes for a file
+/// opened on a named stream, whose bytes are not the contents of the file. A change through either is reported with
+/// ``invalidate(path:)``.
 ///
 /// ## Changes
 ///

@@ -198,41 +198,6 @@ struct SMB2ShareAttributesTests {
     }
 }
 
-// MARK: - Bridge.SMB2OpenFlags
-
-struct SMB2OpenFlagsTests {
-    @Test("read only raw value") func readOnlyRawValue() {
-        let flags = Bridge.OpenFlags(.readOnly)
-        #expect(flags.rawValue == O_RDONLY)
-    }
-
-    @Test("write only raw value") func writeOnlyRawValue() {
-        let flags = Bridge.OpenFlags(.writeOnly)
-        #expect(flags.rawValue == O_WRONLY)
-    }
-
-    @Test("read write raw value") func readWriteRawValue() {
-        let flags = Bridge.OpenFlags(.readWrite)
-        #expect(flags.rawValue == O_RDWR)
-    }
-
-    @Test("create option") func createOption() {
-        let flags = Bridge.OpenFlags(.writeOnly, options: .create)
-        #expect(flags.rawValue == (O_WRONLY | O_CREAT))
-    }
-
-    @Test("exclusive option") func exclusiveOption() {
-        let flags = Bridge.OpenFlags(.writeOnly, options: [.create, .exclusive])
-        #expect(flags.rawValue == (O_WRONLY | O_CREAT | O_EXCL))
-    }
-
-    @Test("default is read only") func defaultIsReadOnly() {
-        let flags = Bridge.OpenFlags()
-        #expect(flags.accessMode == .readOnly)
-        #expect(flags.options == [])
-    }
-}
-
 // MARK: - Bridge.SMB2SecurityMode
 
 struct SMB2SecurityModeTests {
@@ -341,43 +306,6 @@ struct SMB2AuthenticationMethodTests {
 
     @Test("kerberos raw value is two") func kerberosRawValueIsTwo() {
         #expect(Bridge.AuthenticationMethod.kerberos.rawValue == 2)
-    }
-}
-
-// MARK: - Bridge.SMB2OpenAccessMode
-
-struct SMB2OpenAccessModeTests {
-    @Test("readOnly raw value is O_RDONLY") func readonlyRawValueIsO_rdonly() {
-        #expect(Bridge.OpenAccessMode.readOnly.rawValue == O_RDONLY)
-    }
-
-    @Test("writeOnly raw value is O_WRONLY") func writeonlyRawValueIsO_wronly() {
-        #expect(Bridge.OpenAccessMode.writeOnly.rawValue == O_WRONLY)
-    }
-
-    @Test("readWrite raw value is O_RDWR") func readwriteRawValueIsO_rdwr() {
-        #expect(Bridge.OpenAccessMode.readWrite.rawValue == O_RDWR)
-    }
-}
-
-// MARK: - Bridge.SMB2OpenOptions
-
-struct SMB2OpenOptionsTests {
-    @Test("synchronous raw value is O_SYNC") func synchronousRawValueIsO_sync() {
-        #expect(Bridge.OpenOptions.synchronous.rawValue == O_SYNC)
-    }
-
-    @Test("create raw value is O_CREAT") func createRawValueIsO_creat() {
-        #expect(Bridge.OpenOptions.create.rawValue == O_CREAT)
-    }
-
-    @Test("exclusive raw value is O_EXCL") func exclusiveRawValueIsO_excl() {
-        #expect(Bridge.OpenOptions.exclusive.rawValue == O_EXCL)
-    }
-
-    @Test("combined options raw value") func combinedOptionsRawValue() {
-        let options: Bridge.OpenOptions = [.create, .exclusive]
-        #expect(options.rawValue == O_CREAT | O_EXCL)
     }
 }
 

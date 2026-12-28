@@ -29,12 +29,13 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 │   │   │   ├── Bridge-Compound.swift         # Compound: open an item, act on it and close it in one round trip, with raw commands.
 │   │   │   ├── Bridge-Connect.swift          # Connecting to a share: all the server's addresses, one deadline, cancellation.
 │   │   │   ├── Bridge-FilesystemStat.swift   # Capacity, volume and filesystem name, flags: raw filesystem queries.
-│   │   │   ├── Bridge-Inspection.swift       # What the server tells about an item that libsmb2 has no function for: effective access, canonical path.
+│   │   │   ├── Bridge-Inspection.swift       # What the server tells about an item that libsmb2 has no function for: effective access, canonical path, named streams.
 │   │   │   ├── Bridge-Links.swift            # Symlink read/create bridge calls.
 │   │   │   ├── Bridge-Locks.swift            # Byte-range lock bridge calls.
 │   │   │   ├── Bridge-Overlapped.swift       # Positional reads/writes and stats that share the connection in batches.
 │   │   │   ├── Bridge-Notifications.swift    # Directory change-notification bridge calls, and idle servicing.
-│   │   │   ├── Bridge-Platform.swift         # Per-platform pieces: Winsock start-up, waiting on the socket (poll / WSAPoll), O_* flag values.
+│   │   │   ├── Bridge-Open.swift             # Opening files with the raw command: flags, sharing, leases, and links left to the client.
+│   │   │   ├── Bridge-Platform.swift         # Per-platform pieces: Winsock start-up, waiting on the socket (poll / WSAPoll).
 │   │   │   ├── Bridge-Rename.swift           # Rename that has the server replace its destination.
 │   │   │   ├── Bridge-Security.swift         # Security descriptors: reading, setting, and their wire format.
 │   │   │   ├── Bridge-OpLockBreaks.swift     # Oplock/lease break callback, routing handler, and lease acknowledgements.
@@ -103,6 +104,9 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 │   │   │   ├── ConnectTests.swift        # Deadline, cancellation, and address fallback of connects, against local listeners.
 │   │   │   ├── CreateContextTests.swift  # The contexts of an open and of its answer, as they travel.
 │   │   │   ├── FilesystemStatDecodingTests.swift # Filesystem information replies and what SMBFilesystemStat makes of them.
+│   │   │   ├── LinkOnPathTests.swift     # Links the server leaves to the client, and the path that leads past them.
+│   │   │   ├── NamedStreamTests.swift    # Streams of an item as they travel, and their names.
+│   │   │   ├── OpenRequestTests.swift    # What an open asks for, by flags and options.
 │   │   │   ├── ReplyReaderTests.swift    # Fields of a reply, and those past its end.
 │   │   │   ├── SecurityDescriptorCodingTests.swift # Security descriptors as they travel.
 │   │   │   └── TypeTests.swift               # Value types, errors, and enum raw-value unit tests.
@@ -128,6 +132,7 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 │       ├── Cache                             # Block-level cache integration tests.
 │       │   ├── RecordingCache.swift          # Cache that records every call; used to check what each operation reports.
 │       │   ├── BlockLevelCacheTests.swift    # Reads served from the cache, fork inheritance, detach, open files after detach.
+│       │   ├── CacheBypassTests.swift        # Named streams and files shared for deletion, which the cache has no say in.
 │       │   ├── CacheReportsTests.swift       # Operation → cache calls, including failure paths.
 │       │   ├── EXIFKit+Cache.swift           # EXIFKit edits through a cached connection.
 │       │   ├── GatedCache.swift              # ReferenceCache wrapper that holds chosen calls; withCachedConnections helpers.
@@ -151,6 +156,7 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 │       │   ├── SMBFileLockTests.swift        # File byte-range lock public API tests.
 │       │   ├── SMBFileOpLockTests.swift      # File oplock/lease public API tests.
 │       │   ├── SMBNotifyTests.swift          # Notification public API and integration tests.
+│       │   ├── SMBOpenFileTests.swift        # openFile: sharing, named streams, links.
 │       │   └── SMBPublicAPIIntegrationTests.swift # Connection-level public API integration tests.
 │       └── Utils
 ├── TestServer                                # Docker Samba server for integration tests.
@@ -197,6 +203,8 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 - Notify PDUs have their libsmb2 `timeout` cleared after creation: they legitimately wait until something changes, and the connection's command timeout would otherwise fail an idle watcher with `STATUS_IO_TIMEOUT`.
 - `Bridge.Compound` (`Bridge-Compound.swift`) is how to send what libsmb2's high-level functions cannot express: it opens an item with the raw commands, adds requests that act on it, and closes it, in one round trip. Each request returns an `Answer`, read once the compound has finished. A compound that only asks goes through `Bridge.ask`, so it overlaps its neighbours; one that changes something runs alone, with `perform` and `run()`. Do not write another set of callbacks for a new compound: add the request it lacks to `Compound`.
 - Replies to `Compound.query` are decoded in Swift, through `ReplyReader`, which checks every offset and length against the end of the reply. libsmb2 fails the whole connection when it cannot decode a reply, and some of its decoders reject what servers send: `FileFsAttributeInformation` under 20 bytes, so a filesystem name of up to three characters ("FAT", "UDF"; Samba's `fstype` sets it) would close the client. The compound therefore rewrites `info_type`/`file_info_class` of the created PDU, which libsmb2 only uses to pick the reply's decoder, to `FileStandardInformation` (it accepts any length), and reads the received bytes through `Bridge.Context.withReceivedOutputBuffer`. A merge from upstream that changes how `smb2->in` holds a reply (header, fixed part, variable part, from `header_iov`) must be checked against it.
+- Files are opened by `Bridge.open` (`Bridge-Open.swift`) with the raw CREATE, never with `smb2_open`, which always shares the file for reading and writing and nothing else. The handle is still libsmb2's (`smb2_fh_from_file_id`), so its reads, writes and close work; its `end_of_file` stays 0, so never seek with `SEEK_END` through libsmb2 (`Bridge.seek` stats the file). A server that leaves links to the client answers `STATUS_STOPPED_ON_SYMLINK`, which `openFollowingLinks` follows as libsmb2 did, with the same oplock or lease; no other operation follows them. The `links` share of the test server (`follow symlinks = no`) answers that way. Samba leaves the stream out of the unparsed length when the link is the last component.
+- A file opened on a named stream, or with `SMBFileSharing.delete`, is not `isCacheable` (`SMBFile+Cache.swift`): the cache is about the contents of the file at a path, which the first is not, and which the second can stop being without the connection learning. It still registers with the attachment, and every change through it invalidates the path.
 - Security descriptors (`Bridge-Security.swift`) are encoded and decoded in Swift. libsmb2's structures lose the control flags about inheritance and get the type of `ACCESS_DENIED_CALLBACK` wrong (`0x10` instead of `0x0A`). A list that is read and set back must stay the same: an entry of a kind SwiftSMB does not know keeps its bytes. `Compound.set` sends data already encoded, through libsmb2's passthrough mode, which is on only while that request is built.
 - An open can ask for more with `CreateContext`s, encoded and decoded in `Bridge-Compound.swift`: add the ones SwiftSMB needs to `CreateContext.Name`, and read the server's through `Compound.opened`.
 - `accessRights` asks with an `MxAc` context in an open that only reads attributes, never by opening with `MAXIMUM_ALLOWED`: that open fails when it conflicts with the sharing mode of another, and breaks its leases. Windows computes the answer from the access-control list of the item alone (MS-SMB2, Appendix A); libsmb2 drops the rights the share itself gives, which come with the tree connect.
@@ -344,7 +352,7 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
   - Check whether it is already running: `docker ps --filter ancestor=swiftsmb-test-server`
   - Start: `source TestServer/up.sh`
   - Stop: `source TestServer/down.sh`
-  - Dockerfile with SAMBA configuration in `TestServer/Dockerfile`. Its `windows` share keeps what a Windows server does with each file (NT access-control lists, named streams, snapshots); the others keep none of that.
+  - Dockerfile with SAMBA configuration in `TestServer/Dockerfile`. Its `windows` share keeps what a Windows server does with each file (NT access-control lists, named streams, snapshots), and its `links` share leaves symbolic links to the client; the others do neither.
   - Port: localhost:44445 (mapped from container 445)
 - If integration tests fail with connection refusals, check that the test server is running (`docker ps`).
 - The push/PR workflow (`.github/workflows/ci.yml`: macOS, Linux, Windows and an Android build) runs only the unit tests: it sets `SWIFTSMB_SKIP_INTEGRATION_TESTS` and `SWIFTSMB_SKIP_FUZZ_TESTS`. It is skipped when every commit of the push is `docs:`, `style:` or has `[skip-ci]` at the start or the end of its subject (`.github/scripts/needs-ci.sh`), so use those only for commits that cannot break the build or the tests. The fuzz tests (`.fuzzing` in `ReferenceCacheFuzzSupport.swift`: the seed-driven randomized cache tests and the simulation suite) keep every core busy for minutes and starve the timing-sensitive tests (the keep-alive engine's) on the small runners; run them locally. Give new seed-driven tests the `.fuzzing` trait. `.github/workflows/integration.yml` is a manual run (`gh workflow run integration.yml`, optional `-f filter=...`) that builds `TestServer/`, starts it on port 44445 and runs the whole suite in the `swift:6.4-resolute` container on the host network.
@@ -388,7 +396,7 @@ The user-facing documentation is a DocC website (see "Documentation" below): art
 - The documentation is DocC, in three catalogs (`Sources/SwiftSMB/SwiftSMB.docc`, `Sources/SwiftSMBAVFoundation/SwiftSMBAVFoundation.docc`, `Sources/SwiftSMBEXIFKit/SwiftSMBEXIFKit.docc`), built into one website. `./build-docs.sh [directory]` builds it (default `.build/docs`); `HOSTING_BASE_PATH= ./build-docs.sh` builds it for the root of a server, to preview with `python3 -m http.server --directory .build/docs`. `.github/workflows/docs.yml` builds it with `--warnings-as-errors` and publishes it to GitHub Pages when a release is published, or by hand (`gh workflow run docs.yml`). Pull requests do not build it, so run `./build-docs.sh .build/docs --warnings-as-errors` after changing doc comments or articles, and before a release.
 - Every public symbol keeps its doc comment, and every link in a comment or an article must resolve: the build fails on an unresolved one. Overloads need the disambiguation DocC suggests in its warning (for example `-(_,_,Range<Int64>?)`).
 - `Package.swift` adds the `swift-docc-plugin` dependency only while `SWIFTSMB_DOCS` is set (`build-docs.sh` sets it), so packages that depend on SwiftSMB never resolve it. The script runs SwiftPM with `--build-system native`: swift-docc-plugin's default build system extracts the API of every header under the `libsmb2` target's path, which includes other platforms' headers (`<malloc.h>`) and fails on macOS. Drop the flag once the default works, or when SwiftPM removes the native build system (SwiftPM already warns that it is deprecated).
-- Symbol links in articles and comments use `/`: ``SMBClient/openFile(_:path:opLock:)``. A module cannot link to symbols or tutorials of another module that the plugin builds (the links resolve downward only), so `SwiftSMBAVFoundation` and `SwiftSMBEXIFKit` refer to `SMBClient` and `SMBError` with code spans, and every tutorial lives in the `SwiftSMB` catalog.
+- Symbol links in articles and comments use `/`: ``SMBClient/openFile(_:path:stream:sharing:opLock:)``. A module cannot link to symbols or tutorials of another module that the plugin builds (the links resolve downward only), so `SwiftSMBAVFoundation` and `SwiftSMBEXIFKit` refer to `SMBClient` and `SMBError` with code spans, and every tutorial lives in the `SwiftSMB` catalog.
 - The tutorials' listings are `Sources/SwiftSMB/SwiftSMB.docc/Resources/code/*.swift`, one complete file per step (a step's file is the previous step's plus the new code, so DocC can show the difference). They were compiled and run against the Docker test server (`TestServer/`, user `Anna`, password `1987`, share `Documents`) with the host replaced by `localhost:44445`. Compile every listing again after changing a public API they use. `Package.swift`-named listings (`connect-1-1`, `media-1-1`, `image-1-1`) are not Swift sources to compile.
 - Changing the SDK-facing text of an article is not enough when its examples change: the same example often appears in `README.md`, in a tutorial, and in `Tests/SwiftSMBTests/Cookbook`. Keep the three alike.
 

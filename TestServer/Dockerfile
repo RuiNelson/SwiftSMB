@@ -85,6 +85,16 @@ COPY --chmod=644 <<'SMB_CONF' /etc/samba/smb.conf
     acl_xattr:security_acl_name = user.NTACL
     shadow:mountpoint = /shares/windows
     shadow:snapdir = /shares/windows-snapshots
+
+# Leaves symbolic links to the client, as a Windows server does
+[links]
+    path = /shares/links
+    browseable = yes
+    read only = no
+    guest ok = no
+    valid users = smbuser
+    vfs objects = streams_xattr
+    follow symlinks = no
 SMB_CONF
 
 # Create Samba users
@@ -150,6 +160,21 @@ RUN cd /shares && \
     mkdir windows/Locked && \
     printf 'secret' > windows/Locked/secret.txt && \
     chmod 700 windows/Locked
+
+# Links that lead inside the "links" share, to one another, and out of it
+RUN mkdir -p /shares/links/target/deep && \
+    cd /shares/links && \
+    printf 'linked' > target/file.txt && \
+    printf 'top' > top.txt && \
+    ln -s target/file.txt file-link && \
+    ln -s target directory-link && \
+    ln -s file-link chain-link && \
+    ln -s ../../top.txt target/deep/up-link && \
+    ln -s loop-b loop-a && \
+    ln -s loop-a loop-b && \
+    ln -s ../windows/report.txt outside-link && \
+    ln -s /etc/hostname absolute-link && \
+    chown -Rh smbuser:smbuser /shares/links
 
 EXPOSE 445
 

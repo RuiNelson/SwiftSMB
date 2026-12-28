@@ -28,6 +28,25 @@ struct SMBClientProtocolTests {
         #expect(try await client.loadFile(path: "a.txt") == Data("Jello".utf8))
     }
 
+    @Test("the shorter forms of openFile pass the documented defaults")
+    func openFileShorterForms() async throws {
+        let client = try await InMemoryClient("memory", share: "Share")
+        func open(_ client: some SMBClientProtocol) async throws {
+            _ = try await client.openFile(.read, path: "a.txt")
+            _ = try await client.openFile(.read, path: "a.txt", opLock: .batch)
+            let file = try await client.openFile(.read, path: "a.txt", stream: "note")
+            #expect(file.stream == "note")
+            _ = try await client.openFile(.read, path: "a.txt", sharing: .read)
+        }
+        try await open(client)
+        #expect(client.opened == [
+            OpenedFile(stream: nil, sharing: [.read, .write], opLock: .none),
+            OpenedFile(stream: nil, sharing: [.read, .write], opLock: .batch),
+            OpenedFile(stream: "note", sharing: [.read, .write], opLock: .none),
+            OpenedFile(stream: nil, sharing: .read, opLock: .none),
+        ])
+    }
+
     @Test("the shorter forms of a client pass the documented defaults")
     func clientShorterForms() async throws {
         let client: any SMBClientProtocol = try await InMemoryClient("memory", share: "Share")
@@ -95,15 +114,24 @@ private final class Storage: @unchecked Sendable {
     var paths: [String] { lock.withLock { files.keys.sorted() } }
 }
 
+/// How a file was opened, besides its path and flags.
+private struct OpenedFile: Equatable {
+    let stream: String?
+    let sharing: SMBFileSharing
+    let opLock: SMBOpLock
+}
+
 private final class InMemoryFile: SMBFileProtocol, @unchecked Sendable {
     let id = UUID()
     let path: String
+    let stream: String?
     private let storage: Storage
     private var offset = 0
     private(set) var closed = false
 
-    init(path: String, storage: Storage) {
+    init(path: String, stream: String?, storage: Storage) {
         self.path = path
+        self.stream = stream
         self.storage = storage
     }
 
@@ -175,6 +203,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
     let acceptedWriteBlockSize: FileSize = 65536
     private let storage = Storage()
     private(set) var closed = false
+    private(set) var opened: [OpenedFile] = []
     var timeout: TimeInterval = .infinity
 
     init(
@@ -232,6 +261,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
     }
 
     func attributes(path _: String) async throws -> SMBFileAttributes { [] }
+    func streams(path _: String) async throws -> [SMBStream] { [SMBStream(name: "note", size: 4)] }
     func canonicalPath(path: String) async throws -> String { path }
     func securityDescriptor(path _: String) async throws -> SMBSecurityDescriptor { SMBSecurityDescriptor() }
     func accessRights(path _: String) async throws -> SMBSecurityDescriptor.AccessMask { [.readData, .writeData] }
@@ -303,11 +333,18 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
     func createHardLink(path _: String, existingPath _: String) async throws {
     }
 
-    func openFile(_ flags: SMBOpenFlags, path: String, opLock _: SMBOpLock) async throws -> InMemoryFile {
+    func openFile(
+        _ flags: SMBOpenFlags,
+        path: String,
+        stream: String?,
+        sharing: SMBFileSharing,
+        opLock: SMBOpLock
+    ) async throws -> InMemoryFile {
+        opened.append(OpenedFile(stream: stream, sharing: sharing, opLock: opLock))
         if flags.contains(.truncate) {
             storage[path] = nil
         }
-        return InMemoryFile(path: path, storage: storage)
+        return InMemoryFile(path: path, stream: stream, storage: storage)
     }
 
     func loadFile(path: String, blockSize _: FileSize?) async throws -> Data {

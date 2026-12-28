@@ -1,0 +1,211 @@
+import Foundation
+import SMB2
+import SMB2.Raw
+
+// Opening files. libsmb2's own open always shares a file for reading and writing, and nothing else, and its answer is
+// only a handle, so files are opened with the raw command instead.
+
+extension Bridge {
+    // MARK: - Links
+
+    /// A symbolic link that stopped an open, which the server leaves to the client to follow (MS-SMB2 2.2.2.2.1).
+    struct LinkOnPath: Equatable, Sendable {
+        /// Where the link leads: from the directory it is in, unless ``isAbsolute``.
+        let target: String
+        /// Whether ``target`` is a path of the server's own, such as `\??\C:\Data`. Nothing tells which share, if any,
+        /// has it.
+        let isAbsolute: Bool
+        /// How many UTF-16 code units at the end of the path the server has not looked at.
+        let unresolvedLength: Int
+
+        /// Returns the path that leads past the link on `path`, or `nil` if it is out of the share.
+        func resolve(_ path: String) -> String? {
+            let units = Array(path.utf16)
+            guard !isAbsolute, unresolvedLength <= units.count else { return nil }
+            let resolved = units.dropLast(unresolvedLength)
+            let linkStart = resolved.lastIndex(of: UInt16(UInt8(ascii: "/"))).map { $0 + 1 } ?? 0
+            // The stream asked for is one of the target's. Samba does not count it when the link is the last component.
+            let linkEnd = resolved[linkStart...].firstIndex(of: UInt16(UInt8(ascii: ":"))) ?? resolved.endIndex
+            let followed = String(decoding: units[..<linkStart], as: UTF16.self)
+                + target
+                + String(decoding: units[linkEnd...], as: UTF16.self)
+
+            // Servers take no `..`.
+            var components: [Substring] = []
+            for component in followed.split(separator: "/") where component != "." {
+                guard component == ".." else {
+                    components.append(component)
+                    continue
+                }
+                guard components.popLast() != nil else { return nil }
+            }
+            return components.joined(separator: "/")
+        }
+    }
+
+    /// The most links followed for an open, so that links that lead to one another end.
+    private static let maximumLinkCount = 8
+
+    /// Opens an item, following the links that the server does not follow itself. Must run alone on the context queue.
+    private static func openFollowingLinks(
+        context: Context,
+        operation: String,
+        _ open: OpenRequest
+    ) throws -> OpenReply {
+        var open = open
+        for _ in 0 ... maximumLinkCount {
+            let compound = try Compound(context: context, operation: operation, opening: open)
+            do {
+                try compound.run()
+                return try compound.opened.get()
+            }
+            catch {
+                guard let link = compound.linkOnPath else { throw error }
+                guard let path = link.resolve(open.path) else {
+                    throw SMBError.fromStatus(
+                        .stoppedOnSymlink,
+                        operation: operation,
+                        message: "A symbolic link on the path leads out of the share, to '\(link.target)'"
+                    )
+                }
+                open.path = path
+            }
+        }
+        throw SMBError.fromStatus(
+            .stoppedOnSymlink,
+            operation: operation,
+            message: "Too many symbolic links on the path"
+        )
+    }
+
+    // MARK: - Files
+
+    /// Opens or creates a file. Must run alone on the context queue.
+    static func _open(
+        context: Context,
+        path: String,
+        flags: OpenFlags = OpenFlags(),
+        sharing: ShareAccess = [.read, .write],
+        opLockLevel: OpLockLevel = .none,
+        leaseState: LeaseState = [],
+        leaseKey: Data? = nil
+    ) throws -> FileHandle {
+        let operation = "openFile"
+        var open = OpenRequest(path: path, flags: flags, sharing: sharing)
+        open.opLockLevel = opLockLevel
+        if opLockLevel == .lease, let leaseKey {
+            guard let key = LeaseKey(leaseKey) else {
+                throw SMBError.posix(
+                    code: POSIXErrorCode.EINVAL.rawValue,
+                    operation: operation,
+                    message: "Lease key must contain exactly 16 bytes"
+                )
+            }
+            if !leaseState.isEmpty {
+                open.contexts.append(.lease(leaseState, key: key))
+            }
+        }
+
+        var fileID = try openFollowingLinks(context: context, operation: operation, open).fileID.raw
+        guard let raw = smb2_fh_from_file_id(context.raw, &fileID) else {
+            throw SMBError.unknown(operation: operation, message: "Out of memory for a file handle")
+        }
+        let file = FileHandle(raw: raw, appendsWrites: flags.options.contains(.append))
+        context.fileHandles[ObjectIdentifier(file)] = file
+        return file
+    }
+
+    /// Opens or creates a file and returns a file handle.
+    ///
+    /// - Parameters:
+    ///   - path: The path of the file. A stream of it follows a `:`.
+    ///   - sharing: What other opens of the file may do while this one lasts.
+    ///   - opLockLevel: The oplock to request, or ``OpLockLevel/lease`` for the lease that the last two parameters
+    /// describe.
+    static func open(
+        context: Context,
+        path: String,
+        flags: OpenFlags = OpenFlags(),
+        sharing: ShareAccess = [.read, .write],
+        opLockLevel: OpLockLevel = .none,
+        leaseState: LeaseState = [],
+        leaseKey: Data? = nil
+    ) async throws -> FileHandle {
+        try await perform(context: context) {
+            try _open(
+                context: context,
+                path: path,
+                flags: flags,
+                sharing: sharing,
+                opLockLevel: opLockLevel,
+                leaseState: leaseState,
+                leaseKey: leaseKey
+            )
+        }
+    }
+}
+
+// MARK: - Decoding
+
+extension Bridge.LinkOnPath {
+    /// Decodes the data of a `STATUS_STOPPED_ON_SYMLINK` error.
+    ///
+    /// - Parameter isInErrorContext: Whether the data is in an error context, as it is from SMB 3.1.1 on.
+    init(_ reply: Bridge.ReplyReader, isInErrorContext: Bool) throws {
+        // The length and the ID of the error context.
+        let start = isInErrorContext ? 8 : 0
+        let errorTag: UInt32 = 0x4C4D_5953
+        let symbolicLinkTag: UInt32 = 0xA000_000C
+        guard try reply.integer(at: start + 4) == errorTag, try reply.integer(at: start + 8) == symbolicLinkTag else {
+            throw reply.malformed("Server stopped on a link without describing it")
+        }
+        unresolvedLength = try Int(reply.integer(at: start + 14, as: UInt16.self)) / 2
+        target = try reply.path(
+            at: start + 28 + Int(reply.integer(at: start + 16, as: UInt16.self)),
+            byteCount: Int(reply.integer(at: start + 18, as: UInt16.self))
+        )
+        let isRelative = try reply.integer(at: start + 24, as: UInt32.self) & 1 != 0
+        isAbsolute = !isRelative
+    }
+}
+
+// MARK: - Encoding
+
+extension Bridge.OpenRequest {
+    /// Creates the request that opens a file, or a directory with ``Bridge/OpenOptions/directory``, as `flags` say.
+    init(path: String, flags: Bridge.OpenFlags, sharing: Bridge.ShareAccess) {
+        let options = flags.options
+        var access: Bridge.AccessRights = []
+        if flags.accessMode != .writeOnly {
+            access.formUnion([.readData, .readExtendedAttributes, .readAttributes])
+        }
+        if flags.accessMode != .readOnly {
+            access.formUnion([.writeData, .writeExtendedAttributes, .writeAttributes])
+        }
+        var createOptions: Bridge.CreateOptions = options.contains(.directory) ? .directoryFile : .nonDirectoryFile
+        if options.contains(.synchronous) {
+            access.insert(.synchronize)
+            createOptions.insert(.noIntermediateBuffering)
+        }
+
+        self.init(path: path, access: access, sharing: sharing, options: createOptions)
+        disposition = switch (options.contains(.create), options.contains(.truncate)) {
+        case (true, _) where options.contains(.exclusive): .createNew
+        case (true, true): .createOrTruncate
+        case (true, false): .openOrCreate
+        case (false, true): .truncateExisting
+        case (false, false): .openExisting
+        }
+    }
+}
+
+extension Bridge.CreateContext {
+    /// Asks for a lease (MS-SMB2 2.2.13.2.8).
+    static func lease(_ state: Bridge.LeaseState, key: Bridge.LeaseKey) -> Self {
+        var data = key.bytes
+        data.appendLittleEndian(state.rawValue)
+        // The flags, and a duration that the server ignores.
+        data.append(Data(count: 12))
+        return Self(name: .lease, data: data)
+    }
+}

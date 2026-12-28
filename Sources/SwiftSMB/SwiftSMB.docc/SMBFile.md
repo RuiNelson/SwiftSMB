@@ -4,7 +4,7 @@ An open file on a share, with its own offset.
 
 ## Overview
 
-Open a file with ``SMBClient/openFile(_:path:opLock:)``. A handle reads and writes at its current
+Open a file with ``SMBClient/openFile(_:path:stream:sharing:opLock:)``. A handle reads and writes at its current
 offset, which ``seek(offset:from:)`` moves, or at an explicit offset, which leaves the current one alone and lets
 several tasks share one handle.
 
@@ -15,8 +15,8 @@ defer { try? await file.close() }
 let header = try await file.pread(upTo: 1024, at: 0)
 ```
 
-A handle closes when it is deallocated, but closing it explicitly releases it on the server right away. A server won't
-let anyone delete or rename an open file.
+A handle closes when it is deallocated, but closing it explicitly releases it on the server right away. Until then the
+server won't let anyone rename or delete the file, unless it was opened with ``SMBFileSharing/delete``.
 
 ## Topics
 
@@ -24,6 +24,7 @@ let anyone delete or rename an open file.
 
 - <doc:FileAndDirectoryHandles>
 - ``path``
+- ``stream``
 - ``closed``
 - ``close()``
 - ``SMBFileProtocol``
@@ -31,6 +32,8 @@ let anyone delete or rename an open file.
 ### Opening a file
 
 - ``SMBOpenFlags``
+- ``SMBFileSharing``
+- ``SMBStream``
 
 ### Reading and writing
 

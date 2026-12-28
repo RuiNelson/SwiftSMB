@@ -196,7 +196,7 @@ client.timeout = .infinity
 | `disconnect()`, `disconnectGracefully()` | `close()`, `closeGracefully()` | |
 | `isConnected` | `closed` | **Opposite boolean value** |
 | `echo()` | `latency` | |
-| `openFile(at:accessMode:options:opLock:)` | `openFile(_:path:opLock:)` | Single `SMBOpenFlags` |
+| `openFile(at:accessMode:options:opLock:)` | `openFile(_:path:stream:sharing:opLock:)` | Single `SMBOpenFlags` |
 | `makeDirectory(at:makePath:)` | `createDirectory(path:makePath:)` | **Succeeds if dir already exists**; throws `SMBFileTransferErrors.remotePathIsAFile` if a file exists |
 | `removeFile(at:)` | `deleteFile(path:)` | |
 | `removeDirectory(at:)` | `deleteDirectory(path:)` | |
@@ -485,6 +485,10 @@ and you relied on `close()` to free the budget, call `removeAll()`.
 - `SMBClient.securityDescriptor(path:)` reads the owner, the group and the access-control list of an item, and
   `accessRights(path:)` returns what the user may do with it.
 - `SMBClient.canonicalPath(path:)` returns a path the way the server stores it.
+- `SMBClient.openFile` can let others rename or delete the file while it is open, or keep them from reading or writing
+  it, with `sharing:`. It opens a named stream with `stream:`, and `SMBClient.streams(path:)` lists the streams of an
+  item.
+- `SMBClient.openFile` follows symbolic links also when it asks for a lease, on servers that leave them to the client.
 - `SMBClient.upload` and `SMBClient.download` can be called without a progress closure.
 - `SMBDirectory` conforms to `Identifiable` and `AsyncSequence`.
 - `SMBLocation` conforms to `ExpressibleByStringLiteral` and `LosslessStringConvertible`.

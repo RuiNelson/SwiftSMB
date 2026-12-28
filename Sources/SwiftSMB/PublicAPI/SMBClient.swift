@@ -391,20 +391,32 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// is attached, opening a file for reading also stats it, one more round trip, so the cache can tell whether
     /// the blocks it holds belong to the file now at `path`.
     ///
+    /// A named stream is always read from the server, and so is a file opened with ``SMBFileSharing/delete``, which can
+    /// leave `path` while it is open.
+    ///
     /// - Parameters:
     ///   - flags: What to open the file for, and whether to create or truncate it.
     ///   - path: The path to the file, relative to the share root.
+    ///   - stream: The named stream to open, or `nil` for the contents of the file. Creating a stream of a file that
+    /// does not exist creates the file too, and truncating a stream leaves the rest of the file as it is.
+    ///   - sharing: What others may do with the file while it is open. By default they may read and write it, but not
+    /// rename or delete it.
     ///   - opLock: The opportunistic lock level to request, or ``SMBOpLock/none`` for no oplock.
     /// - Returns: An open file handle.
     /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError`` if the file
-    /// cannot be opened.
+    /// cannot be opened, with ``SMBStatus/sharingViolation`` when it is open elsewhere in a way that conflicts.
     public func openFile(
         _ flags: SMBOpenFlags,
         path: String,
+        stream: String? = nil,
+        sharing: SMBFileSharing = [.read, .write],
         opLock: SMBOpLock = .none
     ) async throws -> SMBFile {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: "SMBClient.openFile")
+            if let stream {
+                try SMBPathValidation.validateStreamName(stream, operation: "SMBClient.openFile")
+            }
             guard let bridgeFlags = flags.bridgeValue else {
                 throw SMBError.invalidArgument(.openFlagsMustIncludeReadOrWrite, operation: "SMBClient.openFile")
             }
@@ -428,8 +440,9 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
             func open() async throws -> Bridge.FileHandle {
                 try await Bridge.open(
                     context: context,
-                    path: path,
+                    path: stream.map { "\(path):\($0)" } ?? path,
                     flags: bridgeFlags,
+                    sharing: sharing.bridgeValue,
                     opLockLevel: opLock.bridgeValue,
                     leaseState: bridgeLeaseState,
                     leaseKey: leaseKey
@@ -465,8 +478,10 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
             let file = await SMBFile(
                 connection: self,
                 path: path,
+                stream: stream,
                 handle: handle,
                 flags: flags,
+                sharing: sharing,
                 cacheAttachment: attachment,
                 registration: registration,
                 opLockBreakState: opLockBreakState(
@@ -835,6 +850,25 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
             return nil
         }
         return stat
+    }
+
+    /// Returns the named streams of a file or directory.
+    ///
+    /// The contents of a file are a stream too, one without a name, which this leaves out. Not every file system has
+    /// streams: ``SMBFilesystemStat/Flags/namedStreams`` tells.
+    ///
+    /// - Parameter path: The path to the item, relative to the share root. An empty path is the share root.
+    /// - Returns: The streams, none if the item has no more than its contents.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError`` if the item
+    /// does not exist.
+    public func streams(path: String) async throws -> [SMBStream] {
+        try await self.withOperation {
+            let path = try self.validatePath(path, operation: "SMBClient.streams", allowRoot: true)
+            let context = try requireContext()
+            return try await Bridge.namedStreams(context: context, path: path).map {
+                SMBStream(name: $0.name, size: $0.size)
+            }
+        }
     }
 
     /// Returns the path of an item the way the server stores it.

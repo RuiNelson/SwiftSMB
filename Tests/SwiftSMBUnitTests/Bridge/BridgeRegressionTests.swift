@@ -131,7 +131,7 @@ struct BridgeRegressionTests {
         for count in [0, 1, 15, 17] {
             await #expect(throws: SMBError.posix(
                 code: POSIXErrorCode.EINVAL.rawValue,
-                operation: "smb2_open_async_with_oplock_or_lease",
+                operation: "openFile",
                 message: "Lease key must contain exactly 16 bytes"
             )) {
                 try await Bridge.open(

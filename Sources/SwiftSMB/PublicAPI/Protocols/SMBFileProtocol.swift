@@ -11,6 +11,9 @@ public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
     /// The path used to open the file, relative to the share root.
     var path: String { get }
 
+    /// The named stream the file was opened on, or `nil` for its contents.
+    var stream: String? { get }
+
     // MARK: Position and I/O
 
     /// Moves the current file offset.

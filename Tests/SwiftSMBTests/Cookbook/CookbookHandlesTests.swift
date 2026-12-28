@@ -318,6 +318,38 @@ struct CookbookHandlesTests {
         try await file.lock(.exclusive, nonBlocking: false, range: 1024 ..< 2048)
         try await file.unlock(range: 1024 ..< 2048)
     }
+
+    @Test("sharing an open file compiles and runs")
+    func sharing() async throws {
+        let connection = try await cookbookConnection()
+        defer { try? await connection.close() }
+        let path = uniquePath("cookbook-sharing") + ".pdf"
+        try await connection.dumpToFile(Data("x".utf8), path: path)
+        defer { try? await connection.deleteFile(path: path) }
+
+        let shared = try await connection.openFile(.read, path: path, sharing: [.read, .write, .delete])
+        try await shared.close()
+        let exclusive = try await connection.openFile([.read, .write], path: path, sharing: [])
+        try await exclusive.close()
+    }
+
+    @Test("listing and opening named streams compiles and runs")
+    func namedStreams() async throws {
+        let connection = try await windowsShareConnection()
+        defer { try? await connection.close() }
+        let path = uniquePath("cookbook-streams") + ".pdf"
+        try await connection.dumpToFile(Data("x".utf8), path: path)
+        defer { try? await connection.deleteFile(path: path) }
+
+        let note = try await connection.openFile([.write, .create], path: path, stream: "note")
+        try await note.write(Data("Ask Anna about page 3".utf8))
+        try await note.close()
+
+        for stream in try await connection.streams(path: path) {
+            #expect("\(stream.name): \(stream.size) bytes" == "note: 21 bytes")
+        }
+        #expect(try await connection.filesystemStat().flags.contains(.namedStreams))
+    }
 }
 
 /// The `catalog` actor from the `contains(where:)` example in the file and directory handles article

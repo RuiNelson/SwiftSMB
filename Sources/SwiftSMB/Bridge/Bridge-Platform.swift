@@ -119,34 +119,3 @@ extension Bridge {
         return descriptors.map { Int32($0.revents) }
     }
 }
-
-extension Bridge {
-    /// The values of the `O_*` flags `smb2_open` understands, as libsmb2 itself sees them.
-    enum OpenFlagValues {
-        #if os(Windows)
-            // The CRT's own names: `O_RDONLY` and the like exist only when its non-standard names are enabled. The CRT
-            // has no `O_SYNC` or `O_DIRECTORY`, so the configuration header
-            // (`Sources/libsmb2/include/windows-config.h`) defines them, and libsmb2 and this module read the same
-            // values.
-            static let readOnly = Int32(_O_RDONLY)
-            static let writeOnly = Int32(_O_WRONLY)
-            static let readWrite = Int32(_O_RDWR)
-            static let create = Int32(_O_CREAT)
-            static let exclusive = Int32(_O_EXCL)
-            static let truncate = Int32(_O_TRUNC)
-            static let append = Int32(_O_APPEND)
-            static let synchronous = Int32(O_SYNC)
-            static let directory = Int32(O_DIRECTORY)
-        #else
-            static let readOnly = Int32(O_RDONLY)
-            static let writeOnly = Int32(O_WRONLY)
-            static let readWrite = Int32(O_RDWR)
-            static let create = Int32(O_CREAT)
-            static let exclusive = Int32(O_EXCL)
-            static let truncate = Int32(O_TRUNC)
-            static let append = Int32(O_APPEND)
-            static let synchronous = Int32(O_SYNC)
-            static let directory = Int32(O_DIRECTORY)
-        #endif
-    }
-}

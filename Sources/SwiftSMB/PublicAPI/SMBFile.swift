@@ -15,6 +15,9 @@ public final class SMBFile: SMBFileProtocol {
     /// The path used to open the file.
     public let path: String
 
+    /// The named stream the file was opened on, or `nil` for its contents.
+    public let stream: String?
+
     let connection: SMBClient
     private let protectedHandle = ProtectedHandle<Bridge.FileHandle>(
         label: "com.ruinelson.SwiftSMB.SMBFile.handle"
@@ -32,6 +35,9 @@ public final class SMBFile: SMBFileProtocol {
 
     /// The flags the file was opened with.
     let flags: SMBOpenFlags
+
+    /// What others may do with the file while it is open.
+    let sharing: SMBFileSharing
 
     /// The connection's cache attachment when the file was opened, kept until the file closes. See
     /// ``SMBClient/attachCache(_:)``.
@@ -54,15 +60,19 @@ public final class SMBFile: SMBFileProtocol {
     init(
         connection: SMBClient,
         path: String,
+        stream: String? = nil,
         handle: Bridge.FileHandle,
         flags: SMBOpenFlags = [.read],
+        sharing: SMBFileSharing = [.read, .write],
         cacheAttachment: SMBCacheAttachment? = nil,
         registration: UInt64? = nil,
         opLockBreakState: SMBOpLockBreakState? = nil
     ) {
         self.connection = connection
         self.path = path
+        self.stream = stream
         self.flags = flags
+        self.sharing = sharing
         self.cacheAttachment = cacheAttachment
         self.registration = cacheAttachment == nil ? nil : registration
         self.opLockBreakState = opLockBreakState

@@ -87,6 +87,8 @@ downloading the image.
 - ``SMBNodeType``
 - ``SMBFileCompareScan``
 - ``SMBOpenFlags``
+- ``SMBFileSharing``
+- ``SMBStream``
 - ``SMBSeekOrigin``
 - ``SMBLockMode``
 - ``SMBOpLock``
