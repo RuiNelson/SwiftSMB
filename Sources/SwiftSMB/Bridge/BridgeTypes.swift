@@ -642,6 +642,13 @@ extension Bridge {
             self.handler = handler
         }
 
+        /// Whether the request was neither cancelled nor completed yet.
+        var isPending: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return !isFinished
+        }
+
         /// Marks the request cancelled, so that its eventual completion does not call `handler`.
         ///
         /// - Returns: Whether the request had not completed yet.

@@ -56,7 +56,9 @@ extension Bridge {
         rawPDU.pointee.timeout = 0
         smb2_queue_pdu(context.raw, rawPDU)
 
-        return .init(state: state, messageID: smb2_get_pdu_message_id(context.raw, rawPDU))
+        // libsmb2 frees a request that it could not seal, after calling its callback. Nothing is left to withdraw then.
+        let messageID = state.isPending ? smb2_get_pdu_message_id(context.raw, rawPDU) : 0
+        return .init(state: state, messageID: messageID)
     }
 
     /// Starts a one-shot cancellable change notification request for an open directory file handle.

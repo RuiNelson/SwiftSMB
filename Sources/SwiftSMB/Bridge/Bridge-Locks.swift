@@ -99,6 +99,8 @@ extension Bridge {
                 pdu.pointee.timeout = 0
                 smb2_queue_pdu(context.raw, pdu)
                 isQueued = true
+                // libsmb2 frees a request that it could not seal, after calling its callback.
+                guard !state.isFinished else { return nil }
                 return RequestCancellation(
                     operation: "smb2_lock",
                     messageID: smb2_get_pdu_message_id(context.raw, pdu),
