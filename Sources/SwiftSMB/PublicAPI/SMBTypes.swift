@@ -212,7 +212,10 @@ public struct SMBStat: Equatable, Hashable, Sendable {
     /// The node type.
     public let type: NodeType
 
-    /// The number of hard links.
+    /// The number of hard links, or `0` when it is not known.
+    ///
+    /// Servers don't report it for the entries of a directory, so it is `0` there, and in a stat that a cache answers
+    /// from a listing.
     public let linkCount: UInt32
 
     /// The server-provided inode value.

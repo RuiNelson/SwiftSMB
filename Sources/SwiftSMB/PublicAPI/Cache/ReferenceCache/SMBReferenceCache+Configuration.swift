@@ -116,7 +116,9 @@ public extension SMBReferenceCache {
         /// Answers stats and listings from what the connection stored in the last `for` seconds.
         ///
         /// A stat is answered from a stored stat of the same path, or from a stored listing of its parent directory,
-        /// unless the listed entry is a symbolic link. Changes made by anything other than the connection and its forks
+        /// unless the listed entry is a symbolic link. A listing does not tell how many hard links a file has, so
+        /// ``SMBStat/linkCount`` is `0` in an answer that comes from one. Changes made by anything other than the
+        /// connection and its forks
         /// go unnoticed by answered stats and listings for up to `for` seconds. Opening a file for reading still stats
         /// the open file on the server, whatever the cache answers, so the file's cached blocks are compared with it as
         /// with ``neverAnswer``.
