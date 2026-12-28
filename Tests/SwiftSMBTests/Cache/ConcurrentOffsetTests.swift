@@ -34,4 +34,27 @@ struct ConcurrentOffsetTests {
         }
         #expect(offsets.count == 40)
     }
+
+    @Test("concurrent reads each get another part of the file, with or without a cache", arguments: [false, true])
+    func reads(attachesCache: Bool) async throws {
+        let connection = try await windowsShareConnection(share: TestShare.private)
+        defer { try? await connection.close() }
+        let path = uniquePath("concurrent-reads")
+        defer { try? await connection.delete(path: path) }
+        let blocks = (0 ..< UInt8(40)).map { Data(repeating: $0, count: Self.blockLength) }
+        try await connection.dumpToFile(blocks.reduce(Data(), +), path: path)
+        if attachesCache {
+            connection.attachCache(SMBReferenceCache(configuration: .init()))
+        }
+        let file = try await connection.openFile([.read], path: path)
+        defer { try? await file.close() }
+        let read = try await withThrowingTaskGroup(of: Data?.self) { group in
+            for _ in blocks {
+                group.addTask { try await file.read(upTo: FileSize(Self.blockLength)) }
+            }
+            return try await group.reduce(into: Set<Data>()) { $0.insert($1 ?? Data()) }
+        }
+        #expect(read == Set(blocks))
+        #expect(try await file.readAll() == nil)
+    }
 }

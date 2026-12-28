@@ -129,6 +129,8 @@ public final class SMBFile: SMBFileProtocol {
     /// reading while a cache was attached reads what the cache holds first, and only the rest from the server. A read
     /// that fails leaves the file's current offset where it was.
     ///
+    /// Concurrent calls read one after the other, each from where the previous one ended.
+    ///
     /// - Parameters:
     ///   - upTo: The maximum number of bytes to read. Must be greater than zero.
     ///   - blockSize: The preferred transfer block size, or `nil` for
@@ -166,28 +168,29 @@ public final class SMBFile: SMBFileProtocol {
             let context = try connection.requireContext()
             let handle = try requireHandle()
 
-            // A read of a single block takes the offset and moves it in one step, so concurrent ones never overlap.
-            if consultsCache || upTo.map({ $0 > chunkSize }) ?? true {
-                let data = try await readAtPositionThroughCache(
-                    upTo: upTo,
-                    chunkSize: chunkSize,
-                    context: context,
-                    handle: handle
-                )
-                return data.isEmpty ? nil : data
-            }
+            return try await offsetTurns.take {
+                if consultsCache || upTo.map({ $0 > chunkSize }) ?? true {
+                    let data = try await readAtPositionThroughCache(
+                        upTo: upTo,
+                        chunkSize: chunkSize,
+                        context: context,
+                        handle: handle
+                    )
+                    return data.isEmpty ? nil : data
+                }
 
-            let upTo = upTo ?? chunkSize
-            var result = Data()
-            while FileSize(result.count) < upTo {
-                try Task.checkCancellation()
-                let byteCount = upTo - FileSize(result.count)
-                let data = try await Bridge.read(context: context, file: handle, count: Int(clamping: byteCount))
-                guard !data.isEmpty else { break }
-                result.append(data)
-            }
+                let upTo = upTo ?? chunkSize
+                var result = Data()
+                while FileSize(result.count) < upTo {
+                    try Task.checkCancellation()
+                    let byteCount = upTo - FileSize(result.count)
+                    let data = try await Bridge.read(context: context, file: handle, count: Int(clamping: byteCount))
+                    guard !data.isEmpty else { break }
+                    result.append(data)
+                }
 
-            return result.isEmpty ? nil : result
+                return result.isEmpty ? nil : result
+            }
         }
     }
 
