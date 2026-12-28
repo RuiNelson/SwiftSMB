@@ -204,6 +204,17 @@
             }
         }
 
+        @Test("an image with the longest name is edited", arguments: ["a", "\u{E9}"])
+        func longestName(character: String) async throws {
+            try await withTestDirectory { connection, directory in
+                let name = String(repeating: character, count: 251 / character.utf8.count) + ".jpg"
+                let path = "\(directory)/\(name)"
+                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB"), path: path)
+                try await connection.removeImageMetadata(path: path)
+                #expect(try await connection.listDirectory(path: directory).map(\.name) == [name])
+            }
+        }
+
         @Test("an edit rejects the same handle as source and destination")
         func sameSourceAndDestination() async throws {
             try await withTestDirectory { connection, directory in

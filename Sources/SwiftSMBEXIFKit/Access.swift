@@ -344,12 +344,20 @@
             }
         }
 
-        /// A unique path in the directory of `path`, named after its last component.
+        /// A unique path in the directory of `path`, named after its last component, or after its start if the whole of
+        /// it leaves no room for the rest.
         static func siblingPath(of path: String, suffix: String) throws -> String {
             guard let name = path.lastPathComponent, !name.isEmpty else {
                 throw SMBError.invalidArgument(.pathMustContainAtLeastOneComponent, operation: "SwiftSMBEXIFKit")
             }
-            let sibling = ".\(name).\(UUID().uuidString.prefix(8)).exifkit.\(suffix)"
+            let ending = ".\(UUID().uuidString.prefix(8)).exifkit.\(suffix)"
+            // The longest name, in the UTF-16 code units of SMB and in the bytes of Unix file systems.
+            let room = 255 - 1 - ending.utf8.count
+            var start = Substring(name)
+            while start.utf8.count > room {
+                start.removeLast()
+            }
+            let sibling = ".\(start)\(ending)"
             let directory = path.removingLastPathComponent
             return directory.isEmpty ? sibling : directory.appendingPathComponent(sibling)
         }
