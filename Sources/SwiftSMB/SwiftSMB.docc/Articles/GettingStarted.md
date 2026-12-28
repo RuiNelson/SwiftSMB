@@ -79,7 +79,7 @@ disconnects before returning. ``SMBClient/init(_:share:credentials:configuration
 
 Paths are relative to the root of the share. They use forward slashes and no leading `/`, whatever the server's
 operating system, and the library checks them before they are sent. The root of the share is the empty string, which
-is the default for ``SMBClient/listDirectory(path:recursive:)``.
+is the default for ``SMBClient/listDirectory(path:recursive:followLinks:)``.
 
 ### Concurrency
 

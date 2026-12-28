@@ -31,8 +31,9 @@ try await connection.createDirectory(path: "Backups")
 
 ## Listing directories
 
-``SMBClient/listDirectory(path:recursive:)`` returns the entries inside a directory, excluding `.` and `..`. Pass
-`recursive: true` to walk subdirectories depth-first. Each ``SMBDirectory/Entry`` carries both its `name` and its
+``SMBClient/listDirectory(path:recursive:followLinks:)`` returns the entries inside a directory, excluding `.` and `..`.
+Pass `recursive: true` to walk subdirectories depth-first. Symbolic links are listed, and the directories they lead to
+only entered with `followLinks: true`. Each ``SMBDirectory/Entry`` carries both its `name` and its
 share-relative `path`:
 
 ```swift

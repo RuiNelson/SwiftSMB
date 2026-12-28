@@ -71,7 +71,7 @@ To set timeouts or encryption, or to run operations in parallel, see [Connection
 
 ### Listing a directory
 
-`listDirectory(path:recursive:)` returns an array with the entries in a directory (excluding `.` and `..`):
+`listDirectory(path:recursive:followLinks:)` returns an array with the entries in a directory (excluding `.` and `..`):
 
 ```swift
 let entries = try await connection.listDirectory(path: "Anna/Inbox")

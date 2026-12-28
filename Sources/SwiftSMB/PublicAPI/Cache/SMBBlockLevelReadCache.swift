@@ -151,7 +151,8 @@ public protocol SMBBlockLevelReadCache: Sendable {
     ///   - request: The request the stat answers.
     func storeStat(_ result: SMBStat?, path: String, request: SMBCache.RequestID) async
 
-    /// Hands over the entries of a directory listing of `path`, made for ``SMBClient/listDirectory(path:recursive:)``
+    /// Hands over the entries of a directory listing of `path`, made for
+    /// ``SMBClient/listDirectory(path:recursive:followLinks:)``
     /// because ``retrieveDirectoryListing(path:request:)`` did not answer.
     ///
     /// Directories read through an ``SMBDirectory`` handle are neither looked up nor handed over.

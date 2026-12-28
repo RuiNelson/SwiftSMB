@@ -257,7 +257,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         try await listDirectory(path: path, recursive: false).filter { $0.name.hasSuffix(pattern.dropFirst()) }
     }
 
-    func listDirectory(path _: String, recursive _: Bool) async throws -> [SMBDirectory.Entry] {
+    func listDirectory(path _: String, recursive _: Bool, followLinks _: Bool) async throws -> [SMBDirectory.Entry] {
         storage.paths.map { path in
             let size = FileSize(storage[path]?.count ?? 0)
             return SMBDirectory.Entry(name: path, stat: SMBStat(type: .file, size: size, modificationTime: Date()))

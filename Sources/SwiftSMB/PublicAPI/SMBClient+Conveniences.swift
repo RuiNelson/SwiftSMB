@@ -41,32 +41,90 @@ public extension SMBClient {
     /// instead of the server. Directories read through an ``SMBDirectory`` handle never use the cache.
     ///
     /// When `recursive` is `true`, subdirectories are traversed depth-first: each subdirectory's entries follow the
-    /// subdirectory's own entry. Symbolic links are not followed.
+    /// subdirectory's own entry. A symbolic link to a directory is listed, and only entered with `followLinks`. Telling
+    /// links from directories takes one more round trip for each subdirectory, since some servers, such as Samba, list
+    /// both alike.
     ///
     /// - Parameters:
     ///   - path: The directory path, relative to the share root. An empty path is the share root.
     ///   - recursive: Whether to include descendants of subdirectories.
+    ///   - followLinks: Whether a recursive listing also enters the directories that symbolic links lead to. One that
+    /// is already being listed is not entered again.
     /// - Returns: The directory entries, excluding `.` and `..`.
     /// - Throws: ``SMBMisuseError/clientUsedAfterClosing``, ``SMBError``, or `CancellationError`.
-    func listDirectory(path: String = "", recursive: Bool = false) async throws -> [SMBDirectory.Entry] {
+    func listDirectory(
+        path: String = "",
+        recursive: Bool = false,
+        followLinks: Bool = false
+    ) async throws -> [SMBDirectory.Entry] {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: "SMBClient.listDirectory", allowRoot: true)
-            let direct = try await listSingleDirectory(path: path)
             guard recursive else {
-                return direct
+                return try await listSingleDirectory(path: path)
             }
-            var result: [SMBDirectory.Entry] = []
-            result.reserveCapacity(direct.count)
-            for entry in direct {
-                try Task.checkCancellation()
-                result.append(entry)
-                if entry.stat.type == .directory {
-                    let childPath = path.isEmpty ? entry.name : path.appendingPathComponent(entry.name)
-                    let descendants = try await listDirectory(path: childPath, recursive: true)
-                    result.append(contentsOf: descendants)
+            let ancestors: [UInt64] = if followLinks {
+                try await [Bridge.fileStatistics(context: requireContext(), path: path).inode]
+            }
+            else {
+                []
+            }
+            return try await listTree(path: path, followLinks: followLinks, ancestors: ancestors)
+        }
+    }
+
+    /// The most directories inside one another that a listing enters when it cannot tell whether it has been there.
+    private static var maximumUnidentifiedDepth: Int {
+        64
+    }
+
+    /// Lists a validated directory and its descendants.
+    ///
+    /// - Parameter ancestors: The inodes of the directory and of those it was reached through, when links are followed.
+    private func listTree(
+        path: String,
+        followLinks: Bool,
+        ancestors: [UInt64]
+    ) async throws -> [SMBDirectory.Entry] {
+        var result: [SMBDirectory.Entry] = []
+        for entry in try await listSingleDirectory(path: path) {
+            try Task.checkCancellation()
+            result.append(entry)
+            let childPath = path.isEmpty ? entry.name : path.appendingPathComponent(entry.name)
+            var childAncestors = ancestors
+            if followLinks {
+                guard let inode = try await directoryInode(of: entry, path: childPath),
+                      inode == 0 ? ancestors.count < Self.maximumUnidentifiedDepth : !ancestors.contains(inode) else {
+                    continue
+                }
+                childAncestors.append(inode)
+            }
+            else {
+                guard entry.stat.type == .directory,
+                      try await Bridge.itemStatistics(context: requireContext(), path: childPath).type == .directory else {
+                    continue
                 }
             }
-            return result
+            result += try await listTree(path: childPath, followLinks: followLinks, ancestors: childAncestors)
+        }
+        return result
+    }
+
+    /// The inode of the directory that a listed entry is or leads to, or `nil` if there is none.
+    private func directoryInode(of entry: SMBDirectory.Entry, path: String) async throws -> UInt64? {
+        switch entry.stat.type {
+        case .directory:
+            return entry.stat.inode
+        case .link:
+            do {
+                let target = try await Bridge.fileStatistics(context: requireContext(), path: path)
+                return target.type == .directory ? target.inode : nil
+            }
+            catch let error as SMBError where error.isNotFound || error.ntStatus == .stoppedOnSymlink {
+                // It leads nowhere, or out of the share.
+                return nil
+            }
+        default:
+            return nil
         }
     }
 
@@ -141,7 +199,8 @@ public extension SMBClient {
     /// Removes a file, link, or directory.
     ///
     /// Missing paths are treated as a no-op. Directories are removed recursively: all children are removed first, then
-    /// the directory itself. The share root cannot be removed through this convenience method.
+    /// the directory itself. A symbolic link is removed itself, and what it leads to stays. The share root cannot be
+    /// removed through this convenience method.
     ///
     /// - Parameter path: The path to remove, relative to the share root.
     /// - Throws: ``SMBMisuseError/clientUsedAfterClosing``, ``SMBError`` if the path cannot be inspected or removed, or
@@ -151,10 +210,16 @@ public extension SMBClient {
             let path = try self.validatePath(path, operation: "SMBClient.delete", allowRoot: false)
             try Task.checkCancellation()
 
-            guard let entryStat = try await stat(path: path) else {
+            // The server is asked about the item itself: it may follow links, and what they lead to is not to be
+            // removed.
+            let type: Bridge.NodeType
+            do {
+                type = try await Bridge.itemStatistics(context: requireContext(), path: path).type
+            }
+            catch let error as SMBError where error.isNotFound {
                 return
             }
-            guard entryStat.type == .directory else {
+            guard type == .directory else {
                 try Task.checkCancellation()
                 try await deleteFile(path: path)
                 return

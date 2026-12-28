@@ -221,7 +221,7 @@ client.timeout = .infinity
 | `makeHardLink(at:pointingTo:)` | `createHardLink(path:existingPath:)` | |
 | `stat(at:) -> SMB.Stat` | `stat(path:) -> SMBStat?` | **Returns `nil` when missing** (no longer throws `objectNameNotFound`); also `statFile(path:)` and `statDirectory(path:)` |
 | `itemExists(at:)` | Removed | Use `stat(path:)`, `statFile(path:)`, or `statDirectory(path:)` |
-| `listDirectory(at:)` | `listDirectory(path:recursive:)` | **Excludes `.` and `..`**; supports `recursive: Bool = false` |
+| `listDirectory(at:)` | `listDirectory(path:recursive:followLinks:)` | **Excludes `.` and `..`**; supports `recursive: Bool = false` |
 | `statFilesystem(at:)` | `filesystemStat(path:)` | `SMBFilesystemStat` adds `totalBytes`, `volumeName` and `filesystemName`; `flags` is an option set |
 | `changeDate(at:creation:change:write:access:)` | `changeDate(path:creation:modification:change:access:)` | `write:` renamed to `modification:` and moved before `change:` |
 | `watchDirectory(at:options:filter:)` | `watchDirectory(path:recursive:filter:)` | `options: .recursive` → `recursive: true` |
@@ -492,7 +492,8 @@ and you relied on `close()` to free the budget, call `removeAll()`.
 - `SMBClientProtocol`, `SMBFileProtocol`, and `SMBClientWithCache` describe the client and the file, so that you can
   write code against them and replace them in tests. `openDirectory`, `watchDirectory`, and `opLockBreaks` belong to
   `SMBClient` and `SMBFile` alone.
-- `SMBClient.listDirectory(path:recursive:)` supports recursive directory traversal, and `SMBDirectory.Entry.path`
+- `SMBClient.listDirectory(path:recursive:followLinks:)` supports recursive directory traversal, which enters the
+  directories that symbolic links lead to only with `followLinks: true`, and `SMBDirectory.Entry.path`
   reports each entry's share-relative path.
 - `SMBClient.listDirectory(path:matching:)` and `openDirectory(path:matching:)` have the server pick the entries whose
   names match a pattern, such as `*.jpg`.
@@ -511,6 +512,8 @@ and you relied on `close()` to free the budget, call `removeAll()`.
 - Every operation that takes a path follows the symbolic links on it, on servers that leave them to the client, such as
   Windows. `SMBClient.stat(path:)` returns the metadata of such a link itself, and `rename`, `deleteFile` and `delete`
   act on it.
+- `SMBClient.delete(path:)` removes a symbolic link itself. It used to delete the contents of the directory it leads to,
+  on servers that follow links, such as Samba.
 - `SMBClient.deleteFile(path:)` no longer deletes empty directories, nor `deleteDirectory(path:)` files, and
   `deleteDirectory(path:)` throws when the directory is not empty.
 - `SMBClient.upload` and `SMBClient.download` can be called without a progress closure.

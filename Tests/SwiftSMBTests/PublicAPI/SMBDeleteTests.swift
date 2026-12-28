@@ -46,4 +46,48 @@ struct SMBDeleteTests {
         #expect(names.contains(target))
         #expect(!names.contains(link))
     }
+
+    @Test("a recursive delete does not go through a link that the server follows")
+    func deleteStaysInTheTree() async throws {
+        let client = try await windowsShareConnection(share: TestShare.private)
+        defer { try? await client.close() }
+        // The server does not let the link be deleted.
+        let error = await #expect(throws: SMBError.self) { try await client.delete(path: "followed/tree") }
+        #expect(error?.isAccessDenied == true)
+        #expect(try await client.loadFile(path: "followed/target/keep.txt") == Data("keep".utf8))
+    }
+
+    @Test("a recursive listing enters links only when asked to, and none twice")
+    func listingThroughLinks() async throws {
+        let client = try await windowsShareConnection(share: TestShare.private)
+        defer { try? await client.close() }
+        func paths(_ path: String, followLinks: Bool) async throws -> [String] {
+            try await client.listDirectory(path: path, recursive: true, followLinks: followLinks).map(\.path)
+        }
+        #expect(try await paths("followed/tree", followLinks: false) == ["followed/tree/link"])
+        #expect(try await paths("followed/tree", followLinks: true) == [
+            "followed/tree/link",
+            "followed/tree/link/keep.txt",
+        ])
+        for followLinks in [false, true] {
+            #expect(try await paths("followed/loop", followLinks: followLinks) == ["followed/loop/self"])
+        }
+    }
+
+    @Test("a recursive listing goes on after a link that leads to a file, or nowhere")
+    func listingWithOtherLinks() async throws {
+        // Samba does not list the links of this share that clients did not make.
+        let client = try await windowsShareConnection(share: TestShare.links)
+        defer { try? await client.close() }
+        let tree = uniquePath("listed-links")
+        try await client.createDirectory(path: tree)
+        defer { try? await client.delete(path: tree) }
+        let targets = ["file": "../top.txt", "missing": "nothing", "outside": "../../elsewhere"]
+        for (name, target) in targets {
+            try await client.createSymLink(path: "\(tree)/\(name)", destination: target, isDirectory: false)
+        }
+        let entries = try await client.listDirectory(path: tree, recursive: true, followLinks: true)
+        #expect(Set(entries.map(\.name)) == Set(targets.keys))
+        #expect(entries.allSatisfy { $0.stat.type == .link })
+    }
 }

@@ -58,7 +58,7 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 
 ### Listing and inspecting
 
-- ``listDirectory(path:recursive:)``
+- ``listDirectory(path:recursive:followLinks:)``
 - ``listDirectory(path:matching:)``
 - ``stat(path:)``
 - ``statFile(path:)``

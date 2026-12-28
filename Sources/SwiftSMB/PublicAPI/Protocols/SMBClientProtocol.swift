@@ -128,7 +128,8 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     /// - Parameters:
     ///   - path: The directory path. An empty path is the share root.
     ///   - recursive: Whether to include descendants of subdirectories, depth-first.
-    func listDirectory(path: String, recursive: Bool) async throws -> [SMBDirectory.Entry]
+    ///   - followLinks: Whether a recursive listing also enters the directories that symbolic links lead to.
+    func listDirectory(path: String, recursive: Bool, followLinks: Bool) async throws -> [SMBDirectory.Entry]
 
     /// Lists the entries of a directory whose names match a pattern, excluding `.` and `..`.
     ///
@@ -402,17 +403,22 @@ public extension SMBClientProtocol {
 
     /// Lists the entries of the share root, non-recursively.
     func listDirectory() async throws -> [SMBDirectory.Entry] {
-        try await listDirectory(path: "", recursive: false)
+        try await listDirectory(path: "", recursive: false, followLinks: false)
     }
 
     /// Lists the entries of a directory, non-recursively.
     func listDirectory(path: String) async throws -> [SMBDirectory.Entry] {
-        try await listDirectory(path: path, recursive: false)
+        try await listDirectory(path: path, recursive: false, followLinks: false)
+    }
+
+    /// Lists the entries of a directory, without entering the directories that symbolic links lead to.
+    func listDirectory(path: String, recursive: Bool) async throws -> [SMBDirectory.Entry] {
+        try await listDirectory(path: path, recursive: recursive, followLinks: false)
     }
 
     /// Lists the entries of the share root.
     func listDirectory(recursive: Bool) async throws -> [SMBDirectory.Entry] {
-        try await listDirectory(path: "", recursive: recursive)
+        try await listDirectory(path: "", recursive: recursive, followLinks: false)
     }
 
     /// Lists the entries of the share root whose names match a pattern.

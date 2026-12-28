@@ -162,6 +162,14 @@ RUN cd /shares && \
     printf 'secret' > windows/Locked/secret.txt && \
     chmod 700 windows/Locked
 
+# Links that the server follows. The directory of the first one is read-only, so that no test can delete it
+RUN mkdir -p /shares/private/followed/tree /shares/private/followed/target /shares/private/followed/loop && \
+    cd /shares/private/followed && \
+    printf 'keep' > target/keep.txt && \
+    ln -s ../target tree/link && \
+    ln -s ../loop loop/self && \
+    chown -R smbuser:smbuser target loop
+
 # Links that lead inside the "links" share, to one another, and out of it
 RUN mkdir -p /shares/links/target/deep && \
     cd /shares/links && \

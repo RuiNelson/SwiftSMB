@@ -69,7 +69,7 @@ A connection without a cache attached makes neither. It also reads a file that f
 with ``SMBClient/loadFile(path:blockSize:)``, which has to open the file first while a cache is attached.
 
 Stats and directory listings go to the server as before. ``SMBClient/stat(path:)``,
-``SMBClient/statFile(path:)``, ``SMBClient/statDirectory(path:)``, and ``SMBClient/listDirectory(path:recursive:)``
+``SMBClient/statFile(path:)``, ``SMBClient/statDirectory(path:)``, and ``SMBClient/listDirectory(path:recursive:followLinks:)``
 consult the cache first, but the default configuration never answers them; see
 [the metadata policy](#a-configured-cache-with-a-control-connection) below.
 Directories read through an ``SMBDirectory`` handle never use the cache.
@@ -154,7 +154,7 @@ Line by line:
   seconds per file; the default is 30 seconds, and `nil` checks a file once after each stat of it, roughly once per
   open.
 - `metadata: .answer(for: 5, includingMissing: false)` answers ``SMBClient/stat(path:)``,
-  ``SMBClient/statFile(path:)``, ``SMBClient/statDirectory(path:)``, and ``SMBClient/listDirectory(path:recursive:)``
+  ``SMBClient/statFile(path:)``, ``SMBClient/statDirectory(path:)``, and ``SMBClient/listDirectory(path:recursive:followLinks:)``
   from what the connection fetched in the last 5 seconds, which makes browsing faster. Changes made by others can go
   unnoticed for that long; changes made through the connection never do. With `includingMissing: true` the cache also
   answers that nothing exists at a path, so a stale answer can make `stat(path:)` return `nil` for an item that is in
