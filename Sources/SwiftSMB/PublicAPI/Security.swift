@@ -34,6 +34,8 @@ public struct SMBSecurityDescriptor: Equatable, Hashable, Sendable {
         /// - Parameter string: The string to parse.
         /// - Returns: `nil` if `string` is not a valid canonical SID string.
         public init?(_ string: String) {
+            // The integer initializers also take a sign.
+            guard !string.utf8.contains(UInt8(ascii: "+")) else { return nil }
             let parts = string.split(separator: "-", omittingEmptySubsequences: false)
             guard parts.count >= 3, parts[0] == "S" || parts[0] == "s", let revision = UInt8(parts[1]) else {
                 return nil
@@ -66,8 +68,10 @@ public struct SMBSecurityDescriptor: Equatable, Hashable, Sendable {
 
         /// The canonical Windows SID notation, such as `S-1-1-0`.
         public var description: String {
+            // Always 12 hexadecimal digits (MS-DTYP 2.4.2.1).
+            let hexadecimal = String(identifierAuthority, radix: 16, uppercase: false)
             let authorityText = identifierAuthority > UInt32.max
-                ? "0x" + String(identifierAuthority, radix: 16, uppercase: false)
+                ? "0x" + String(repeating: "0", count: max(12 - hexadecimal.count, 0)) + hexadecimal
                 : String(identifierAuthority)
             let prefix = "S-\(revision)-\(authorityText)"
             guard !subauthorities.isEmpty else { return prefix }
