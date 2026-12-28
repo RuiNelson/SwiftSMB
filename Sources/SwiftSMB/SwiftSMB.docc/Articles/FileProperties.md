@@ -33,19 +33,19 @@ if attrs.contains(.archive) {
 
 Available attributes include:
 
-- ``SMBFileAttributes/readOnly``
-- ``SMBFileAttributes/hidden``
-- ``SMBFileAttributes/system``
-- ``SMBFileAttributes/directory``
-- ``SMBFileAttributes/archive``
-- ``SMBFileAttributes/normal``
-- ``SMBFileAttributes/temporary``
-- ``SMBFileAttributes/sparseFile``
-- ``SMBFileAttributes/reparsePoint``
-- ``SMBFileAttributes/compressed``
-- ``SMBFileAttributes/offline``
-- ``SMBFileAttributes/notContentIndexed``
-- ``SMBFileAttributes/encrypted``
+- ``SMBStat/Attributes/readOnly``
+- ``SMBStat/Attributes/hidden``
+- ``SMBStat/Attributes/system``
+- ``SMBStat/Attributes/directory``
+- ``SMBStat/Attributes/archive``
+- ``SMBStat/Attributes/normal``
+- ``SMBStat/Attributes/temporary``
+- ``SMBStat/Attributes/sparseFile``
+- ``SMBStat/Attributes/reparsePoint``
+- ``SMBStat/Attributes/compressed``
+- ``SMBStat/Attributes/offline``
+- ``SMBStat/Attributes/notContentIndexed``
+- ``SMBStat/Attributes/encrypted``
 
 ## Changing file attributes
 
@@ -99,8 +99,9 @@ try await connection.changeDate(
 
 ## Reading timestamps
 
-Use ``SMBClient/stat(path:)`` to read the current metadata. Each timestamp is an ``SMBTimestamp`` holding exact whole
-seconds and nanoseconds, down to the 100 nanoseconds that servers count in, alongside a ``SMBTimestamp/date`` value:
+Use ``SMBClient/stat(path:)`` to read the current metadata. Each timestamp is an ``SMBStat/Timestamp`` holding exact
+whole seconds and nanoseconds, down to the 100 nanoseconds that servers count in, alongside a ``SMBStat/Timestamp/date``
+value:
 
 ```swift
 if let info = try await connection.stat(path: "report.pdf") {
@@ -111,7 +112,7 @@ if let info = try await connection.stat(path: "report.pdf") {
 }
 ```
 
-Timestamps before 1970-01-01 have negative ``SMBTimestamp/seconds``. The zero timestamp some servers report for an
+Timestamps before 1970-01-01 have negative ``SMBStat/Timestamp/seconds``. The zero timestamp some servers report for an
 unknown time reads back as 1601-01-01, the first date SMB can express.
 
 ## Reading the node type and attributes

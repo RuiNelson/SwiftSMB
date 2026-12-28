@@ -147,8 +147,8 @@ final class GatedCache: SMBBlockLevelReadCache, @unchecked Sendable {
         _ data: Data,
         path: String,
         offset: UInt64,
-        source: SMBCacheBlockSource,
-        request: SMBCacheRequestID?
+        source: SMBCache.BlockSource,
+        request: SMBCache.RequestID?
     ) async {
         let call: Call = source == .download ? .storeDownload : .storeUpload
         await pass(call, path)
@@ -156,7 +156,7 @@ final class GatedCache: SMBBlockLevelReadCache, @unchecked Sendable {
         await pass(call, path, after: true)
     }
 
-    func retrieveBlock(path: String, offset: FileOffset, upTo: FileSize, request: SMBCacheRequestID) async -> Data? {
+    func retrieveBlock(path: String, offset: FileOffset, upTo: FileSize, request: SMBCache.RequestID) async -> Data? {
         await pass(.retrieveBlock, path)
         let answer = await inner.retrieveBlock(path: path, offset: offset, upTo: upTo, request: request)
         if answer != nil {
@@ -166,37 +166,37 @@ final class GatedCache: SMBBlockLevelReadCache, @unchecked Sendable {
         return answer
     }
 
-    func storeStat(_ result: SMBStat?, path: String, request: SMBCacheRequestID) async {
+    func storeStat(_ result: SMBStat?, path: String, request: SMBCache.RequestID) async {
         await pass(.storeStat, path)
         await inner.storeStat(result, path: path, request: request)
         await pass(.storeStat, path, after: true)
     }
 
-    func storeDirectoryListing(_ entries: [SMBDirectoryEntry], path: String, request: SMBCacheRequestID) async {
+    func storeDirectoryListing(_ entries: [SMBDirectory.Entry], path: String, request: SMBCache.RequestID) async {
         await pass(.storeDirectoryListing, path)
         await inner.storeDirectoryListing(entries, path: path, request: request)
         await pass(.storeDirectoryListing, path, after: true)
     }
 
-    func retrieveStat(path: String, request: SMBCacheRequestID) async -> SMBCachedStat? {
+    func retrieveStat(path: String, request: SMBCache.RequestID) async -> SMBCache.CachedStat? {
         await pass(.retrieveStat, path)
         let answer = await inner.retrieveStat(path: path, request: request)
         await pass(.retrieveStat, path, after: true)
         return answer
     }
 
-    func retrieveDirectoryListing(path: String, request: SMBCacheRequestID) async -> [SMBDirectoryEntry]? {
+    func retrieveDirectoryListing(path: String, request: SMBCache.RequestID) async -> [SMBDirectory.Entry]? {
         await pass(.retrieveDirectoryListing, path)
         let answer = await inner.retrieveDirectoryListing(path: path, request: request)
         await pass(.retrieveDirectoryListing, path, after: true)
         return answer
     }
 
-    func beginRequest(_ request: SMBCacheRequestID) async {
+    func beginRequest(_ request: SMBCache.RequestID) async {
         await inner.beginRequest(request)
     }
 
-    func requestEnded(_ request: SMBCacheRequestID) async {
+    func requestEnded(_ request: SMBCache.RequestID) async {
         await inner.requestEnded(request)
     }
 
@@ -248,7 +248,7 @@ func withCachedConnections(
     let directory = uniquePath("cache_race")
     try await truth.createDirectory(path: directory)
 
-    let storage = SMBInMemoryCacheStorage(byteBudget: byteBudget)
+    let storage = SMBCache.InMemoryStorage(byteBudget: byteBudget)
     let control = configuration.needsControlConnection ? try await connection.fork() : nil
     let cache = if let control {
         SMBReferenceCache(storage: storage, controlConnection: control, configuration: configuration)

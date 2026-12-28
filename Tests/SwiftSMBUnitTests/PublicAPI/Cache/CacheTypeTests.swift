@@ -6,10 +6,10 @@ import Testing
 struct CacheIdentifierTests {
     @Test("request identifiers never repeat, even when made concurrently")
     func requestIDsAreUnique() async {
-        let ids = await withTaskGroup(of: [SMBCacheRequestID].self) { group in
+        let ids = await withTaskGroup(of: [SMBCache.RequestID].self) { group in
             for _ in 0 ..< 8 {
                 group.addTask {
-                    (0 ..< 1000).map { _ in SMBCacheRequestID() }
+                    (0 ..< 1000).map { _ in SMBCache.RequestID() }
                 }
             }
             return await group.reduce(into: []) { $0 += $1 }
@@ -20,10 +20,10 @@ struct CacheIdentifierTests {
 
     @Test("file identifiers never repeat, even when made concurrently")
     func fileIDsAreUnique() async {
-        let ids = await withTaskGroup(of: [SMBCacheFileID].self) { group in
+        let ids = await withTaskGroup(of: [SMBCache.FileID].self) { group in
             for _ in 0 ..< 8 {
                 group.addTask {
-                    (0 ..< 1000).map { _ in SMBCacheFileID() }
+                    (0 ..< 1000).map { _ in SMBCache.FileID() }
                 }
             }
             return await group.reduce(into: []) { $0 += $1 }
@@ -34,14 +34,14 @@ struct CacheIdentifierTests {
 
     @Test("an identifier equals only itself")
     func identifierEquality() {
-        let request = SMBCacheRequestID()
+        let request = SMBCache.RequestID()
         let copy = request
         #expect(request == copy)
-        #expect(request != SMBCacheRequestID())
+        #expect(request != SMBCache.RequestID())
 
-        let file = SMBCacheFileID()
+        let file = SMBCache.FileID()
         #expect(file == file)
-        #expect(file != SMBCacheFileID())
+        #expect(file != SMBCache.FileID())
     }
 
     @Test("the counter hands out increasing values")
@@ -54,7 +54,7 @@ struct CacheIdentifierTests {
 
     @Test("a file identifier describes itself")
     func fileIDDescription() {
-        #expect(SMBCacheFileID().description.hasPrefix("CacheFileID("))
+        #expect(SMBCache.FileID().description.hasPrefix("CacheFileID("))
     }
 }
 
@@ -193,40 +193,40 @@ private actor RecordingCache: SMBBlockLevelReadCache {
         _ data: Data,
         path: String,
         offset: UInt64,
-        source: SMBCacheBlockSource,
-        request: SMBCacheRequestID?
+        source: SMBCache.BlockSource,
+        request: SMBCache.RequestID?
     ) {
         calls.append("storeBlock(\(path), \(offset), \(data.count))")
     }
 
-    func retrieveBlock(path: String, offset: FileOffset, upTo: FileSize, request: SMBCacheRequestID) -> Data? {
+    func retrieveBlock(path: String, offset: FileOffset, upTo: FileSize, request: SMBCache.RequestID) -> Data? {
         calls.append("retrieveBlock(\(path), \(offset), \(upTo))")
         return nil
     }
 
-    func storeStat(_ result: SMBStat?, path: String, request: SMBCacheRequestID) {
+    func storeStat(_ result: SMBStat?, path: String, request: SMBCache.RequestID) {
         calls.append("storeStat(\(path))")
     }
 
-    func storeDirectoryListing(_ entries: [SMBDirectoryEntry], path: String, request: SMBCacheRequestID) {
+    func storeDirectoryListing(_ entries: [SMBDirectory.Entry], path: String, request: SMBCache.RequestID) {
         calls.append("storeDirectoryListing(\(path), \(entries.count))")
     }
 
-    func retrieveStat(path: String, request: SMBCacheRequestID) -> SMBCachedStat? {
+    func retrieveStat(path: String, request: SMBCache.RequestID) -> SMBCache.CachedStat? {
         calls.append("retrieveStat(\(path))")
         return nil
     }
 
-    func retrieveDirectoryListing(path: String, request: SMBCacheRequestID) -> [SMBDirectoryEntry]? {
+    func retrieveDirectoryListing(path: String, request: SMBCache.RequestID) -> [SMBDirectory.Entry]? {
         calls.append("retrieveDirectoryListing(\(path))")
         return nil
     }
 
-    func beginRequest(_ request: SMBCacheRequestID) {
+    func beginRequest(_ request: SMBCache.RequestID) {
         calls.append("beginRequest")
     }
 
-    func requestEnded(_ request: SMBCacheRequestID) {
+    func requestEnded(_ request: SMBCache.RequestID) {
         calls.append("requestEnded")
     }
 

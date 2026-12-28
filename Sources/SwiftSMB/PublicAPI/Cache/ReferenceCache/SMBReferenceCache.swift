@@ -1,6 +1,6 @@
 import Foundation
 
-/// A reference ``SMBBlockLevelReadCache`` that keeps file contents in a ``SMBCacheStorage``, and optionally
+/// A reference ``SMBBlockLevelReadCache`` that keeps file contents in a ``SMBCache/Storage``, and optionally
 /// metadata in memory.
 ///
 /// Attach one cache to a connection, and the connections forked from it, all on one share:
@@ -10,7 +10,7 @@ import Foundation
 ///
 /// let control = try await connection.fork()
 /// let cache = SMBReferenceCache(
-///     storage: SMBInMemoryCacheStorage(byteBudget: 64 * 1024 * 1024),
+///     storage: SMBCache.InMemoryStorage(byteBudget: 64 * 1024 * 1024),
 ///     controlConnection: control,
 ///     configuration: .init(trustPolicy: .statOnServer, revalidationInterval: 10)
 /// )
@@ -22,8 +22,8 @@ import Foundation
 ///
 /// ## Storage
 ///
-/// The cache keeps the bytes the connection reads and writes in its ``SMBCacheStorage``, which decides how many it
-/// keeps and which it drops; ``SMBInMemoryCacheStorage`` by default. The cache decides which bytes are current: it
+/// The cache keeps the bytes the connection reads and writes in its ``SMBCache/Storage``, which decides how many it
+/// keeps and which it drops; ``SMBCache/InMemoryStorage`` by default. The cache decides which bytes are current: it
 /// stores and hands back only bytes of the version of a file it tracks, and never past the size the file last had.
 /// Caches for several shares can share one storage.
 ///
@@ -61,8 +61,8 @@ import Foundation
 ///
 /// ## Lifetime
 ///
-/// The cache has no `close()`. Releasing it leaves the bytes it stored in its ``SMBCacheStorage``, which evicts them as
-/// it evicts any others. Call ``removeAll()`` first to drop them at once.
+/// The cache has no `close()`. Releasing it leaves the bytes it stored in its ``SMBCache/Storage``, which evicts them
+/// as it evicts any others. Call ``removeAll()`` first to drop them at once.
 public actor SMBReferenceCache: SMBBlockLevelReadCache {
     // MARK: Limits
 
@@ -77,7 +77,7 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
     let configuration: Configuration
 
     /// Where the bytes of tracked files are kept, by ``FileEntry/id``.
-    let storage: any SMBCacheStorage
+    let storage: any SMBCache.Storage
 
     /// The cache's own connection, without a cache attached.
     let control: SMBClient?
@@ -124,9 +124,9 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
     /// ``init(storage:controlConnection:configuration:)`` otherwise.
     ///
     /// - Parameters:
-    ///   - storage: Where the bytes of cached files are kept. A new ``SMBInMemoryCacheStorage`` by default.
+    ///   - storage: Where the bytes of cached files are kept. A new ``SMBCache/InMemoryStorage`` by default.
     ///   - configuration: How the cache stores, checks, matches paths, and answers.
-    public init(storage: any SMBCacheStorage = SMBInMemoryCacheStorage(), configuration: Configuration) {
+    public init(storage: any SMBCache.Storage = SMBCache.InMemoryStorage(), configuration: Configuration) {
         precondition(
             !configuration.needsControlConnection,
             "This configuration needs a control connection: create the cache with init(storage:controlConnection:configuration:)"
@@ -144,11 +144,11 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
     /// connection.
     ///
     /// - Parameters:
-    ///   - storage: Where the bytes of cached files are kept. A new ``SMBInMemoryCacheStorage`` by default.
+    ///   - storage: Where the bytes of cached files are kept. A new ``SMBCache/InMemoryStorage`` by default.
     ///   - control: A connection to the share whose files the cache keeps, without a cache attached.
     ///   - configuration: How the cache stores, checks, matches paths, and answers.
     public init(
-        storage: any SMBCacheStorage = SMBInMemoryCacheStorage(),
+        storage: any SMBCache.Storage = SMBCache.InMemoryStorage(),
         controlConnection control: SMBClient,
         configuration: Configuration
     ) {
@@ -159,7 +159,7 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
         self.init(checkedConfiguration: configuration, storage: storage, control: control)
     }
 
-    init(checkedConfiguration configuration: Configuration, storage: any SMBCacheStorage, control: SMBClient?) {
+    init(checkedConfiguration configuration: Configuration, storage: any SMBCache.Storage, control: SMBClient?) {
         configuration.validate()
         self.configuration = configuration
         self.storage = storage
@@ -191,8 +191,8 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
         _ data: Data,
         path: String,
         offset: FileOffset,
-        source: SMBCacheBlockSource,
-        request: SMBCacheRequestID?
+        source: SMBCache.BlockSource,
+        request: SMBCache.RequestID?
     ) async {
         // No byte of a file lies at or past the last position a file can have: only a broken server sends one.
         let room = FileOffset.max - offset
@@ -217,7 +217,7 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
         path: String,
         offset: FileOffset,
         upTo: FileSize,
-        request: SMBCacheRequestID
+        request: SMBCache.RequestID
     ) async -> Data? {
         guard upTo > 0 else {
             return nil
@@ -245,7 +245,7 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
     ///
     /// A stat is refused when anything changed at or under its path, or a path that may name the same entry, since
     /// its request started, or when the request is no longer open.
-    public func storeStat(_ result: SMBStat?, path: String, request: SMBCacheRequestID) async {
+    public func storeStat(_ result: SMBStat?, path: String, request: SMBCache.RequestID) async {
         let location = locate(path)
         guard let started = requests.start(of: request),
               changeLog.latestChange(atOrUnder: location.equivalenceKey) <= started.clock else {
@@ -277,7 +277,11 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
     /// A listing is refused when anything changed at or under its directory since the request's lookup, or when the
     /// request is no longer open. Entries of symbolic links and other reparse points describe the entry itself, so
     /// they leave the files tracked at their paths alone.
-    public func storeDirectoryListing(_ entries: [SMBDirectoryEntry], path: String, request: SMBCacheRequestID) async {
+    public func storeDirectoryListing(
+        _ entries: [SMBDirectory.Entry],
+        path: String,
+        request: SMBCache.RequestID
+    ) async {
         let directory = locate(path)
         guard let started = requests.clock(of: request),
               changeLog.latestChange(atOrUnder: directory.equivalenceKey) <= started else {
@@ -325,7 +329,7 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
     /// A listing answers that nothing exists at a path only when it shows no entry whose name may name the same
     /// file. A regular file the answer shows is tracked from then on, so that the bytes the connection reads after
     /// opening it can be kept even before the stat of the open file reaches the cache.
-    public func retrieveStat(path: String, request: SMBCacheRequestID) async -> SMBCachedStat? {
+    public func retrieveStat(path: String, request: SMBCache.RequestID) async -> SMBCache.CachedStat? {
         let location = locate(path)
         guard let answer = storedStat(location) else {
             requests.begin(request, at: changeLog.clock)
@@ -339,7 +343,7 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
     }
 
     /// Answers from a stored listing of the same directory, as ``Configuration/metadata`` allows.
-    public func retrieveDirectoryListing(path: String, request: SMBCacheRequestID) async -> [SMBDirectoryEntry]? {
+    public func retrieveDirectoryListing(path: String, request: SMBCache.RequestID) async -> [SMBDirectory.Entry]? {
         guard case let .answer(maximumAge, _) = configuration.metadata,
               let listing = listings[locate(path).key],
               Self.uptime() - listing.time < maximumAge else {
@@ -351,12 +355,12 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
     }
 
     /// Remembers when the request started, so its store is refused if anything changed at its path since.
-    public func beginRequest(_ request: SMBCacheRequestID) async {
+    public func beginRequest(_ request: SMBCache.RequestID) async {
         requests.begin(request, at: changeLog.clock)
     }
 
     /// Forgets the request, so a store for it is refused from now on.
-    public func requestEnded(_ request: SMBCacheRequestID) async {
+    public func requestEnded(_ request: SMBCache.RequestID) async {
         requests.end(request)
     }
 
@@ -470,7 +474,7 @@ extension SMBReferenceCache {
 
     /// Keeps downloaded bytes, when `request` is still open, the file its lookup found is still tracked, and nothing
     /// changed at the file since the lookup.
-    func storeDownload(_ data: Data, location: Location, offset: FileOffset, request: SMBCacheRequestID?) {
+    func storeDownload(_ data: Data, location: Location, offset: FileOffset, request: SMBCache.RequestID?) {
         // A file tracked only since the lookup has a version the bytes may predate: a new version records a change, a
         // new entry does not.
         guard let request, let lookup = requests.start(of: request),
@@ -666,7 +670,7 @@ extension SMBReferenceCache {
         tick += 1
         let checked = configuration.trustPolicy == .statOnServer && version != nil
         insertEntry(location.key, FileEntry(
-            id: SMBCacheFileID(),
+            id: SMBCache.FileID(),
             path: location.path,
             version: version,
             knownSize: version?.size,
@@ -769,7 +773,7 @@ extension SMBReferenceCache {
 extension SMBReferenceCache {
     /// The answer a stored stat of `location`, or a stored listing of its directory, gives, if
     /// ``Configuration/metadata`` allows answering.
-    func storedStat(_ location: Location) -> SMBCachedStat? {
+    func storedStat(_ location: Location) -> SMBCache.CachedStat? {
         guard case let .answer(maximumAge, includingMissing) = configuration.metadata else {
             return nil
         }
@@ -834,7 +838,7 @@ extension SMBReferenceCache {
 
     /// Keeps a listing of `directory` to answer from, and drops the stored stats of the entries it covers that it
     /// describes otherwise.
-    func storeListing(_ entries: [SMBDirectoryEntry], directory: Location) {
+    func storeListing(_ entries: [SMBDirectory.Entry], directory: Location) {
         var byKey: [String: ListedEntry] = [:]
         var byEquivalenceKey: [String: [SMBStat]] = [:]
         for entry in entries {

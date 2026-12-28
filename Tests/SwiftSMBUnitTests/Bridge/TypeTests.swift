@@ -552,57 +552,57 @@ struct SMB2LeaseStateTests {
     }
 }
 
-// MARK: - SMBOpLock
+// MARK: - SMBFile.OpLock
 
 struct SMBFileOpLockTests {
     @Test("none case equality") func noneCaseEquality() {
-        #expect(SMBOpLock.none == .none)
+        #expect(SMBFile.OpLock.none == .none)
     }
 
     @Test("levelII case equality") func levelIICaseEquality() {
-        #expect(SMBOpLock.levelII == .levelII)
+        #expect(SMBFile.OpLock.levelII == .levelII)
     }
 
     @Test("exclusive case equality") func exclusiveCaseEquality() {
-        #expect(SMBOpLock.exclusive == .exclusive)
+        #expect(SMBFile.OpLock.exclusive == .exclusive)
     }
 
     @Test("batch case equality") func batchCaseEquality() {
-        #expect(SMBOpLock.batch == .batch)
+        #expect(SMBFile.OpLock.batch == .batch)
     }
 
     @Test("lease with state equality") func leaseWithStateEquality() {
-        #expect(SMBOpLock.lease(.readCaching) == .lease(.readCaching))
+        #expect(SMBFile.OpLock.lease(.readCaching) == .lease(.readCaching))
     }
 
     @Test("lease with different states are not equal") func leaseWithDifferentStatesAreNotEqual() {
-        #expect(SMBOpLock.lease(.readCaching) != .lease(.writeCaching))
+        #expect(SMBFile.OpLock.lease(.readCaching) != .lease(.writeCaching))
     }
 
     @Test("different oplock levels are not equal") func differentOpLockLevelsAreNotEqual() {
-        #expect(SMBOpLock.none != .levelII)
-        #expect(SMBOpLock.exclusive != .batch)
-        #expect(SMBOpLock.none != .lease(.readCaching))
+        #expect(SMBFile.OpLock.none != .levelII)
+        #expect(SMBFile.OpLock.exclusive != .batch)
+        #expect(SMBFile.OpLock.none != .lease(.readCaching))
     }
 }
 
-// MARK: - SMBOpLock.LeaseState
+// MARK: - SMBFile.OpLock.LeaseState
 
 struct SMBFileLeaseStateTests {
     @Test("public lease state readCaching raw value") func publicLeaseStateReadCaching() {
-        #expect(SMBOpLock.LeaseState.readCaching.rawValue == 0x01)
+        #expect(SMBFile.OpLock.LeaseState.readCaching.rawValue == 0x01)
     }
 
     @Test("public lease state handleCaching raw value") func publicLeaseStateHandleCaching() {
-        #expect(SMBOpLock.LeaseState.handleCaching.rawValue == 0x02)
+        #expect(SMBFile.OpLock.LeaseState.handleCaching.rawValue == 0x02)
     }
 
     @Test("public lease state writeCaching raw value") func publicLeaseStateWriteCaching() {
-        #expect(SMBOpLock.LeaseState.writeCaching.rawValue == 0x04)
+        #expect(SMBFile.OpLock.LeaseState.writeCaching.rawValue == 0x04)
     }
 
     @Test("public lease state combines") func publicLeaseStateCombines() {
-        let state: SMBOpLock.LeaseState = [.readCaching, .writeCaching]
+        let state: SMBFile.OpLock.LeaseState = [.readCaching, .writeCaching]
         #expect(state.rawValue == 0x05)
         #expect(state.contains(.readCaching))
         #expect(state.contains(.writeCaching))
@@ -610,7 +610,7 @@ struct SMBFileLeaseStateTests {
     }
 
     @Test("bridge value maps correctly") func bridgeValueMapsCorrectly() {
-        let state: SMBOpLock.LeaseState = [.readCaching, .handleCaching]
+        let state: SMBFile.OpLock.LeaseState = [.readCaching, .handleCaching]
         let bridge = state.bridgeValue
         #expect(bridge.rawValue == 0x03)
         #expect(bridge.contains(.readCaching))
@@ -883,7 +883,7 @@ struct StatAttributesTests {
     }
 
     @Test("reparse tag is reported for a reparse point") func reparseTagIsReported() {
-        let stat = makeStat(attributes: SMBFileAttributes.reparsePoint.rawValue, reparseTag: 0xA000_000C)
+        let stat = makeStat(attributes: SMBStat.Attributes.reparsePoint.rawValue, reparseTag: 0xA000_000C)
         #expect(stat.reparseTag == 0xA000_000C)
     }
 
@@ -893,7 +893,7 @@ struct StatAttributesTests {
     }
 
     @Test("reparse tag is nil when the server did not report one") func reparseTagIsNilWhenZero() {
-        let stat = makeStat(attributes: SMBFileAttributes.reparsePoint.rawValue, reparseTag: 0)
+        let stat = makeStat(attributes: SMBStat.Attributes.reparsePoint.rawValue, reparseTag: 0)
         #expect(stat.reparseTag == nil)
     }
 }

@@ -28,7 +28,7 @@ struct CacheBypassTests {
         case stream
         case sharedForDeletion
 
-        func open(_ flags: SMBOpenFlags, path: String, client: SMBClient) async throws -> SMBFile {
+        func open(_ flags: SMBFile.OpenFlags, path: String, client: SMBClient) async throws -> SMBFile {
             switch self {
             case .stream: try await client.openFile(flags, path: path, stream: "note")
             case .sharedForDeletion: try await client.openFile(flags, path: path, sharing: [.read, .write, .delete])

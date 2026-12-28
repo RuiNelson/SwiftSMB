@@ -4,7 +4,7 @@ public extension SMBReferenceCache {
     /// How an ``SMBReferenceCache`` caches blocks, checks them against the server, matches paths, and answers metadata
     /// lookups.
     ///
-    /// How many bytes are kept is up to the cache's ``SMBCacheStorage``.
+    /// How many bytes are kept is up to the cache's ``SMBCache/Storage``.
     struct Configuration: Equatable, Sendable {
         /// Whether bytes written through the connection are kept, so reading them back needs no download.
         ///
@@ -100,9 +100,9 @@ public extension SMBReferenceCache {
         ///
         /// - Parameters:
         ///   - count: Blocks compared per check. Must be greater than zero.
-        ///   - scan: The order in which blocks are picked. ``SMBFileCompareScan/bisection`` by default, which spreads
-        /// the first checks across the file.
-        case sampleBlocks(count: Int, scan: SMBFileCompareScan = .bisection)
+        ///   - scan: The order in which blocks are picked. ``SMBClient/FileCompareScan/bisection`` by default, which
+        /// spreads the first checks across the file.
+        case sampleBlocks(count: Int, scan: SMBClient.FileCompareScan = .bisection)
     }
 
     /// Whether an ``SMBReferenceCache`` answers stats and directory listings itself.

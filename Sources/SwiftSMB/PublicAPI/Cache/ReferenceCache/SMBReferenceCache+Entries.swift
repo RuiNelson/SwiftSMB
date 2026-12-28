@@ -4,7 +4,7 @@ extension SMBReferenceCache {
     /// What the cache knows about one file.
     struct FileEntry {
         /// Tells this entry apart from one created later at the same key, and names its bytes in the storage.
-        let id: SMBCacheFileID
+        let id: SMBCache.FileID
 
         /// The normalized path the file was last reported under, which the checks send to the server.
         var path: String
@@ -48,7 +48,7 @@ extension SMBReferenceCache {
         var isTooLarge = false
 
         init(
-            id: SMBCacheFileID,
+            id: SMBCache.FileID,
             path: String,
             version: FileVersion?,
             knownSize: FileSize?,
@@ -78,8 +78,8 @@ extension SMBReferenceCache {
     /// The size, last write time, and change time of a version of a file.
     struct FileVersion: Equatable {
         let size: FileSize
-        let modificationTime: SMBTimestamp
-        let changeTime: SMBTimestamp
+        let modificationTime: SMBStat.Timestamp
+        let changeTime: SMBStat.Timestamp
 
         init(_ stat: SMBStat) {
             size = stat.size
@@ -112,7 +112,7 @@ extension SMBReferenceCache {
     }
 
     struct StoredListing {
-        let entries: [SMBDirectoryEntry]
+        let entries: [SMBDirectory.Entry]
         /// What the listing says about each child, by key.
         let byKey: [String: ListedEntry]
         /// The listed children, by ``CachePath/equivalenceKey(_:)``.

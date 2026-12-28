@@ -20,7 +20,7 @@ for attempt in 1 ... 2 {
 }
 
 // Give the cache its own storage to choose how much it may keep: 64 MiB in all, and no single file above 16 MiB.
-let storage = SMBInMemoryCacheStorage(byteBudget: 64 * 1024 * 1024, maximumFileSize: 16 * 1024 * 1024)
+let storage = SMBCache.InMemoryStorage(byteBudget: 64 * 1024 * 1024, maximumFileSize: 16 * 1024 * 1024)
 let cache = SMBReferenceCache(storage: storage, configuration: .init())
 connection.attachCache(cache)
 

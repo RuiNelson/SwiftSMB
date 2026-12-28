@@ -81,12 +81,12 @@ struct ReferenceCachePathTests {
 
                 // The last eight bytes a file can hold.
                 await cache.storeBlock(last, path: path, offset: .max - 8, source: .upload, request: nil)
-                let request = SMBCacheRequestID()
+                let request = SMBCache.RequestID()
                 let answer = await cache.retrieveBlock(path: path, offset: .max - 8, upTo: .max, request: request)
                 await cache.requestEnded(request)
                 precondition(answer == last, "the bytes at the far end were not handed back")
 
-                let pastTheEnd = SMBCacheRequestID()
+                let pastTheEnd = SMBCache.RequestID()
                 let nothing = await cache.retrieveBlock(path: path, offset: .max, upTo: .max, request: pastTheEnd)
                 await cache.requestEnded(pastTheEnd)
                 precondition(nothing == nil)
@@ -148,7 +148,7 @@ struct ReferenceCachePathTests {
                 // Downloaded into a file whose size the server reports at the top of the range.
                 let path = "sized"
                 await cache.storeStat(CacheFuzz.file(size: .max), path: path, request: nil)
-                let request = SMBCacheRequestID()
+                let request = SMBCache.RequestID()
                 _ = await cache.retrieveBlock(path: path, offset: .max - 8, upTo: 16, request: request)
                 await cache.storeBlock(
                     Data(repeating: 1, count: 16),
@@ -217,7 +217,7 @@ struct ReferenceCacheByteEdgeTests {
         #expect(await cache.trackedPaths == [path])
         #expect(await cache.storedByteCount == 0)
 
-        let request = SMBCacheRequestID()
+        let request = SMBCache.RequestID()
         #expect(await cache.retrieveBlock(path: path, offset: 0, upTo: 0, request: request) == nil)
         #expect(await cache.requests.count == 0)
 
@@ -350,7 +350,7 @@ struct ReferenceCacheBudgetTests {
         #expect(await cache.cachedRanges(path: "c") == [0 ..< 30])
         #expect(await CacheFuzz.cachedStat(cache, path: "a") != nil)
 
-        let inFlight = SMBCacheRequestID()
+        let inFlight = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: "c", offset: 30, upTo: 10, request: inFlight)
         await cache.relieveMemoryPressure(critical: true)
         #expect(await cache.storedByteCount == 0)
@@ -372,7 +372,7 @@ struct ReferenceCacheBudgetTests {
         await CacheFuzz.cacheFile(cache, path: "f", contents: CacheFuzz.bytes(40))
         await cache.storeStat(CacheFuzz.file(size: 100), path: "f", request: nil)
 
-        let inFlight = SMBCacheRequestID()
+        let inFlight = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: "f", offset: 50, upTo: 10, request: inFlight)
 
         await cache.removeAll()
@@ -405,7 +405,7 @@ struct ReferenceCacheLateStoreTests {
         let path = "f"
         await CacheFuzz.stat(cache, CacheFuzz.file(size: 100), path: path)
 
-        let stale = SMBCacheRequestID()
+        let stale = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: path, offset: 0, upTo: 50, request: stale)
 
         switch change {
@@ -434,7 +434,7 @@ struct ReferenceCacheLateStoreTests {
         await CacheFuzz.stat(cache, CacheFuzz.file(size: 100), path: "a")
         await CacheFuzz.download(cache, CacheFuzz.bytes(60), path: "a")
 
-        let request = SMBCacheRequestID()
+        let request = SMBCache.RequestID()
         #expect(await cache.retrieveBlock(path: "a", offset: 60, upTo: 20, request: request) == nil)
         await CacheFuzz.cacheFile(cache, path: "b", contents: CacheFuzz.bytes(60))
         #expect(await cache.cachedRanges(path: "a") == [])
@@ -457,10 +457,10 @@ struct ReferenceCacheLateStoreTests {
         let path = "f"
         await CacheFuzz.stat(cache, CacheFuzz.file(size: 100), path: path)
 
-        let before = SMBCacheRequestID()
+        let before = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: path, offset: 0, upTo: 10, request: before)
         await CacheFuzz.upload(cache, CacheFuzz.bytes(5, from: 200), path: path, offset: 50)
-        let after = SMBCacheRequestID()
+        let after = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: path, offset: 10, upTo: 10, request: after)
 
         // The later read's bytes arrive first.
@@ -479,7 +479,7 @@ struct ReferenceCacheLateStoreTests {
         await CacheFuzz.stat(cache, CacheFuzz.file(size: 100), path: path)
         await CacheFuzz.download(cache, CacheFuzz.bytes(30), path: path)
 
-        let request = SMBCacheRequestID()
+        let request = SMBCache.RequestID()
         let answer = await cache.retrieveBlock(path: path, offset: 10, upTo: 60, request: request)
         #expect(answer == CacheFuzz.bytes(20, from: 10))
         await cache.storeBlock(
@@ -499,7 +499,7 @@ struct ReferenceCacheLateStoreTests {
     func statsAroundChangesNearby() async {
         let cache = CacheFuzz.makeCache(metadata: .answer(for: 60, includingMissing: false))
 
-        let besideChange = SMBCacheRequestID()
+        let besideChange = SMBCache.RequestID()
         _ = await cache.retrieveStat(path: "d/file", request: besideChange)
         await cache.invalidate(path: "d/other")
         await cache.storeStat(CacheFuzz.file(size: 1), path: "d/file", request: besideChange)
@@ -507,7 +507,7 @@ struct ReferenceCacheLateStoreTests {
         #expect(await CacheFuzz.cachedStat(cache, path: "d/file") != nil)
 
         // A directory's own times change with what is created or removed in it.
-        let aboveChange = SMBCacheRequestID()
+        let aboveChange = SMBCache.RequestID()
         _ = await cache.retrieveStat(path: "e", request: aboveChange)
         await cache.invalidate(path: "e/sub/deep")
         await cache.storeStat(CacheFuzz.directory(), path: "e", request: aboveChange)
@@ -515,7 +515,7 @@ struct ReferenceCacheLateStoreTests {
         #expect(await CacheFuzz.cachedStat(cache, path: "e") == nil)
 
         // And a change to a directory reaches everything under it.
-        let belowChange = SMBCacheRequestID()
+        let belowChange = SMBCache.RequestID()
         _ = await cache.retrieveStat(path: "g/sub/file", request: belowChange)
         await cache.didRename(from: "g", to: "h")
         await cache.storeStat(CacheFuzz.file(size: 1), path: "g/sub/file", request: belowChange)
@@ -523,7 +523,7 @@ struct ReferenceCacheLateStoreTests {
         #expect(await CacheFuzz.cachedStat(cache, path: "g/sub/file") == nil)
 
         // A change under another spelling of the path counts too.
-        let otherSpelling = SMBCacheRequestID()
+        let otherSpelling = SMBCache.RequestID()
         _ = await cache.retrieveStat(path: "k/File", request: otherSpelling)
         await cache.invalidate(path: "K/FILE")
         await cache.storeStat(CacheFuzz.file(size: 1), path: "k/File", request: otherSpelling)
@@ -623,7 +623,7 @@ struct ReferenceCacheVersionEdgeTests {
         await CacheFuzz.upload(cache, Data(repeating: 0xEE, count: 10), path: "x", offset: 40)
         await cache.didAppend(path: "x", byteCount: 25)
 
-        let inFlight = SMBCacheRequestID()
+        let inFlight = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: "x", offset: 100, upTo: 25, request: inFlight)
         await cache.didRename(from: "x", to: "y")
 

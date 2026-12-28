@@ -13,7 +13,7 @@ public extension SMBClient {
     /// - Parameters:
     ///   - data: The bytes to write.
     ///   - path: The path to write, relative to the share root.
-    ///   - flags: How to open the file. They must include ``SMBOpenFlags/write``.
+    ///   - flags: How to open the file. They must include ``SMBFile/OpenFlags/write``.
     ///   - blockSize: The preferred write block size. Values above the server maximum are clamped automatically. Zero
     /// stops the process.
     /// - Throws: ``SMBMisuseError/clientUsedAfterClosing``, ``SMBFileTransferErrors``, ``SMBError``, or
@@ -21,7 +21,7 @@ public extension SMBClient {
     func dumpToFile(
         _ data: Data,
         path: String,
-        flags: SMBOpenFlags = [.write, .create, .truncate],
+        flags: SMBFile.OpenFlags = [.write, .create, .truncate],
         blockSize: FileSize? = nil
     ) async throws {
         if let blockSize {
@@ -48,14 +48,14 @@ public extension SMBClient {
     ///   - recursive: Whether to include descendants of subdirectories.
     /// - Returns: The directory entries, excluding `.` and `..`.
     /// - Throws: ``SMBMisuseError/clientUsedAfterClosing``, ``SMBError``, or `CancellationError`.
-    func listDirectory(path: String = "", recursive: Bool = false) async throws -> [SMBDirectoryEntry] {
+    func listDirectory(path: String = "", recursive: Bool = false) async throws -> [SMBDirectory.Entry] {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: "SMBClient.listDirectory", allowRoot: true)
             let direct = try await listSingleDirectory(path: path)
             guard recursive else {
                 return direct
             }
-            var result: [SMBDirectoryEntry] = []
+            var result: [SMBDirectory.Entry] = []
             result.reserveCapacity(direct.count)
             for entry in direct {
                 try Task.checkCancellation()
@@ -91,7 +91,7 @@ public extension SMBClient {
     /// - Throws: ``SMBMisuseError/clientUsedAfterClosing``, ``SMBError``, with
     /// ``SMBError/InvalidArgumentReason/invalidPattern(_:)`` for a pattern that no name could match, or
     /// `CancellationError`.
-    func listDirectory(path: String = "", matching pattern: String) async throws -> [SMBDirectoryEntry] {
+    func listDirectory(path: String = "", matching pattern: String) async throws -> [SMBDirectory.Entry] {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: "SMBClient.listDirectory", allowRoot: true)
             try SMBPathValidation.validatePattern(pattern, operation: "SMBClient.listDirectory")
@@ -100,8 +100,8 @@ public extension SMBClient {
     }
 
     /// Lists the direct entries of one validated directory on the server, excluding `.` and `..`.
-    private func listOnServer(path: String, matching pattern: String = "*") async throws -> [SMBDirectoryEntry] {
-        func listLargeDirectory() async throws -> [SMBDirectoryEntry] {
+    private func listOnServer(path: String, matching pattern: String = "*") async throws -> [SMBDirectory.Entry] {
+        func listLargeDirectory() async throws -> [SMBDirectory.Entry] {
             let directory = try await openDirectory(path: path, matching: pattern)
             defer { await directory.close() }
             return try await directory.readAll()
@@ -113,7 +113,7 @@ public extension SMBClient {
             path: path,
             pattern: pattern
         ) {
-            entries.map { SMBDirectoryEntry($0, inDirectory: path) }
+            entries.map { SMBDirectory.Entry($0, inDirectory: path) }
         }
         else {
             try await listLargeDirectory()
@@ -122,7 +122,7 @@ public extension SMBClient {
     }
 
     /// Lists the direct entries of one validated directory, excluding `.` and `..`, consulting and updating the cache.
-    private func listSingleDirectory(path: String) async throws -> [SMBDirectoryEntry] {
+    private func listSingleDirectory(path: String) async throws -> [SMBDirectory.Entry] {
         guard let cache else {
             return try await listOnServer(path: path)
         }
@@ -196,7 +196,7 @@ public extension SMBClient {
     /// - Throws: ``SMBFileTransferErrors``, ``SMBError``, ``SMBMisuseError/clientUsedAfterClosing``, or
     /// `CancellationError`.
     func copyFile(from sourcePath: String, to destinationPath: String, overwrite: Bool = false) async throws {
-        let progress: SMBTransferProgress = { _, _, _, _ in true }
+        let progress: TransferProgress = { _, _, _, _ in true }
         try await copyFile(from: sourcePath, to: destinationPath, overwrite: overwrite, continuation: progress)
     }
 
@@ -212,14 +212,14 @@ public extension SMBClient {
     ///   - sourcePath: The source file path, relative to the share root.
     ///   - destinationPath: The destination file path, relative to the share root.
     ///   - overwrite: A Boolean value indicating whether to replace an existing destination file.
-    ///   - continuation: A progress closure; see ``SMBTransferProgress``. The total is the size of the source.
+    ///   - continuation: A progress closure; see ``SMBClient/TransferProgress``. The total is the size of the source.
     /// - Throws: ``SMBFileTransferErrors``, ``SMBError``, ``SMBMisuseError/clientUsedAfterClosing``, or
     /// `CancellationError`.
     func copyFile(
         from sourcePath: String,
         to destinationPath: String,
         overwrite: Bool = false,
-        continuation: @escaping SMBTransferProgress
+        continuation: @escaping TransferProgress
     ) async throws {
         try await self.withOperation {
             let sourcePath = try self.validatePath(sourcePath, operation: "SMBClient.copyFile")

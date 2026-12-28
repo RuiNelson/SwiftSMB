@@ -5,7 +5,7 @@ import Testing
 /// A cache that records every call, and answers only with what a test gave it.
 actor RecordingCache: SMBBlockLevelReadCache {
     enum Event: Equatable, CustomStringConvertible {
-        case storeBlock(path: String, offset: UInt64, data: Data, source: SMBCacheBlockSource)
+        case storeBlock(path: String, offset: UInt64, data: Data, source: SMBCache.BlockSource)
         case retrieveBlock(path: String, offset: FileOffset, upTo: FileSize)
         case storeStat(path: String, size: UInt64?)
         case storeDirectoryListing(path: String, names: Set<String>)
@@ -67,17 +67,17 @@ actor RecordingCache: SMBBlockLevelReadCache {
 
     /// A call that carries a request identifier.
     enum RequestCall: Equatable {
-        case lookup(SMBCacheRequestID)
-        case begin(SMBCacheRequestID)
-        case store(SMBCacheRequestID?)
-        case end(SMBCacheRequestID)
+        case lookup(SMBCache.RequestID)
+        case begin(SMBCache.RequestID)
+        case store(SMBCache.RequestID?)
+        case end(SMBCache.RequestID)
     }
 
     private(set) var events: [Event] = []
     private(set) var requestCalls: [RequestCall] = []
     private var blocks: [String: (offset: UInt64, data: Data)] = [:]
-    private var stats: [String: SMBCachedStat] = [:]
-    private var listings: [String: [SMBDirectoryEntry]] = [:]
+    private var stats: [String: SMBCache.CachedStat] = [:]
+    private var listings: [String: [SMBDirectory.Entry]] = [:]
 
     /// Whether the next store is held on its way in, before it is recorded.
     private var holdsNextStore = false
@@ -91,11 +91,11 @@ actor RecordingCache: SMBBlockLevelReadCache {
         blocks[path] = (offset, data)
     }
 
-    func answerStat(_ answer: SMBCachedStat?, path: String) {
+    func answerStat(_ answer: SMBCache.CachedStat?, path: String) {
         stats[path] = answer
     }
 
-    func answerListing(_ entries: [SMBDirectoryEntry]?, path: String) {
+    func answerListing(_ entries: [SMBDirectory.Entry]?, path: String) {
         listings[path] = entries
     }
 
@@ -142,8 +142,8 @@ actor RecordingCache: SMBBlockLevelReadCache {
     /// What breaks the request contract in the calls so far: a store for a request without a lookup or after its end, a
     /// request ended twice or without a lookup, and requests never ended.
     func requestContractViolations() -> [String] {
-        var open = Set<SMBCacheRequestID>()
-        var ended = Set<SMBCacheRequestID>()
+        var open = Set<SMBCache.RequestID>()
+        var ended = Set<SMBCache.RequestID>()
         var violations: [String] = []
 
         for (index, call) in requestCalls.enumerated() {
@@ -183,15 +183,15 @@ actor RecordingCache: SMBBlockLevelReadCache {
         _ data: Data,
         path: String,
         offset: UInt64,
-        source: SMBCacheBlockSource,
-        request: SMBCacheRequestID?
+        source: SMBCache.BlockSource,
+        request: SMBCache.RequestID?
     ) async {
         await holdIfAsked()
         events.append(.storeBlock(path: path, offset: offset, data: data, source: source))
         requestCalls.append(.store(request))
     }
 
-    func retrieveBlock(path: String, offset: FileOffset, upTo: FileSize, request: SMBCacheRequestID) -> Data? {
+    func retrieveBlock(path: String, offset: FileOffset, upTo: FileSize, request: SMBCache.RequestID) -> Data? {
         events.append(.retrieveBlock(path: path, offset: offset, upTo: upTo))
         requestCalls.append(.lookup(request))
         guard let block = blocks[path], block.offset == offset else {
@@ -200,34 +200,34 @@ actor RecordingCache: SMBBlockLevelReadCache {
         return block.data
     }
 
-    func storeStat(_ result: SMBStat?, path: String, request: SMBCacheRequestID) async {
+    func storeStat(_ result: SMBStat?, path: String, request: SMBCache.RequestID) async {
         await holdIfAsked()
         events.append(.storeStat(path: path, size: result?.size))
         requestCalls.append(.store(request))
     }
 
-    func storeDirectoryListing(_ entries: [SMBDirectoryEntry], path: String, request: SMBCacheRequestID) {
+    func storeDirectoryListing(_ entries: [SMBDirectory.Entry], path: String, request: SMBCache.RequestID) {
         events.append(.storeDirectoryListing(path: path, names: Set(entries.map(\.name))))
         requestCalls.append(.store(request))
     }
 
-    func retrieveStat(path: String, request: SMBCacheRequestID) -> SMBCachedStat? {
+    func retrieveStat(path: String, request: SMBCache.RequestID) -> SMBCache.CachedStat? {
         events.append(.retrieveStat(path: path))
         requestCalls.append(.lookup(request))
         return stats[path]
     }
 
-    func retrieveDirectoryListing(path: String, request: SMBCacheRequestID) -> [SMBDirectoryEntry]? {
+    func retrieveDirectoryListing(path: String, request: SMBCache.RequestID) -> [SMBDirectory.Entry]? {
         events.append(.retrieveDirectoryListing(path: path))
         requestCalls.append(.lookup(request))
         return listings[path]
     }
 
-    func beginRequest(_ request: SMBCacheRequestID) {
+    func beginRequest(_ request: SMBCache.RequestID) {
         requestCalls.append(.begin(request))
     }
 
-    func requestEnded(_ request: SMBCacheRequestID) {
+    func requestEnded(_ request: SMBCache.RequestID) {
         requestCalls.append(.end(request))
     }
 

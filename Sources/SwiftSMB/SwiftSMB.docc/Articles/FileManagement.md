@@ -31,7 +31,9 @@ try await connection.createDirectory(path: "Backups")
 
 ## Listing directories
 
-``SMBClient/listDirectory(path:recursive:)`` returns the entries inside a directory, excluding `.` and `..`. Pass `recursive: true` to walk subdirectories depth-first. Each ``SMBDirectoryEntry`` carries both its `name` and its share-relative `path`:
+``SMBClient/listDirectory(path:recursive:)`` returns the entries inside a directory, excluding `.` and `..`. Pass
+`recursive: true` to walk subdirectories depth-first. Each ``SMBDirectory/Entry`` carries both its `name` and its
+share-relative `path`:
 
 ```swift
 let entries = try await connection.listDirectory(path: "Anna/Inbox")
@@ -130,9 +132,9 @@ try await connection.copyFile(from: "Videos/trip.mov", to: "Backups/trip.mov") {
 }
 ```
 
-The closure is an ``SMBTransferProgress``, like the one uploads and downloads take, and it may be `async`. Returning
-`false` stops the copy, which throws ``SMBFileTransferErrors/transferCancelled``; the destination is removed if the copy
-created it. Cancelling the task
+The closure is an ``SMBClient/TransferProgress``, like the one uploads and downloads take, and it may be `async`.
+Returning `false` stops the copy, which throws ``SMBFileTransferErrors/transferCancelled``; the destination is removed
+if the copy created it. Cancelling the task
 stops the copy between requests and throws `CancellationError`, with the same cleanup.
 
 A lost connection, or a `close()` while the copy runs, can leave a partially written destination behind, since
@@ -158,9 +160,9 @@ compared first, so files of different sizes are never read.
 
 The files are divided into equal blocks of at most `maximumBlockSize` bytes (1 MiB by default). To check large files
 quickly, pass a `minimumCoverage` below `1.0`: the comparison stops once that fraction of the bytes matched, and `true`
-then only vouches for the blocks it read. The default ``SMBFileCompareScan/bisection`` order reads the first block, then
-the last, then the middle of each remaining gap, so a partial comparison spreads evenly over the file and catches
-truncated or interrupted copies first:
+then only vouches for the blocks it read. The default ``SMBClient/FileCompareScan/bisection`` order reads the first
+block, then the last, then the middle of each remaining gap, so a partial comparison spreads evenly over the file and
+catches truncated or interrupted copies first:
 
 ```swift
 // Spot-check a quarter of a large video

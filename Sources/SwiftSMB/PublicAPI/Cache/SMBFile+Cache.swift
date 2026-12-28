@@ -314,8 +314,8 @@ extension SMBFile {
 
         // The final stat of a written file is a request of its own, so the cache can refuse it if anything changed at
         // the file's path since it began.
-        let request: SMBCacheRequestID? = if isCacheable, cache != nil, wroteToFile, changeSnapshot != nil {
-            SMBCacheRequestID()
+        let request: SMBCache.RequestID? = if isCacheable, cache != nil, wroteToFile, changeSnapshot != nil {
+            SMBCache.RequestID()
         }
         else {
             nil

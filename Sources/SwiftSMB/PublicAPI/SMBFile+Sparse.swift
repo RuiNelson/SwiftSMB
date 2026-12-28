@@ -4,7 +4,7 @@ public extension SMBFile {
     /// Marks the file as sparse, or as not sparse.
     ///
     /// The server keeps no space for the parts of a sparse file that were never written, or that ``zero(_:)`` cleared.
-    /// They read as zeros. A file that is sparse has the attribute ``SMBFileAttributes/sparseFile``.
+    /// They read as zeros. A file that is sparse has the attribute ``SMBStat/Attributes/sparseFile``.
     ///
     /// The file must be open for writing, on a file system with ``SMBFilesystemStat/Flags/sparseFiles``.
     ///

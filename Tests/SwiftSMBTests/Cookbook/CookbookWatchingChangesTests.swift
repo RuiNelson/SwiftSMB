@@ -57,7 +57,7 @@ struct CookbookWatchingChangesTests {
         let watcher = try await connection.watchDirectory(path: root)
         watcher.cancel()
 
-        var rescanned: [SMBDirectoryEntry]?
+        var rescanned: [SMBDirectory.Entry]?
         do {
             for try await changes in watcher {
                 print(changes)

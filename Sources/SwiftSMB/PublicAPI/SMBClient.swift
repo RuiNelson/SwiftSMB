@@ -405,8 +405,8 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// is attached, opening a file for reading also stats it, one more round trip, so the cache can tell whether
     /// the blocks it holds belong to the file now at `path`.
     ///
-    /// A named stream is always read from the server, and so is a file opened with ``SMBFileSharing/delete``, which can
-    /// leave `path` while it is open.
+    /// A named stream is always read from the server, and so is a file opened with ``SMBFile/Sharing/delete``, which
+    /// can leave `path` while it is open.
     ///
     /// - Parameters:
     ///   - flags: What to open the file for, and whether to create or truncate it.
@@ -415,16 +415,16 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// does not exist creates the file too, and truncating a stream leaves the rest of the file as it is.
     ///   - sharing: What others may do with the file while it is open. By default they may read and write it, but not
     /// rename or delete it.
-    ///   - opLock: The opportunistic lock level to request, or ``SMBOpLock/none`` for no oplock.
+    ///   - opLock: The opportunistic lock level to request, or ``SMBFile/OpLock/none`` for no oplock.
     /// - Returns: An open file handle.
     /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError`` if the file
     /// cannot be opened, with ``SMBStatus/sharingViolation`` when it is open elsewhere in a way that conflicts.
     public func openFile(
-        _ flags: SMBOpenFlags,
+        _ flags: SMBFile.OpenFlags,
         path: String,
         stream: String? = nil,
-        sharing: SMBFileSharing = [.read, .write],
-        opLock: SMBOpLock = .none
+        sharing: SMBFile.Sharing = [.read, .write],
+        opLock: SMBFile.OpLock = .none
     ) async throws -> SMBFile {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: "SMBClient.openFile")
@@ -515,7 +515,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     ///
     /// A break that arrives before the state is registered names no open file yet, and is acknowledged right away.
     private func opLockBreakState(
-        for opLock: SMBOpLock,
+        for opLock: SMBFile.OpLock,
         leaseKey: Data?,
         handle: Bridge.FileHandle,
         context: Bridge.Context
@@ -884,12 +884,12 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// - Returns: The streams, none if the item has no more than its contents.
     /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError`` if the item
     /// does not exist.
-    public func streams(path: String) async throws -> [SMBStream] {
+    public func streams(path: String) async throws -> [SMBFile.NamedStream] {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: "SMBClient.streams", allowRoot: true)
             let context = try requireContext()
             return try await Bridge.namedStreams(context: context, path: path).map {
-                SMBStream(name: $0.name, size: $0.size)
+                SMBFile.NamedStream(name: $0.name, size: $0.size)
             }
         }
     }
@@ -956,11 +956,11 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// - Parameter path: The path to the file or directory, relative to the share root.
     /// - Returns: The current file attributes.
     /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError``.
-    public func attributes(path: String) async throws -> SMBFileAttributes {
+    public func attributes(path: String) async throws -> SMBStat.Attributes {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: "SMBClient.attributes", allowRoot: true)
             let context = try requireContext()
-            return try await SMBFileAttributes(rawValue: Bridge.fileAttributes(context: context, path: path).rawValue)
+            return try await SMBStat.Attributes(rawValue: Bridge.fileAttributes(context: context, path: path).rawValue)
         }
     }
 
@@ -975,7 +975,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError``.
     public func changeAttributes(
         path: String,
-        _ change: (SMBFileAttributes) -> SMBFileAttributes
+        _ change: (SMBStat.Attributes) -> SMBStat.Attributes
     ) async throws {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: "SMBClient.changeAttributes")
@@ -989,7 +989,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
                     context: context,
                     path: path,
                     fileAttributes: Bridge
-                        .FileAttributes(rawValue: new.isEmpty ? SMBFileAttributes.normal.rawValue : new.rawValue)
+                        .FileAttributes(rawValue: new.isEmpty ? SMBStat.Attributes.normal.rawValue : new.rawValue)
                 )
             }
         }

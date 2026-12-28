@@ -1,6 +1,6 @@
 import Foundation
 
-public extension SMBOpLock {
+public extension SMBFile.OpLock {
     /// A break of the oplock or lease a file was opened with.
     ///
     /// The server breaks an oplock or a lease when another client opens the file in a way that conflicts with what this
@@ -12,8 +12,8 @@ public extension SMBOpLock {
             /// The lease's caching state is lowered from `from` to `to`.
             case lease(from: LeaseState, to: LeaseState)
 
-            /// The oplock is lowered to `to`, either ``SMBOpLock/levelII`` or ``SMBOpLock/none``.
-            case opLock(to: SMBOpLock)
+            /// The oplock is lowered to `to`, either ``SMBFile/OpLock/levelII`` or ``SMBFile/OpLock/none``.
+            case opLock(to: SMBFile.OpLock)
         }
 
         /// What the break changes.
@@ -51,8 +51,8 @@ public extension SMBOpLock {
     /// acknowledges it with the state the server asked for.
     ///
     /// Iteration ends normally when the file is closed or the connection is disconnected, and by throwing when the
-    /// connection fails. A file opened with ``SMBOpLock/none`` has no breaks: its sequence is empty. Iterate it from
-    /// one task at a time.
+    /// connection fails. A file opened with ``SMBFile/OpLock/none`` has no breaks: its sequence is empty. Iterate it
+    /// from one task at a time.
     final class BreakSequence: AsyncSequence, Sendable {
         public typealias Element = Break
 
@@ -93,14 +93,14 @@ public extension SMBOpLock {
 
 public extension SMBFile {
     /// The oplock and lease breaks the server sends for this file.
-    var opLockBreaks: SMBOpLock.BreakSequence {
+    var opLockBreaks: OpLock.BreakSequence {
         if let opLockBreakState {
-            return SMBOpLock.BreakSequence(file: self, stream: opLockBreakState.stream)
+            return OpLock.BreakSequence(file: self, stream: opLockBreakState.stream)
         }
         return .init(file: self, stream: AsyncThrowingStream { $0.finish() })
     }
 
-    /// Acknowledges the lease break that ``SMBOpLock/Break/requiresAcknowledgement``.
+    /// Acknowledges the lease break that ``SMBFile/OpLock/Break/requiresAcknowledgement``.
     ///
     /// Call it once the data cached under the old state has been written back or dropped. Doing nothing when no break
     /// waits for an acknowledgement, it is safe to call more than once.
@@ -110,7 +110,7 @@ public extension SMBFile {
     /// - Throws: ``SMBError`` if `state` has caching the break took away, or the server refuses the acknowledgement,
     /// for example because its break timeout expired first; ``SMBMisuseError/clientUsedAfterClosing`` if the connection
     /// is closed.
-    func acknowledgeOpLockBreak(keeping state: SMBOpLock.LeaseState? = nil) async throws {
+    func acknowledgeOpLockBreak(keeping state: OpLock.LeaseState? = nil) async throws {
         try await connection.withOperation {
             let context = try connection.requireContext()
             guard let opLockBreakState, let pending = opLockBreakState.takePendingAcknowledgement() else { return }
@@ -138,10 +138,11 @@ enum SMBOpLockBreakTarget: Hashable, Sendable {
 /// A lease break waiting for ``SMBFile/acknowledgeOpLockBreak(keeping:)``.
 struct SMBPendingLeaseAcknowledgement: Sendable {
     let key: Bridge.LeaseKey
-    let newState: SMBOpLock.LeaseState
+    let newState: SMBFile.OpLock.LeaseState
 }
 
-/// Keeps one iteration of ``SMBOpLock/BreakSequence`` listening. Ending the iteration, also with `break`, releases it.
+/// Keeps one iteration of ``SMBFile/OpLock/BreakSequence`` listening. Ending the iteration, also with `break`, releases
+/// it.
 final class SMBOpLockBreakListener: Sendable {
     private let state: SMBOpLockBreakState
 
@@ -164,8 +165,8 @@ final class SMBOpLockBreakState: Sendable {
     }
 
     let target: SMBOpLockBreakTarget
-    let stream: AsyncThrowingStream<SMBOpLock.Break, any Swift.Error>
-    private let continuation: AsyncThrowingStream<SMBOpLock.Break, any Swift.Error>.Continuation
+    let stream: AsyncThrowingStream<SMBFile.OpLock.Break, any Swift.Error>
+    private let continuation: AsyncThrowingStream<SMBFile.OpLock.Break, any Swift.Error>.Continuation
     private let context: Bridge.Context
     private let router: SMBOpLockBreakRouter
     private let protectedState = Protected(State(), label: "com.ruinelson.SwiftSMB.SMBFile.opLockBreaks")
@@ -183,19 +184,19 @@ final class SMBOpLockBreakState: Sendable {
             guard !state.isFinished else { return .acknowledgeNow }
             switch opLockBreak {
             case let .lease(key, currentState, newState, _, requiresAcknowledgement):
-                let newState = SMBOpLock.LeaseState(rawValue: newState.rawValue)
+                let newState = SMBFile.OpLock.LeaseState(rawValue: newState.rawValue)
                 let waits = requiresAcknowledgement && state.listenerCount > 0
                 if waits {
                     state.pendingAcknowledgement = SMBPendingLeaseAcknowledgement(key: key, newState: newState)
                 }
-                continuation.yield(SMBOpLock.Break(
-                    change: .lease(from: SMBOpLock.LeaseState(rawValue: currentState.rawValue), to: newState),
+                continuation.yield(SMBFile.OpLock.Break(
+                    change: .lease(from: SMBFile.OpLock.LeaseState(rawValue: currentState.rawValue), to: newState),
                     requiresAcknowledgement: waits
                 ))
                 return waits ? .acknowledgeLater : .acknowledgeNow
 
             case let .opLock(_, newLevel):
-                continuation.yield(SMBOpLock.Break(
+                continuation.yield(SMBFile.OpLock.Break(
                     change: .opLock(to: newLevel == .levelII ? .levelII : .none),
                     requiresAcknowledgement: false
                 ))

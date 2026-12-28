@@ -19,13 +19,13 @@ public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
     /// Moves the current file offset.
     ///
     /// The offset is added to `origin`, so it only moves forward from there. To move backwards, compute the position
-    /// and seek to it from ``SMBSeekOrigin/start``.
+    /// and seek to it from ``SMBFile/SeekOrigin/start``.
     ///
     /// - Parameters:
     ///   - offset: The number of bytes past `origin` to move to.
     ///   - origin: The origin from which `offset` is interpreted.
     /// - Returns: The resulting absolute file offset.
-    @discardableResult func seek(offset: FileOffset, from origin: SMBSeekOrigin) async throws -> FileOffset
+    @discardableResult func seek(offset: FileOffset, from origin: SMBFile.SeekOrigin) async throws -> FileOffset
 
     /// Reads up to `upTo` bytes from the current file offset, and moves the offset past them.
     ///
@@ -115,7 +115,7 @@ public protocol SMBFileProtocol: Identifiable, Sendable, AnyObject {
     ///   - mode: Whether the lock is shared or exclusive.
     ///   - nonBlocking: Whether to fail at once when the lock conflicts with another, instead of waiting.
     ///   - range: The byte range to lock, or `nil` for the whole file.
-    func lock(_ mode: SMBLockMode, nonBlocking: Bool, range: Range<FileOffset>?) async throws
+    func lock(_ mode: SMBFile.LockMode, nonBlocking: Bool, range: Range<FileOffset>?) async throws
 
     /// Releases a byte-range lock. The range must be exactly the one locked.
     ///
@@ -155,7 +155,7 @@ public extension SMBFileProtocol {
     }
 
     /// Locks the whole file.
-    func lock(_ mode: SMBLockMode, nonBlocking: Bool) async throws {
+    func lock(_ mode: SMBFile.LockMode, nonBlocking: Bool) async throws {
         try await lock(mode, nonBlocking: nonBlocking, range: nil)
     }
 

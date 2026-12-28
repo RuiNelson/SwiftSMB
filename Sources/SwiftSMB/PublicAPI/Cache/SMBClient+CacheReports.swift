@@ -15,9 +15,9 @@ extension SMBClient {
     /// - Throws: What `body` throws.
     nonisolated(nonsending) func withCacheRequest<R>(
         on cache: any SMBBlockLevelReadCache,
-        _ body: (SMBCacheRequestID) async throws -> R
+        _ body: (SMBCache.RequestID) async throws -> R
     ) async throws -> R {
-        let request = SMBCacheRequestID()
+        let request = SMBCache.RequestID()
         let result: R
         do {
             result = try await body(request)

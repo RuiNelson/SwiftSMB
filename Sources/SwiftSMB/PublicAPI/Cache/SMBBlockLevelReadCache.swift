@@ -69,10 +69,10 @@ import Foundation
 ///
 /// SwiftSMB opens files without delete sharing by default, so servers normally refuse to rename or delete a file that
 /// is open, or a directory above it. The connection does not rely on that for the changes it makes itself. A file
-/// opened with ``SMBFileSharing/delete`` can also be renamed or replaced by others, which the connection does not learn
-/// about, so it neither asks the cache about such a file nor hands over anything about it. The same goes for a file
-/// opened on a named stream, whose bytes are not the contents of the file. A change through either is reported with
-/// ``invalidate(path:)``.
+/// opened with ``SMBFile/Sharing/delete`` can also be renamed or replaced by others, which the connection does not
+/// learn about, so it neither asks the cache about such a file nor hands over anything about it. The same goes for a
+/// file opened on a named stream, whose bytes are not the contents of the file. A change through either is reported
+/// with ``invalidate(path:)``.
 ///
 /// ## Changes
 ///
@@ -96,7 +96,7 @@ public protocol SMBBlockLevelReadCache: Sendable {
     /// Written bytes come without a request, once the server has acknowledged them, including the acknowledged part
     /// of a write that fails or is cancelled. Such a write may have sent bytes the server has not acknowledged, so
     /// the connection first calls ``invalidate(path:)``. Bytes written with
-    /// ``SMBFile/write(_:blockSize:)`` to a file opened with ``SMBOpenFlags/append`` are not
+    /// ``SMBFile/write(_:blockSize:)`` to a file opened with ``SMBFile/OpenFlags/append`` are not
     /// handed over, since the server decides where they land; the connection reports them with
     /// ``didAppend(path:byteCount:)``.
     ///
@@ -110,8 +110,8 @@ public protocol SMBBlockLevelReadCache: Sendable {
         _ data: Data,
         path: String,
         offset: FileOffset,
-        source: SMBCacheBlockSource,
-        request: SMBCacheRequestID?
+        source: SMBCache.BlockSource,
+        request: SMBCache.RequestID?
     ) async
 
     /// Returns cached bytes of the file at `path` starting exactly at `offset`, or `nil` to have the connection
@@ -119,7 +119,7 @@ public protocol SMBBlockLevelReadCache: Sendable {
     ///
     /// The cache may return fewer than `upTo` bytes, and the connection reads the rest from the server, then hands
     /// them over with ``storeBlock(_:path:offset:source:request:)`` under the same `request`. Bytes past `upTo` are
-    /// ignored. The connection asks only for files it opened with ``SMBOpenFlags/read``.
+    /// ignored. The connection asks only for files it opened with ``SMBFile/OpenFlags/read``.
     ///
     /// - Parameters:
     ///   - path: Share-relative path of the file.
@@ -127,7 +127,7 @@ public protocol SMBBlockLevelReadCache: Sendable {
     ///   - upTo: Most bytes wanted, never more than `Int.max`.
     ///   - request: The request this lookup starts.
     /// - Returns: Bytes starting at `offset`, or `nil`.
-    func retrieveBlock(path: String, offset: FileOffset, upTo: FileSize, request: SMBCacheRequestID) async -> Data?
+    func retrieveBlock(path: String, offset: FileOffset, upTo: FileSize, request: SMBCache.RequestID) async -> Data?
 
     // MARK: Metadata
 
@@ -137,7 +137,7 @@ public protocol SMBBlockLevelReadCache: Sendable {
     /// ``SMBClient/stat(path:)``, ``SMBClient/statFile(path:)``, or ``SMBClient/statDirectory(path:)``, comes with that
     /// request. A stat of a
     /// file the connection has open comes with the request ``beginRequest(_:)`` started before the connection asked
-    /// the server: the connection makes one when it opens a file with ``SMBOpenFlags/read``, and for every
+    /// the server: the connection makes one when it opens a file with ``SMBFile/OpenFlags/read``, and for every
     /// ``SMBFile/stat``. Before closing a file it wrote to, the
     /// connection stats it that way and reports the result here, describing the file the written blocks belong to;
     /// when that stat is skipped, because the connection is closed, or fails, it calls ``invalidate(path:)``
@@ -149,7 +149,7 @@ public protocol SMBBlockLevelReadCache: Sendable {
     ///   - result: Metadata of the entry, or `nil` when nothing exists at `path`.
     ///   - path: Share-relative path that was stat'ed.
     ///   - request: The request the stat answers.
-    func storeStat(_ result: SMBStat?, path: String, request: SMBCacheRequestID) async
+    func storeStat(_ result: SMBStat?, path: String, request: SMBCache.RequestID) async
 
     /// Hands over the entries of a directory listing of `path`, made for ``SMBClient/listDirectory(path:recursive:)``
     /// because ``retrieveDirectoryListing(path:request:)`` did not answer.
@@ -163,7 +163,7 @@ public protocol SMBBlockLevelReadCache: Sendable {
     /// cache that answers stats from listings does not answer one from such an entry.
     ///   - path: Share-relative path of the directory.
     ///   - request: The request the listing answers.
-    func storeDirectoryListing(_ entries: [SMBDirectoryEntry], path: String, request: SMBCacheRequestID) async
+    func storeDirectoryListing(_ entries: [SMBDirectory.Entry], path: String, request: SMBCache.RequestID) async
 
     /// Answers a stat on `path` from the cache.
     ///
@@ -172,7 +172,7 @@ public protocol SMBBlockLevelReadCache: Sendable {
     ///   - request: The request this lookup starts.
     /// - Returns: The cached answer, or `nil` to have the connection ask the server and hand over its answer with
     /// ``storeStat(_:path:request:)``.
-    func retrieveStat(path: String, request: SMBCacheRequestID) async -> SMBCachedStat?
+    func retrieveStat(path: String, request: SMBCache.RequestID) async -> SMBCache.CachedStat?
 
     /// Answers a directory listing of `path` from the cache.
     ///
@@ -181,13 +181,13 @@ public protocol SMBBlockLevelReadCache: Sendable {
     ///   - request: The request this lookup starts.
     /// - Returns: The cached entries, or `nil` to have the connection ask the server and hand over its answer with
     /// ``storeDirectoryListing(_:path:request:)``.
-    func retrieveDirectoryListing(path: String, request: SMBCacheRequestID) async -> [SMBDirectoryEntry]?
+    func retrieveDirectoryListing(path: String, request: SMBCache.RequestID) async -> [SMBDirectory.Entry]?
 
     /// Starts a request that no lookup starts: the connection is about to ask the server for the metadata of a file
     /// it has open, and hands it over with ``storeStat(_:path:request:)`` under `request`.
     ///
     /// - Parameter request: The request this call starts.
-    func beginRequest(_ request: SMBCacheRequestID) async
+    func beginRequest(_ request: SMBCache.RequestID) async
 
     /// Reports that `request` is over: no store for it follows.
     ///
@@ -196,7 +196,7 @@ public protocol SMBBlockLevelReadCache: Sendable {
     /// cancelled.
     ///
     /// - Parameter request: The request that ended.
-    func requestEnded(_ request: SMBCacheRequestID) async
+    func requestEnded(_ request: SMBCache.RequestID) async
 
     // MARK: Changes
 
@@ -215,7 +215,7 @@ public protocol SMBBlockLevelReadCache: Sendable {
     func didRename(from: String, to: String) async
 
     /// Reports that the connection appended bytes to the file at `path`, which it opened with
-    /// ``SMBOpenFlags/append``.
+    /// ``SMBFile/OpenFlags/append``.
     ///
     /// The server put the bytes at the end of the file, wherever that was, so the bytes already in the file are
     /// unchanged, while its size and modification time are not. A write that fails may have appended more than
@@ -231,8 +231,8 @@ public protocol SMBBlockLevelReadCache: Sendable {
     /// Covers `path`, everything under it, and the listing of its parent directory. The connection calls this after
     /// deletes, truncations, changes of timestamps, attributes, or security descriptors, server-side copies onto
     /// `path`, directory and link creation (hard links included), and writes that fail with bytes the server has
-    /// not acknowledged, and when it opens a file with ``SMBOpenFlags/create`` or
-    /// ``SMBOpenFlags/truncate``. It calls this for those changes also when their call fails, and for both
+    /// not acknowledged, and when it opens a file with ``SMBFile/OpenFlags/create`` or
+    /// ``SMBFile/OpenFlags/truncate``. It calls this for those changes also when their call fails, and for both
     /// paths of a rename whose call fails, since the server may have applied the change anyway. It also calls this
     /// when the final stat of a written file is skipped or fails, and after a read or a report of an open file that
     /// a rename, a delete, or another change overlapped; see ``SMBBlockLevelReadCache``.

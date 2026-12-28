@@ -1,36 +1,38 @@
-/// A semantic version of the libsmb2 C library that SwiftSMB is built on.
-public struct SMBLibraryVersion: Comparable, Hashable, CustomStringConvertible, Sendable {
-    /// The major version.
-    public let major: Int
+public extension SMBClient {
+    /// A semantic version of the libsmb2 C library that SwiftSMB is built on.
+    struct LibraryVersion: Comparable, Hashable, CustomStringConvertible, Sendable {
+        /// The major version.
+        public let major: Int
 
-    /// The minor version.
-    public let minor: Int
+        /// The minor version.
+        public let minor: Int
 
-    /// The patch version.
-    public let patch: Int
+        /// The patch version.
+        public let patch: Int
 
-    /// Creates a version from its components.
-    public init(major: Int, minor: Int, patch: Int) {
-        self.major = major
-        self.minor = minor
-        self.patch = patch
-    }
+        /// Creates a version from its components.
+        public init(major: Int, minor: Int, patch: Int) {
+            self.major = major
+            self.minor = minor
+            self.patch = patch
+        }
 
-    init(_ bridgeValue: Bridge.LibraryVersion) {
-        self.init(major: Int(bridgeValue.major), minor: Int(bridgeValue.minor), patch: Int(bridgeValue.patch))
-    }
+        init(_ bridgeValue: Bridge.LibraryVersion) {
+            self.init(major: Int(bridgeValue.major), minor: Int(bridgeValue.minor), patch: Int(bridgeValue.patch))
+        }
 
-    public static func < (lhs: SMBLibraryVersion, rhs: SMBLibraryVersion) -> Bool {
-        (lhs.major, lhs.minor, lhs.patch) < (rhs.major, rhs.minor, rhs.patch)
-    }
+        public static func < (lhs: LibraryVersion, rhs: LibraryVersion) -> Bool {
+            (lhs.major, lhs.minor, lhs.patch) < (rhs.major, rhs.minor, rhs.patch)
+        }
 
-    /// The version as `major.minor.patch`.
-    public var description: String {
-        "\(major).\(minor).\(patch)"
+        /// The version as `major.minor.patch`.
+        public var description: String {
+            "\(major).\(minor).\(patch)"
+        }
     }
 }
 
 public extension SMBClient {
     /// The version of the libsmb2 library linked into this process, for diagnostics and bug reports.
-    static let libsmb2Version = SMBLibraryVersion(Bridge.libraryVersion())
+    static let libsmb2Version = LibraryVersion(Bridge.libraryVersion())
 }

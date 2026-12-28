@@ -473,7 +473,7 @@ struct ReferenceCacheSampleFuzzTests {
     func samplePlanMatchesModel(seed: UInt64) {
         var generator = SeededGenerator(seed: seed)
         let size = UInt64(generator.pick([1, 100, 16384, 16385, 50000, 200_000, 1_000_003]))
-        let scan = generator.pick([SMBFileCompareScan.startToEnd, .endToStart, .bisection])
+        let scan = generator.pick([SMBClient.FileCompareScan.startToEnd, .endToStart, .bisection])
         let grid = FileCompareGrid(size: size, maximumBlockSize: SMBReferenceCache.sampleLength)
 
         var cached: [Range<UInt64>] = []

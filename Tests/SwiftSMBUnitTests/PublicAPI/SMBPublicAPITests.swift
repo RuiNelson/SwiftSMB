@@ -169,7 +169,7 @@ struct SMBPublicAPITests {
     }
 
     @Test("public open flags compose") func publicOpenFlagsCompose() {
-        let options: SMBOpenFlags = [.create, .exclusive, .truncate]
+        let options: SMBFile.OpenFlags = [.create, .exclusive, .truncate]
 
         #expect(options.contains(.create))
         #expect(options.contains(.exclusive))
@@ -267,19 +267,19 @@ struct SMBPublicAPITests {
     }
 }
 
-@Suite("SMBLibraryVersion")
+@Suite("SMBClient.LibraryVersion")
 struct LibraryVersionTests {
     @Test("the linked libsmb2 reports the release SwiftSMB pins")
     func linkedVersion() {
-        #expect(SMBClient.libsmb2Version == SMBLibraryVersion(major: 7, minor: 0, patch: 0))
+        #expect(SMBClient.libsmb2Version == SMBClient.LibraryVersion(major: 7, minor: 0, patch: 0))
         #expect(SMBClient.libsmb2Version.description == "7.0.0")
     }
 
     @Test("versions compare component by component")
     func ordering() {
-        let v6_3_2 = SMBLibraryVersion(major: 6, minor: 3, patch: 2)
-        let v7_0_0 = SMBLibraryVersion(major: 7, minor: 0, patch: 0)
-        let v7_0_1 = SMBLibraryVersion(major: 7, minor: 0, patch: 1)
+        let v6_3_2 = SMBClient.LibraryVersion(major: 6, minor: 3, patch: 2)
+        let v7_0_0 = SMBClient.LibraryVersion(major: 7, minor: 0, patch: 0)
+        let v7_0_1 = SMBClient.LibraryVersion(major: 7, minor: 0, patch: 1)
         #expect(v6_3_2 < v7_0_0)
         #expect(v7_0_0 < v7_0_1)
         #expect(!(v7_0_1 < v7_0_0))

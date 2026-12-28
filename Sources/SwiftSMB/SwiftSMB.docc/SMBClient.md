@@ -89,6 +89,7 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 - ``copyFile(from:to:overwrite:continuation:)``
 - ``compareFiles(_:_:scan:maximumBlockSize:minimumCoverage:)``
 - ``compareFiles(local:remote:scan:maximumBlockSize:minimumCoverage:)``
+- ``FileCompareScan``
 
 ### Reading and writing whole files
 
@@ -107,7 +108,7 @@ let entries = try await connection.listDirectory(path: "Anna/Inbox")
 - ``download(from:to:resume:overwrite:atomic:bufferSize:continuation:)``
 - ``upload(from:to:length:startFromFileOffset:overwrite:atomic:makePath:bufferSize:continuation:)``
 - ``download(from:to:startFromFileOffset:bufferSize:continuation:)``
-- ``SMBTransferProgress``
+- ``TransferProgress``
 - ``SMBFileTransferErrors``
 - ``acceptedReadBlockSize``
 - ``acceptedWriteBlockSize``

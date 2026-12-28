@@ -37,7 +37,7 @@ struct SMBOpenFileTests {
     func restrictedSharing() async throws {
         try await withFile { client, other, path in
             let exclusive = try await client.openFile(.read, path: path, sharing: [])
-            for flags: SMBOpenFlags in [.read, .write] {
+            for flags: SMBFile.OpenFlags in [.read, .write] {
                 let error = await #expect(throws: SMBError.self) { try await other.openFile(flags, path: path) }
                 #expect(error?.ntStatus == .sharingViolation)
             }
@@ -88,7 +88,7 @@ struct SMBOpenFileTests {
             try await note.write(Data("a longer note".utf8))
             #expect(try await note.stat.size == 13)
             try await note.close()
-            #expect(try await client.streams(path: path) == [SMBStream(name: "Nota 📷", size: 13)])
+            #expect(try await client.streams(path: path) == [SMBFile.NamedStream(name: "Nota 📷", size: 13)])
 
             // The contents stay as they were, and are not the note.
             #expect(try await client.loadFile(path: path) == Data("contents".utf8))
@@ -101,7 +101,7 @@ struct SMBOpenFileTests {
             try await reopened.close()
 
             try await client.openFile([.write, .truncate], path: path, stream: "Nota 📷").close()
-            #expect(try await client.streams(path: path) == [SMBStream(name: "Nota 📷", size: 0)])
+            #expect(try await client.streams(path: path) == [SMBFile.NamedStream(name: "Nota 📷", size: 0)])
             #expect(try await client.stat(path: path)?.size == 8)
         }
     }
@@ -133,7 +133,7 @@ struct SMBOpenFileTests {
         let file = try await client.openFile([.write, .create], path: path, stream: "note")
         try await file.write(Data("about the directory".utf8))
         try await file.close()
-        #expect(try await client.streams(path: path) == [SMBStream(name: "note", size: 19)])
+        #expect(try await client.streams(path: path) == [SMBFile.NamedStream(name: "note", size: 19)])
     }
 
     @Test("a file system without streams has none to list, and opens none")
@@ -170,7 +170,7 @@ struct SMBOpenFileTests {
         defer { try? await client.close() }
         #expect(try await client.loadFile(path: path) == Data(contents.utf8))
         // Asking for an oplock or a lease keeps the link followed.
-        for opLock: SMBOpLock in [.levelII, .lease(.readCaching)] {
+        for opLock: SMBFile.OpLock in [.levelII, .lease(.readCaching)] {
             let file = try await client.openFile(.read, path: path, opLock: opLock)
             #expect(try await file.readAll() == Data(contents.utf8))
             try await file.close()

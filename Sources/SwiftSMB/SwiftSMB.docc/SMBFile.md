@@ -16,7 +16,7 @@ let header = try await file.pread(upTo: 1024, at: 0)
 ```
 
 A handle closes when it is deallocated, but closing it explicitly releases it on the server right away. Until then the
-server won't let anyone rename or delete the file, unless it was opened with ``SMBFileSharing/delete``.
+server won't let anyone rename or delete the file, unless it was opened with ``SMBFile/Sharing/delete``.
 
 ## Topics
 
@@ -31,9 +31,9 @@ server won't let anyone rename or delete the file, unless it was opened with ``S
 
 ### Opening a file
 
-- ``SMBOpenFlags``
-- ``SMBFileSharing``
-- ``SMBStream``
+- ``OpenFlags``
+- ``Sharing``
+- ``NamedStream``
 
 ### Reading and writing
 
@@ -46,7 +46,7 @@ server won't let anyone rename or delete the file, unless it was opened with ``S
 ### Moving the offset
 
 - ``seek(offset:from:)``
-- ``SMBSeekOrigin``
+- ``SeekOrigin``
 
 ### Inspecting and resizing
 
@@ -64,13 +64,13 @@ server won't let anyone rename or delete the file, unless it was opened with ``S
 
 - ``lock(_:nonBlocking:range:)``
 - ``unlock(range:)``
-- ``SMBLockMode``
+- ``LockMode``
 
 ### Oplocks and leases
 
-- ``SMBOpLock``
-- ``SMBOpLock/LeaseState``
+- ``OpLock``
+- ``OpLock/LeaseState``
 - ``opLockBreaks``
 - ``acknowledgeOpLockBreak(keeping:)``
-- ``SMBOpLock/Break``
-- ``SMBOpLock/BreakSequence``
+- ``OpLock/Break``
+- ``OpLock/BreakSequence``

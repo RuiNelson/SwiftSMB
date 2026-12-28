@@ -237,7 +237,7 @@ struct SMBDirectoryReadingTests {
         #expect(stat.modificationTime.seconds == 1_704_067_200)
         // A `Date` of this century counts in steps of 119 ns.
         #expect(abs(Int64(stat.modificationTime.nanoseconds) - 123_456_700) <= 100)
-        #expect(stat.creationTime == SMBTimestamp(seconds: -315_619_200, nanoseconds: 500_000_000))
+        #expect(stat.creationTime == SMBStat.Timestamp(seconds: -315_619_200, nanoseconds: 500_000_000))
         #expect(stat.accessTime == before.accessTime)
         #expect(stat.attributes == before.attributes)
     }

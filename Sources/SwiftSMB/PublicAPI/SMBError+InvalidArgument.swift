@@ -28,7 +28,7 @@ public extension SMBError {
         /// A path is longer than the 32,760 UTF-16 code units SMB allows ([MS-FSCC] 2.1.5). The value is its length.
         case pathTooLong(Int)
 
-        /// The open flags included neither ``SMBOpenFlags/read`` nor ``SMBOpenFlags/write``.
+        /// The open flags included neither ``SMBFile/OpenFlags/read`` nor ``SMBFile/OpenFlags/write``.
         case openFlagsMustIncludeReadOrWrite
 
         /// A copy that overwrites its destination was asked to copy a file onto itself, which would empty it.

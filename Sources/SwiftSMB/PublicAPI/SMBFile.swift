@@ -34,10 +34,10 @@ public final class SMBFile: SMBFileProtocol {
     }
 
     /// The flags the file was opened with.
-    let flags: SMBOpenFlags
+    let flags: OpenFlags
 
     /// What others may do with the file while it is open.
-    let sharing: SMBFileSharing
+    let sharing: Sharing
 
     /// The connection's cache attachment when the file was opened, kept until the file closes. See
     /// ``SMBClient/attachCache(_:)``.
@@ -62,8 +62,8 @@ public final class SMBFile: SMBFileProtocol {
         path: String,
         stream: String? = nil,
         handle: Bridge.FileHandle,
-        flags: SMBOpenFlags = [.read],
-        sharing: SMBFileSharing = [.read, .write],
+        flags: OpenFlags = [.read],
+        sharing: Sharing = [.read, .write],
         cacheAttachment: SMBCacheAttachment? = nil,
         registration: UInt64? = nil,
         opLockBreakState: SMBOpLockBreakState? = nil
@@ -501,8 +501,8 @@ public final class SMBFile: SMBFileProtocol {
     ///
     /// Unlike ``write(_:blockSize:)``, this method doesn't use or move the file's current offset, so concurrent tasks
     /// can write different ranges of the same handle without coordinating seeks. Writing past the end of the file
-    /// extends it; the server fills the gap as its file system does, usually with zeros. The ``SMBOpenFlags/append``
-    /// option doesn't apply: the bytes always go to `offset`.
+    /// extends it; the server fills the gap as its file system does, usually with zeros. The
+    /// ``SMBFile/OpenFlags/append`` option doesn't apply: the bytes always go to `offset`.
     ///
     /// Writes in flight at the same time, from concurrent calls or the blocks of one, reach the file in any order:
     /// don't
@@ -584,7 +584,7 @@ public final class SMBFile: SMBFileProtocol {
     /// Moves the current file offset.
     ///
     /// The offset is added to `origin`, so it only moves forward from there. To move backwards, compute the position
-    /// and seek to it from ``SMBSeekOrigin/start``.
+    /// and seek to it from ``SMBFile/SeekOrigin/start``.
     ///
     /// - Parameters:
     ///   - offset: The number of bytes past `origin` to move to.
@@ -592,7 +592,7 @@ public final class SMBFile: SMBFileProtocol {
     /// - Returns: The resulting absolute file offset.
     /// - Throws: ``SMBMisuseError`` or ``SMBError``.
     @discardableResult
-    public func seek(offset: FileOffset, from origin: SMBSeekOrigin) async throws -> FileOffset {
+    public func seek(offset: FileOffset, from origin: SeekOrigin) async throws -> FileOffset {
         try await connection.withOperation {
             let context = try connection.requireContext()
             let handle = try requireHandle()
@@ -669,13 +669,13 @@ public final class SMBFile: SMBFileProtocol {
     /// set a finite command timeout of your own before starting the keep-alive, or use non-blocking locks.
     ///
     /// - Parameters:
-    ///   - mode: The lock mode, either ``SMBLockMode/shared`` or ``SMBLockMode/exclusive``.
+    ///   - mode: The lock mode, either ``SMBFile/LockMode/shared`` or ``SMBFile/LockMode/exclusive``.
     ///   - nonBlocking: When `true`, the operation fails immediately if the lock conflicts with an existing lock
     /// instead of waiting.
     ///   - range: The byte range to lock, or `nil` to lock the entire file.
     /// - Throws: ``SMBMisuseError``, ``SMBError`` (including ``SMBStatus/ioTimeout`` and ``SMBError/connectionClosed``
     /// when disconnected while waiting), or `CancellationError`.
-    public func lock(_ mode: SMBLockMode, nonBlocking: Bool, range: Range<FileOffset>? = nil) async throws {
+    public func lock(_ mode: LockMode, nonBlocking: Bool, range: Range<FileOffset>? = nil) async throws {
         try await connection.withOperation {
             let context = try connection.requireContext()
             let handle = try requireHandle()

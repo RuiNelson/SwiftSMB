@@ -78,7 +78,7 @@ struct RequestLog {
         /// ``ChangeLog/clock`` when the request started.
         let clock: UInt64
         /// ``SMBReferenceCache/FileEntry/id`` of the file a read's lookup found, or `nil`.
-        let entry: SMBCacheFileID?
+        let entry: SMBCache.FileID?
     }
 
     private struct Record {
@@ -87,8 +87,8 @@ struct RequestLog {
         let sequence: UInt64
     }
 
-    private var records: [SMBCacheRequestID: Record] = [:]
-    private var order: [(request: SMBCacheRequestID, sequence: UInt64)] = []
+    private var records: [SMBCache.RequestID: Record] = [:]
+    private var order: [(request: SMBCache.RequestID, sequence: UInt64)] = []
     private var orderStart = 0
     private var nextSequence: UInt64 = 0
 
@@ -99,7 +99,7 @@ struct RequestLog {
 
     /// Remembers that `request` started at `clock`, its lookup finding the tracked file `entry`. A request started
     /// again keeps its first start, so its store is checked against everything since.
-    mutating func begin(_ request: SMBCacheRequestID, at clock: UInt64, entry: SMBCacheFileID? = nil) {
+    mutating func begin(_ request: SMBCache.RequestID, at clock: UInt64, entry: SMBCache.FileID? = nil) {
         guard records[request] == nil else {
             return
         }
@@ -125,17 +125,17 @@ struct RequestLog {
     }
 
     /// The clock value when `request` started, or `nil` when the request ended, was forgotten, or never started.
-    func clock(of request: SMBCacheRequestID) -> UInt64? {
+    func clock(of request: SMBCache.RequestID) -> UInt64? {
         records[request]?.start.clock
     }
 
     /// What `request` started from, or `nil` when the request ended, was forgotten, or never started.
-    func start(of request: SMBCacheRequestID) -> Start? {
+    func start(of request: SMBCache.RequestID) -> Start? {
         records[request]?.start
     }
 
     /// Forgets `request`.
-    mutating func end(_ request: SMBCacheRequestID) {
+    mutating func end(_ request: SMBCache.RequestID) {
         records[request] = nil
     }
 }

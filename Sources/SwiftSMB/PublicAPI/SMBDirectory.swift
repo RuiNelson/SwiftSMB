@@ -6,7 +6,7 @@ import Foundation
 /// ``seek(to:)``, and ``rewind()``. The handle keeps the entries it has read, so going back finds the same ones. Using
 /// a directory handle after its ``close()``, or after its client's, is an ``SMBMisuseError``.
 public final class SMBDirectory: Identifiable, AsyncSequence, Sendable {
-    public typealias Element = SMBDirectoryEntry
+    public typealias Element = Entry
 
     /// An iterator that reads entries from an ``SMBDirectory`` using ``SMBDirectory/readNext()``.
     public struct AsyncIterator: AsyncIteratorProtocol {
@@ -16,7 +16,7 @@ public final class SMBDirectory: Identifiable, AsyncSequence, Sendable {
             self.directory = directory
         }
 
-        public mutating func next() async throws -> SMBDirectoryEntry? {
+        public mutating func next() async throws -> Entry? {
             try Task.checkCancellation()
             return try await directory.readNext()
         }
@@ -84,12 +84,12 @@ public final class SMBDirectory: Identifiable, AsyncSequence, Sendable {
     ///
     /// - Returns: The next entry, or `nil` when the directory stream is exhausted.
     /// - Throws: ``SMBMisuseError`` if the directory or client is closed, or ``SMBError``.
-    public func readNext() async throws -> SMBDirectoryEntry? {
+    public func readNext() async throws -> Entry? {
         try await connection.withOperation {
             let context = try connection.requireContext()
             let handle = try requireHandle()
             return try await Bridge.readDir(context: context, directory: handle).map {
-                SMBDirectoryEntry($0, inDirectory: path)
+                Entry($0, inDirectory: path)
             }
         }
     }

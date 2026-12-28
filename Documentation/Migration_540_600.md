@@ -84,8 +84,8 @@ Once 6.0.0 is released, change the requirement in `Package.swift`:
 - **Compiler error:** yes
 
 Every top-level type moves out of `enum SMB` with the `SMB` prefix (`SMB.Error` → `SMBError`, `SMB.Stat` → `SMBStat`,
-`SMB.ReferenceCache` → `SMBReferenceCache`, and so on). Types that belong purely to SMB are nested under their owning
-types:
+`SMB.ReferenceCache` → `SMBReferenceCache`, and so on), except those that only make sense with another type, which are
+nested in it:
 
 | 5.4.0 | 6.0.0 |
 |---|---|
@@ -100,12 +100,19 @@ types:
 | `SMB.KeepAliveConfiguration`, `SMB.KeepAliveProblem` | `SMBKeepAlive.Configuration`, `SMBKeepAlive.Problem` |
 | `SMB.NotifyChange`, `SMB.NotifyFilter` | `SMBNotifyWatcher.Change`, `SMBNotifyWatcher.Filter` |
 | `SMB.NotifyOptions` | Removed; pass `recursive: Bool` to `watchDirectory` |
-| `SMB.File.AccessMode`, `SMB.File.OpenOptions` | `SMBOpenFlags` |
-| `SMB.File.SeekOrigin`, `LockMode`, `OpLock` | `SMBSeekOrigin`, `SMBLockMode`, `SMBOpLock` |
-| `SMB.File.LeaseState`, `OpLockBreak`, `OpLockBreaks` | `SMBOpLock.LeaseState`, `SMBOpLock.Break`, `SMBOpLock.BreakSequence` |
+| `SMB.File.AccessMode`, `SMB.File.OpenOptions` | `SMBFile.OpenFlags` |
+| `SMB.File.SeekOrigin`, `LockMode`, `OpLock` | `SMBFile.SeekOrigin`, `SMBFile.LockMode`, `SMBFile.OpLock` |
+| `SMB.File.LeaseState`, `OpLockBreak`, `OpLockBreaks` | `SMBFile.OpLock.LeaseState`, `SMBFile.OpLock.Break`, `SMBFile.OpLock.BreakSequence` |
 | `SMB.SecurityIdentifier`, `AccessControlList`, `AccessControlEntry`, `AccessMask` | `SMBSecurityDescriptor.SID`, `.AccessControlList`, `.AccessControlEntry`, `.AccessMask` |
 | `SMB.ItemExistence` | Removed; use `stat(path:)`, `statFile(path:)`, `statDirectory(path:)` |
-| `SMB.Connection.FileProgress`, `AsyncFileProgress` | `SMBTransferProgress` |
+| `SMB.Connection.FileProgress`, `AsyncFileProgress` | `SMBClient.TransferProgress` |
+| `SMB.NodeType`, `SMB.FileAttributes` | `SMBStat.NodeType`, `SMBStat.Attributes` |
+| `SMB.DirectoryEntry` | `SMBDirectory.Entry` |
+| `SMB.FileCompareScan` | `SMBClient.FileCompareScan` |
+| `SMB.LibraryVersion` | `SMBClient.LibraryVersion` |
+| `SMB.CacheStorage`, `SMB.InMemoryCacheStorage`, `SMB.CacheFileID` | `SMBCache.Storage`, `SMBCache.InMemoryStorage`, `SMBCache.FileID` |
+| `SMB.CacheRequestID`, `SMB.CachedStat`, `SMB.CacheBlockSource` | `SMBCache.RequestID`, `SMBCache.CachedStat`, `SMBCache.BlockSource` |
+| `CanBeSMBShareName` | Removed; `isValidSMBShareName` is a property of `String` |
 | `SMB.Connection.FromArgument` | Removed; see [Transfers](#transfers) |
 
 ### Connecting, URLs, and listing shares
@@ -202,7 +209,7 @@ client.timeout = .infinity
 | `disconnect()`, `disconnectGracefully()` | `close()`, `closeGracefully()` | |
 | `isConnected` | `closed` | **Opposite boolean value** |
 | `echo()` | `latency` | |
-| `openFile(at:accessMode:options:opLock:)` | `openFile(_:path:stream:sharing:opLock:)` | Single `SMBOpenFlags` |
+| `openFile(at:accessMode:options:opLock:)` | `openFile(_:path:stream:sharing:opLock:)` | Single `SMBFile.OpenFlags` |
 | `makeDirectory(at:makePath:)` | `createDirectory(path:makePath:)` | **Succeeds if dir already exists**; throws `SMBFileTransferErrors.remotePathIsAFile` if a file exists |
 | `removeFile(at:)` | `deleteFile(path:)` | |
 | `removeDirectory(at:)` | `deleteDirectory(path:)` | |
@@ -275,23 +282,23 @@ while let chunk = try await file.read(upTo: 65536) {
 `SMBDirectory` now conforms to `Identifiable` and `AsyncSequence`, so you can iterate it directly with
 `for try await entry in directory`.
 
-### `SMBStat`, `SMBTimestamp`, and `SMBDirectoryEntry`
+### `SMBStat`, `SMBStat.Timestamp`, and `SMBDirectory.Entry`
 
-- **Affects:** code reading timestamps from `SMBStat` or constructing `SMBStat` / `SMBDirectoryEntry`
+- **Affects:** code reading timestamps from `SMBStat` or constructing `SMBStat` / `SMBDirectory.Entry`
 - **Compiler error:** yes
 
 `SMBStat` replaces its 8 raw `*Seconds`/`*Nanoseconds` fields and 4 `Date` properties (`birthTime`, `modificationTime`,
-`changeTime`, `accessTime`) with 4 `SMBTimestamp` properties:
+`changeTime`, `accessTime`) with 4 `SMBStat.Timestamp` properties:
 
 - `stat.creationTime` (was `birthTime` / `birthTimeSeconds` / `birthTimeNanoseconds`)
 - `stat.modificationTime`
 - `stat.changeTime`
 - `stat.accessTime`
 
-Each `SMBTimestamp` exposes `seconds: Int64`, `nanoseconds: UInt64`, and `date: Date`, and conforms to `Comparable`,
-`Hashable`, and `Sendable`.
+Each `SMBStat.Timestamp` exposes `seconds: Int64`, `nanoseconds: UInt64`, and `date: Date`, and conforms to
+`Comparable`, `Hashable`, and `Sendable`.
 
-`SMBDirectoryEntry` now also carries `path: String` (the share-relative path of the entry, especially useful with
+`SMBDirectory.Entry` now also carries `path: String` (the share-relative path of the entry, especially useful with
 `listDirectory(path:recursive: true)`).
 
 `SMBFilesystemStat` adds `totalBytes: FileSize`, `volumeName: String?`, and `filesystemName: String?`.
@@ -344,8 +351,8 @@ Every offset is a `FileOffset` and every byte count a `FileSize`, both `UInt64`.
 | `maxReadSize`, `maxWriteSize` | `UInt32` | `FileSize` |
 | `acceptedReadBlockSize`, `acceptedWriteBlockSize`, `SMBConfiguration.blockSize` | `Int` | `FileSize` |
 | `SMBFilesystemStat.blockSize`, `fragmentSize` | `UInt32` | `FileSize` |
-| `upTo:` in `SMBBlockLevelReadCache` and `SMBCacheStorage` | `Int` | `FileSize` |
-| `SMBInMemoryCacheStorage.byteBudget`, `byteCount` | `Int` | `FileSize` |
+| `upTo:` in `SMBBlockLevelReadCache` and `SMBCache.Storage` | `Int` | `FileSize` |
+| `SMBCache.InMemoryStorage.byteBudget`, `byteCount` | `Int` | `FileSize` |
 | Offset of `seek(offset:from:)` | `Int64` | `FileOffset` |
 
 `seek` therefore only moves forward from its origin. To go back, compute the position:
@@ -453,7 +460,7 @@ instead. Look for places that log credentials, or a value that holds them, befor
 `SMBSecurityDescriptor.SID` conforms to `CustomStringConvertible` (`"S-1-1-0"`) with `init?(_ string: String)`.
 
 `SMBError`, `SMBFileTransferErrors`, `SMBMisuseError`, `SMBStatus`, `SMBLocation`, `SMBSecurityDescriptor.SID`, and
-`SMBLibraryVersion` provide `description`.
+`SMBClient.LibraryVersion` provide `description`.
 
 ### `ReferenceCache.close()` is removed
 
@@ -485,7 +492,7 @@ and you relied on `close()` to free the budget, call `removeAll()`.
 - `SMBClientProtocol`, `SMBFileProtocol`, and `SMBClientWithCache` describe the client and the file, so that you can
   write code against them and replace them in tests. `openDirectory`, `watchDirectory`, and `opLockBreaks` belong to
   `SMBClient` and `SMBFile` alone.
-- `SMBClient.listDirectory(path:recursive:)` supports recursive directory traversal, and `SMBDirectoryEntry.path`
+- `SMBClient.listDirectory(path:recursive:)` supports recursive directory traversal, and `SMBDirectory.Entry.path`
   reports each entry's share-relative path.
 - `SMBClient.listDirectory(path:matching:)` and `openDirectory(path:matching:)` have the server pick the entries whose
   names match a pattern, such as `*.jpg`.
@@ -506,8 +513,8 @@ and you relied on `close()` to free the budget, call `removeAll()`.
 - `SMBLocation` conforms to `ExpressibleByStringLiteral` and `LosslessStringConvertible`.
 - `SMBURL(_:)` parses `smb://` URLs into an `SMBLocation`, user, share, and optional path.
 - `SMBSecurityDescriptor.SID` formats and parses `"S-1-1-0"` strings.
-- `SMBStat`, `SMBTimestamp`, `SMBDirectoryEntry`, and `SMBFilesystemStat` have public initializers, and all public value
-  types conform to `Hashable`.
+- `SMBStat`, `SMBStat.Timestamp`, `SMBDirectory.Entry`, and `SMBFilesystemStat` have public initializers, and all public
+  value types conform to `Hashable`.
 - `SwiftSMBAVFoundation.makeAsset` and `makePlayerItem` use `sending` annotations for Swift 6 concurrency ergonomics.
 - The minimum iOS version is 15, down from 16 (matching SwiftSFTP 4.0 across all Apple platforms and Android).
 

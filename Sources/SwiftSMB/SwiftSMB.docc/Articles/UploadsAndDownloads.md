@@ -35,9 +35,9 @@ try await connection.upload(
 }
 ```
 
-The closure is an ``SMBTransferProgress``. It receives the bytes transferred so far, the total, the size of the block just
-transferred, and the seconds since the previous call, and it may use `await`: the transfer waits for it before the next
-block. If you don't need progress updates, you can omit the trailing closure.
+The closure is an ``SMBClient/TransferProgress``. It receives the bytes transferred so far, the total, the size of the
+block just transferred, and the seconds since the previous call, and it may use `await`: the transfer waits for it
+before the next block. If you don't need progress updates, you can omit the trailing closure.
 
 You can also pass a preferred buffer size. An explicit value overrides the client's configured or default block size;
 values above the server maximum are clamped automatically:
@@ -174,7 +174,7 @@ let payload = Data("Hello, SMB!".utf8)
 try await connection.dumpToFile(payload, path: "greeting.txt")
 ```
 
-You can control how the file is opened with ``SMBOpenFlags``:
+You can control how the file is opened with ``SMBFile/OpenFlags``:
 
 ```swift
 // Append instead of replacing

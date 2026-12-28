@@ -124,11 +124,11 @@ enum CacheFuzz {
 
     /// A stat as the server reports it.
     static func stat(
-        type: SMBNodeType,
+        type: SMBStat.NodeType,
         size: UInt64,
         modificationTime: UInt64,
         changeTime: UInt64?,
-        attributes: SMBFileAttributes = [],
+        attributes: SMBStat.Attributes = [],
         accessTime: UInt64 = 99,
         creationTime: UInt64 = 1
     ) -> SMBStat {
@@ -136,10 +136,10 @@ enum CacheFuzz {
             type: type,
             size: size,
             attributes: attributes,
-            modificationTime: SMBTimestamp(seconds: Int64(modificationTime), nanoseconds: 500),
-            changeTime: SMBTimestamp(seconds: Int64(changeTime ?? modificationTime), nanoseconds: 700),
-            accessTime: SMBTimestamp(seconds: Int64(accessTime)),
-            creationTime: SMBTimestamp(seconds: Int64(creationTime))
+            modificationTime: SMBStat.Timestamp(seconds: Int64(modificationTime), nanoseconds: 500),
+            changeTime: SMBStat.Timestamp(seconds: Int64(changeTime ?? modificationTime), nanoseconds: 700),
+            accessTime: SMBStat.Timestamp(seconds: Int64(accessTime)),
+            creationTime: SMBStat.Timestamp(seconds: Int64(creationTime))
         )
     }
 
@@ -184,8 +184,8 @@ enum CacheFuzz {
     }
 
     /// A directory entry named `name`.
-    static func entry(_ name: String, _ stat: SMBStat) -> SMBDirectoryEntry {
-        SMBDirectoryEntry(name: name, stat: stat)
+    static func entry(_ name: String, _ stat: SMBStat) -> SMBDirectory.Entry {
+        SMBDirectory.Entry(name: name, stat: stat)
     }
 
     /// `count` bytes counting up from `first`, so bytes from different places never match.
@@ -198,15 +198,15 @@ enum CacheFuzz {
     /// Hands the cache a stat the way the connection does when the cache does not answer: a lookup, the store, and the
     /// end of the request.
     static func stat(_ cache: any SMBBlockLevelReadCache, _ result: SMBStat?, path: String) async {
-        let request = SMBCacheRequestID()
+        let request = SMBCache.RequestID()
         _ = await cache.retrieveStat(path: path, request: request)
         await cache.storeStat(result, path: path, request: request)
         await cache.requestEnded(request)
     }
 
     /// Hands the cache a listing the way the connection does when the cache does not answer.
-    static func list(_ cache: any SMBBlockLevelReadCache, _ entries: [SMBDirectoryEntry], path: String) async {
-        let request = SMBCacheRequestID()
+    static func list(_ cache: any SMBBlockLevelReadCache, _ entries: [SMBDirectory.Entry], path: String) async {
+        let request = SMBCache.RequestID()
         _ = await cache.retrieveDirectoryListing(path: path, request: request)
         await cache.storeDirectoryListing(entries, path: path, request: request)
         await cache.requestEnded(request)
@@ -215,7 +215,7 @@ enum CacheFuzz {
     /// Hands the cache downloaded bytes the way the connection does: a lookup that does not cover them, the store, and
     /// the end of the request.
     static func download(_ cache: any SMBBlockLevelReadCache, _ data: Data, path: String, offset: UInt64 = 0) async {
-        let request = SMBCacheRequestID()
+        let request = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: path, offset: offset, upTo: .max, request: request)
         await cache.storeBlock(data, path: path, offset: offset, source: .download, request: request)
         await cache.requestEnded(request)
@@ -233,23 +233,23 @@ enum CacheFuzz {
         offset: UInt64 = 0,
         upTo: FileSize
     ) async -> Data? {
-        let request = SMBCacheRequestID()
+        let request = SMBCache.RequestID()
         let data = await cache.retrieveBlock(path: path, offset: offset, upTo: upTo, request: request)
         await cache.requestEnded(request)
         return data
     }
 
     /// Asks the cache for a stat, ending the request at once.
-    static func cachedStat(_ cache: any SMBBlockLevelReadCache, path: String) async -> SMBCachedStat? {
-        let request = SMBCacheRequestID()
+    static func cachedStat(_ cache: any SMBBlockLevelReadCache, path: String) async -> SMBCache.CachedStat? {
+        let request = SMBCache.RequestID()
         let answer = await cache.retrieveStat(path: path, request: request)
         await cache.requestEnded(request)
         return answer
     }
 
     /// Asks the cache for a listing, ending the request at once.
-    static func cachedListing(_ cache: any SMBBlockLevelReadCache, path: String) async -> [SMBDirectoryEntry]? {
-        let request = SMBCacheRequestID()
+    static func cachedListing(_ cache: any SMBBlockLevelReadCache, path: String) async -> [SMBDirectory.Entry]? {
+        let request = SMBCache.RequestID()
         let answer = await cache.retrieveDirectoryListing(path: path, request: request)
         await cache.requestEnded(request)
         return answer
@@ -276,7 +276,7 @@ enum CacheFuzz {
         pathMatching: SMBReferenceCache.PathMatching = .exact
     ) -> SMBReferenceCache {
         .init(
-            storage: SMBInMemoryCacheStorage(byteBudget: byteBudget, maximumFileSize: maximumFileSize),
+            storage: SMBCache.InMemoryStorage(byteBudget: byteBudget, maximumFileSize: maximumFileSize),
             configuration: .init(keepsUploads: keepsUploads, metadata: metadata, pathMatching: pathMatching)
         )
     }
@@ -288,7 +288,7 @@ enum CacheFuzz {
     ) -> SMBReferenceCache {
         .init(
             checkedConfiguration: .init(trustPolicy: policy, revalidationInterval: revalidationInterval),
-            storage: SMBInMemoryCacheStorage(),
+            storage: SMBCache.InMemoryStorage(),
             control: nil
         )
     }
@@ -391,13 +391,13 @@ extension FileBlocks {
 extension SMBReferenceCache {
     /// Hands over a stat, as the connection does: under `request`, or, for `nil`, as the stat of an open file, under a
     /// request of its own that begins just before.
-    func storeStat(_ result: SMBStat?, path: String, request: SMBCacheRequestID?) async {
+    func storeStat(_ result: SMBStat?, path: String, request: SMBCache.RequestID?) async {
         if let request {
             await storeStat(result, path: path, request: request)
             return
         }
 
-        let own = SMBCacheRequestID()
+        let own = SMBCache.RequestID()
         await beginRequest(own)
         await storeStat(result, path: path, request: own)
         await requestEnded(own)
@@ -416,7 +416,7 @@ extension SMBReferenceCache {
     /// one that served another.
     func invariantViolations(checked: inout CheckedState) -> [String] {
         var violations: [String] = []
-        var identifiers = Set<SMBCacheFileID>()
+        var identifiers = Set<SMBCache.FileID>()
 
         for (key, entry) in files {
             let ranges = storage.ranges(of: entry.id)
@@ -541,8 +541,8 @@ extension SMBReferenceCache {
     }
 
     /// The cache's storage, which the tests make in memory.
-    var memoryStorage: SMBInMemoryCacheStorage {
-        storage as! SMBInMemoryCacheStorage
+    var memoryStorage: SMBCache.InMemoryStorage {
+        storage as! SMBCache.InMemoryStorage
     }
 
     /// Bytes the cache's storage holds.
@@ -560,7 +560,7 @@ extension SMBReferenceCache {
     }
 }
 
-extension SMBInMemoryCacheStorage {
+extension SMBCache.InMemoryStorage {
     /// What is wrong with the storage's bookkeeping: nothing, unless there is a bug.
     func invariantViolations() -> [String] {
         var violations: [String] = []

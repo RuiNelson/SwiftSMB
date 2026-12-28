@@ -21,7 +21,7 @@ defer { try? await other.close() }
 let control = try await connection.fork()
 defer { try? await control.close() }
 
-let storage = SMBInMemoryCacheStorage(byteBudget: 64 * 1024 * 1024, maximumFileSize: 16 * 1024 * 1024)
+let storage = SMBCache.InMemoryStorage(byteBudget: 64 * 1024 * 1024, maximumFileSize: 16 * 1024 * 1024)
 let cache = SMBReferenceCache(
     storage: storage,
     controlConnection: control,

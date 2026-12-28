@@ -151,13 +151,6 @@ private extension String {
     }
 }
 
-/// A type that can be validated as an SMB share name.
-public protocol CanBeSMBShareName {
-    /// Returns whether the string conforms to SMB share naming rules: 1–80 characters, none of `" \ / [ ] : | < > + = ;
-    /// , * ?`, and no control characters.
-    var isValidSMBShareName: Bool { get }
-}
-
 private let forbiddenCharactersForShareNames: CharacterSet = {
     var set = CharacterSet()
     set.insert(charactersIn: #""\/[]:|<>+=;,*?"#)
@@ -165,8 +158,10 @@ private let forbiddenCharactersForShareNames: CharacterSet = {
     return set
 }()
 
-extension String: CanBeSMBShareName {
-    public var isValidSMBShareName: Bool {
+public extension String {
+    /// Whether the string conforms to SMB share naming rules: 1–80 characters, none of `" \ / [ ] : | < > + = ; , * ?`,
+    /// and no control characters.
+    var isValidSMBShareName: Bool {
         guard count > 0, count <= 80,
               rangeOfCharacter(from: forbiddenCharactersForShareNames) == nil else {
             return false

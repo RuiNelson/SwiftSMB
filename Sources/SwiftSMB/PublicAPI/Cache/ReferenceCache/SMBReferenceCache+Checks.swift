@@ -116,7 +116,7 @@ extension SMBReferenceCache {
         key: String,
         snapshot: CheckSnapshot,
         count: Int,
-        scan: SMBFileCompareScan,
+        scan: SMBClient.FileCompareScan,
         control: SMBClient
     ) async {
         guard let path = files[key]?.path else {
@@ -187,7 +187,7 @@ extension SMBReferenceCache {
 
     /// Up to `count` blocks of the grid ``TrustPolicy/sampleBlocks(count:scan:)`` lays over `entry` that the storage
     /// holds whole, with their contents, in `scan` order from where the previous check stopped.
-    func sampleBlocks(of entry: FileEntry, count: Int, scan: SMBFileCompareScan) -> SampleSet {
+    func sampleBlocks(of entry: FileEntry, count: Int, scan: SMBClient.FileCompareScan) -> SampleSet {
         guard let size = entry.knownSize else {
             return .init(blocks: [], cursor: 0)
         }
@@ -230,7 +230,7 @@ extension SMBReferenceCache {
         cached: [Range<FileOffset>],
         cursor: FileOffset,
         count: Int,
-        scan: SMBFileCompareScan
+        scan: SMBClient.FileCompareScan
     ) -> (blocks: [Range<FileOffset>], cursor: FileOffset) {
         guard size > 0, count > 0 else {
             return ([], 0)
@@ -285,7 +285,7 @@ extension SMBReferenceCache {
         return offset < longBlocks ? offset / (base + 1) : remainder + (offset - longBlocks) / base
     }
 
-    /// The position of block `index` in the ``SMBFileCompareScan/bisection`` order of `blockCount` blocks, as
+    /// The position of block `index` in the ``SMBClient/FileCompareScan/bisection`` order of `blockCount` blocks, as
     /// ``FileCompareBlockOrder`` emits it, found without walking the order.
     ///
     /// The order takes the first block, the last one, and then the middles of a tree of intervals, level by level and
@@ -351,7 +351,7 @@ extension SMBReferenceCache {
 
     /// What a check started from, to tell whether its result still applies.
     struct CheckSnapshot {
-        let id: SMBCacheFileID
+        let id: SMBCache.FileID
         let contentEpoch: UInt64
 
         init(_ entry: FileEntry) {

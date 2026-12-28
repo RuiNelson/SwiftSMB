@@ -313,8 +313,8 @@ struct SMBConnectionFileTests {
 
         let after = try await connection.attributes(path: path)
         #expect(after == before)
-        #expect(!after.contains(SMBFileAttributes.hidden))
-        #expect(!after.contains(SMBFileAttributes.system))
+        #expect(!after.contains(SMBStat.Attributes.hidden))
+        #expect(!after.contains(SMBStat.Attributes.system))
     }
 
     @Test("changeDate preserves archive attribute") func changeDatePreservesArchiveAttribute()

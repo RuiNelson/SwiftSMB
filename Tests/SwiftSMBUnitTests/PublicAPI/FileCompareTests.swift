@@ -2,12 +2,12 @@
 import Foundation
 import Testing
 
-private let allScans: [SMBFileCompareScan] = [.startToEnd, .endToStart, .bisection]
+private let allScans: [SMBClient.FileCompareScan] = [.startToEnd, .endToStart, .bisection]
 
 @Suite("CompareFiles: block order")
 struct FileCompareBlockOrderTests {
     @Test("every scan visits each block exactly once", arguments: allScans)
-    func everyScanIsAPermutation(scan: SMBFileCompareScan) {
+    func everyScanIsAPermutation(scan: SMBClient.FileCompareScan) {
         for count in UInt64(0) ... 300 {
             let order = Array(FileCompareBlockOrder(blockCount: count, scan: scan))
             #expect(order.count == Int(count))
@@ -22,7 +22,7 @@ struct FileCompareBlockOrderTests {
     }
 
     @Test("an exhausted order keeps returning nil", arguments: allScans)
-    func exhaustedOrderStaysExhausted(scan: SMBFileCompareScan) {
+    func exhaustedOrderStaysExhausted(scan: SMBClient.FileCompareScan) {
         var order = FileCompareBlockOrder(blockCount: 5, scan: scan)
         while order.next() != nil {
         }

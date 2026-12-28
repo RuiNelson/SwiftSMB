@@ -6,7 +6,7 @@ Keep what a connection reads from a share so that reading it again costs nothing
 
 This article walks you from adding a cache in two lines to replacing parts of it with your own. For the exact contract
 of each type and method, see the symbol documentation of ``SMBBlockLevelReadCache``, ``SMBReferenceCache``, and
-``SMBCacheStorage``. For a guided first run, follow <doc:CachingReads>.
+``SMBCache/Storage``. For a guided first run, follow <doc:CachingReads>.
 
 All examples assume you already have an open ``SMBClient``:
 
@@ -50,7 +50,7 @@ With the default configuration the cache:
   next time the file is opened.
 
 Two kinds of handles read from the server whatever the cache has, and only tell it that the file changed: those opened
-on a named stream, which is not the contents of the file, and those opened with ``SMBFileSharing/delete``, since others
+on a named stream, which is not the contents of the file, and those opened with ``SMBFile/Sharing/delete``, since others
 may rename or replace the file while it is open.
 
 A cache never makes an operation fail. If it has nothing, or runs into trouble, the connection simply reads from the
@@ -60,7 +60,7 @@ server.
 
 While a cache is attached, the connection makes two extra round trips the cache needs to tell file versions apart:
 
-- opening a file for reading (with ``SMBOpenFlags/read``) also stats it, so
+- opening a file for reading (with ``SMBFile/OpenFlags/read``) also stats it, so
   the cache can tell whether the blocks it holds belong to the file now at that path;
 - closing a file you wrote to stats it first, so the cache learns which version of the file the written blocks belong
   to.
@@ -79,14 +79,14 @@ Directories read through an ``SMBDirectory`` handle never use the cache.
 To change the memory budget, give the cache its own storage:
 
 ```swift
-let storage = SMBInMemoryCacheStorage(byteBudget: 64 * 1024 * 1024)
+let storage = SMBCache.InMemoryStorage(byteBudget: 64 * 1024 * 1024)
 let cache = SMBReferenceCache(storage: storage, configuration: .init())
 ```
 
-``SMBInMemoryCacheStorage`` also takes a `maximumFileSize`, so that one large video cannot push everything else out:
+``SMBCache/InMemoryStorage`` also takes a `maximumFileSize`, so that one large video cannot push everything else out:
 
 ```swift
-let storage = SMBInMemoryCacheStorage(byteBudget: 256 * 1024 * 1024, maximumFileSize: 32 * 1024 * 1024)
+let storage = SMBCache.InMemoryStorage(byteBudget: 256 * 1024 * 1024, maximumFileSize: 32 * 1024 * 1024)
 ```
 
 The storage keeps whole files only: to stay within its budget it drops the least recently used files, never parts of
@@ -103,7 +103,7 @@ A cache belongs to one share: for another share, even on the same server, create
 different shares can share one `InMemoryCacheStorage`, and with it one budget:
 
 ```swift
-let storage = SMBInMemoryCacheStorage(byteBudget: 128 * 1024 * 1024)
+let storage = SMBCache.InMemoryStorage(byteBudget: 128 * 1024 * 1024)
 photos.attachCache(SMBReferenceCache(storage: storage, configuration: .init()))
 videos.attachCache(SMBReferenceCache(storage: storage, configuration: .init()))
 ```
@@ -131,7 +131,7 @@ Some options need the cache to talk to the server itself, over a **control conne
 ```swift
 let control = try await connection.fork()
 let cache = SMBReferenceCache(
-    storage: SMBInMemoryCacheStorage(byteBudget: 128 * 1024 * 1024),
+    storage: SMBCache.InMemoryStorage(byteBudget: 128 * 1024 * 1024),
     controlConnection: control,
     configuration: .init(
         trustPolicy: .statOnServer,
@@ -225,24 +225,24 @@ spelling the server returned in a listing, `.exact` costs nothing.
 
 The cache is made of two decisions, each behind a protocol, so you can replace one and keep the other:
 
-![SMBClient uses the SMBBlockLevelReadCache protocol. SMBReferenceCache conforms to SMBBlockLevelReadCache and keeps bytes in the SMBCacheStorage protocol. SMBInMemoryCacheStorage conforms to SMBCacheStorage.](block-level-cache-architecture)
+![SMBClient uses the SMBBlockLevelReadCache protocol. SMBReferenceCache conforms to SMBBlockLevelReadCache and keeps bytes in the SMBCache.Storage protocol. SMBCache.InMemoryStorage conforms to SMBCache.Storage.](block-level-cache-architecture)
 
 - **``SMBClient``** takes a cache with `attachCache(_:)`, `detachCache()`, and `hasCacheAttached()`.
 - **``SMBBlockLevelReadCache``** is what the connection talks to. The connection asks it before reading and tells it
   about every change it makes, but leaves every decision to it: what to keep, and when kept data stops being valid.
 - **``SMBReferenceCache``** is the cache this package ships. It tracks file versions, checks them against the server as
   configured, matches paths as configured, and handles renames, deletes, and the races between them.
-- **``SMBCacheStorage``** is where `SMBReferenceCache` puts the bytes. It only stores and evicts; it never decides whether
-  bytes are current.
-- **``SMBInMemoryCacheStorage``** is the storage this package ships.
+- **``SMBCache/Storage``** is where `SMBReferenceCache` puts the bytes. It only stores and evicts; it never decides
+  whether bytes are current.
+- **``SMBCache/InMemoryStorage``** is the storage this package ships.
 
-A few small types travel between them: ``SMBCacheRequestID`` ties a lookup to the answer that follows it,
-``SMBCachedStat`` is a stat answered by a cache, ``SMBCacheBlockSource`` says whether bytes were downloaded or
-uploaded, and ``SMBCacheFileID`` names a file's bytes inside a storage.
+A few small types travel between them: ``SMBCache/RequestID`` ties a lookup to the answer that follows it,
+``SMBCache/CachedStat`` is a stat answered by a cache, ``SMBCache/BlockSource`` says whether bytes were downloaded or
+uploaded, and ``SMBCache/FileID`` names a file's bytes inside a storage.
 
 In practice:
 
-- to change **where** bytes are kept, or **how many**, write a `SMBCacheStorage` and keep `SMBReferenceCache`;
+- to change **where** bytes are kept, or **how many**, write a `SMBCache.Storage` and keep `SMBReferenceCache`;
 - to change **what** is kept or **when it is trusted**, write an `SMBBlockLevelReadCache`.
 
 The first is much smaller and much harder to get wrong. Prefer it whenever it is enough.
@@ -250,13 +250,13 @@ The first is much smaller and much harder to get wrong. Prefer it whenever it is
 
 ## A custom storage backend for `SMBReferenceCache`
 
-Write an ``SMBCacheStorage`` when memory is the wrong place for the bytes: you want to cache more than RAM allows by
+Write an ``SMBCache/Storage`` when memory is the wrong place for the bytes: you want to cache more than RAM allows by
 keeping them on disk, or your app already has a store with its own eviction rules. `SMBReferenceCache` keeps doing the hard
 part — deciding what is current — and only asks your storage to hold bytes.
 
 ### What `SMBReferenceCache` expects
 
-Think of your storage as a set of sparse files. For each `SMBCacheFileID`, it holds some byte ranges of a file on the
+Think of your storage as a set of sparse files. For each `SMBCache.FileID`, it holds some byte ranges of a file on the
 share, and `SMBReferenceCache` writes ranges (`write(_:at:of:)`), reads them back from a given offset
 (`read(_:at:upTo:)`), asks which ranges you hold (`ranges(of:)`), and tells you to keep only some of them
 (`retain(_:of:)`) or to forget the file (`remove(_:)`).
@@ -270,8 +270,8 @@ Besides that, it relies on a few promises:
 - **Failure means "nothing held".** Your methods cannot throw. When something goes wrong, forget the file: the cost is
   one download, never wrong bytes. A `write` that fails, or that would not fit, forgets the file and returns `false`;
   the cache then stops storing that file until its version changes.
-- **You protect your own state.** Your storage is a class (`SMBCacheStorage` requires `AnyObject` and `Sendable`), several
-  caches may share it, and you may evict from your own threads, so synchronize access yourself.
+- **You protect your own state.** Your storage is a class (`SMBCache.Storage` requires `AnyObject` and `Sendable`),
+  several caches may share it, and you may evict from your own threads, so synchronize access yourself.
 - **`accepts(fileSize:)` is your size limit.** Return `false` for files you would not keep whole, and the cache will not
   try.
 - **Ranges are tidy.** `ranges(of:)` returns ranges sorted, neither overlapping nor touching, and `retain(_:of:)` gets
@@ -279,9 +279,9 @@ Besides that, it relies on a few promises:
 
 ### One thing to know before you persist
 
-A `SMBCacheFileID` is unique within the running process only, and `SMBReferenceCache` creates a new one whenever it starts
-tracking a file. A disk storage therefore gives the cache more room, not a longer life: clear it when your app starts.
-If you want a cache that survives restarts, that is a policy decision, and it belongs in a custom cache.
+A `SMBCache.FileID` is unique within the running process only, and `SMBReferenceCache` creates a new one whenever it
+starts tracking a file. A disk storage therefore gives the cache more room, not a longer life: clear it when your app
+starts. If you want a cache that survives restarts, that is a policy decision, and it belongs in a custom cache.
 
 ### Using it
 
@@ -322,7 +322,7 @@ struct SkippingScratch: SMBBlockLevelReadCache {
         path.lowercased().hasPrefix("scratch/")
     }
 
-    func retrieveBlock(path: String, offset: FileOffset, upTo: FileSize, request: SMBCacheRequestID) async -> Data? {
+    func retrieveBlock(path: String, offset: FileOffset, upTo: FileSize, request: SMBCache.RequestID) async -> Data? {
         if skips(path) {
             return nil
         }
@@ -333,8 +333,8 @@ struct SkippingScratch: SMBBlockLevelReadCache {
         _ data: Data,
         path: String,
         offset: FileOffset,
-        source: SMBCacheBlockSource,
-        request: SMBCacheRequestID?
+        source: SMBCache.BlockSource,
+        request: SMBCache.RequestID?
     ) async {
         if !skips(path) {
             await inner.storeBlock(data, path: path, offset: offset, source: source, request: request)
@@ -347,27 +347,27 @@ struct SkippingScratch: SMBBlockLevelReadCache {
 
     // Everything else is forwarded as is.
 
-    func storeStat(_ result: SMBStat?, path: String, request: SMBCacheRequestID) async {
+    func storeStat(_ result: SMBStat?, path: String, request: SMBCache.RequestID) async {
         await inner.storeStat(result, path: path, request: request)
     }
 
-    func storeDirectoryListing(_ entries: [SMBDirectoryEntry], path: String, request: SMBCacheRequestID) async {
+    func storeDirectoryListing(_ entries: [SMBDirectory.Entry], path: String, request: SMBCache.RequestID) async {
         await inner.storeDirectoryListing(entries, path: path, request: request)
     }
 
-    func retrieveStat(path: String, request: SMBCacheRequestID) async -> SMBCachedStat? {
+    func retrieveStat(path: String, request: SMBCache.RequestID) async -> SMBCache.CachedStat? {
         await inner.retrieveStat(path: path, request: request)
     }
 
-    func retrieveDirectoryListing(path: String, request: SMBCacheRequestID) async -> [SMBDirectoryEntry]? {
+    func retrieveDirectoryListing(path: String, request: SMBCache.RequestID) async -> [SMBDirectory.Entry]? {
         await inner.retrieveDirectoryListing(path: path, request: request)
     }
 
-    func beginRequest(_ request: SMBCacheRequestID) async {
+    func beginRequest(_ request: SMBCache.RequestID) async {
         await inner.beginRequest(request)
     }
 
-    func requestEnded(_ request: SMBCacheRequestID) async {
+    func requestEnded(_ request: SMBCache.RequestID) async {
         await inner.requestEnded(request)
     }
 
@@ -400,7 +400,7 @@ a file it has open — after opening it for reading, for ``SMBFile/stat``, and b
 opens the request with `beginRequest` instead of a question, since it asks the server whatever the cache holds.
 
 **Reports.** When the connection changes something, it tells the cache: `storeBlock` with `.upload` for bytes the
-server acknowledged, `didAppend` for bytes written to a file opened with ``SMBOpenFlags/append`` (the server
+server acknowledged, `didAppend` for bytes written to a file opened with ``SMBFile/OpenFlags/append`` (the server
 decides where those land), `didRename` for a rename the server confirmed, and `invalidate` for anything else.
 `invalidate(path:)` covers the path, everything under it, and the listing of its parent. Changes whose call fails are
 reported too, since a timeout, a cancellation, or a lost connection can come after the server applied them.

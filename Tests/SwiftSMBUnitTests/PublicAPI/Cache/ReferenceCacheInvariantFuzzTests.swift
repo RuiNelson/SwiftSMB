@@ -83,7 +83,7 @@ struct ReferenceCacheInvariantFuzzTests {
             .answer(for: 3600, includingMissing: false),
             .answer(for: 0, includingMissing: true),
         ]
-        let storage = SMBInMemoryCacheStorage(
+        let storage = SMBCache.InMemoryStorage(
             byteBudget: generator.pick(budgets),
             maximumFileSize: generator.pick(fileSizes)
         )
@@ -94,8 +94,8 @@ struct ReferenceCacheInvariantFuzzTests {
         )
         let cache = SMBReferenceCache(storage: storage, configuration: configuration)
 
-        var open: [SMBCacheRequestID] = []
-        var ended: [SMBCacheRequestID] = []
+        var open: [SMBCache.RequestID] = []
+        var ended: [SMBCache.RequestID] = []
         var calls: [String] = []
         var checked = CheckedState()
 
@@ -113,16 +113,16 @@ struct ReferenceCacheInvariantFuzzTests {
         }
 
         /// A request for a store: mostly one whose lookup is open, sometimes one that ended, never looked up, or none.
-        func request(_ generator: inout SeededGenerator) -> SMBCacheRequestID? {
+        func request(_ generator: inout SeededGenerator) -> SMBCache.RequestID? {
             switch generator.int(0 ... 9) {
             case 0 ..< 6:
-                open.last ?? SMBCacheRequestID()
+                open.last ?? SMBCache.RequestID()
 
             case 6 ..< 8:
                 open.isEmpty ? nil : generator.pick(open)
 
             case 8:
-                ended.isEmpty ? SMBCacheRequestID() : generator.pick(ended)
+                ended.isEmpty ? SMBCache.RequestID() : generator.pick(ended)
 
             default:
                 nil
@@ -137,7 +137,7 @@ struct ReferenceCacheInvariantFuzzTests {
             switch generator.int(0 ... 99) {
             case 0 ..< 18:
                 let upTo: FileSize = generator.pick([0, 0, 1, 7, 64, 1000, .max])
-                let lookup = SMBCacheRequestID()
+                let lookup = SMBCache.RequestID()
                 open.append(lookup)
                 let answer = await cache.retrieveBlock(path: path, offset: offset, upTo: upTo, request: lookup)
                 calls
@@ -197,18 +197,18 @@ struct ReferenceCacheInvariantFuzzTests {
                 calls.append("storeStat(\(result.map { "\($0)" } ?? "nothing"), \(path.debugDescription))")
 
             case 58 ..< 64:
-                var entries: [SMBDirectoryEntry] = []
+                var entries: [SMBDirectory.Entry] = []
                 for _ in 0 ..< generator.int(0 ... 5) {
                     if let entry = stat(&generator) {
                         entries.append(CacheFuzz.entry(generator.pick(names), entry))
                     }
                 }
-                let listing = request(&generator) ?? SMBCacheRequestID()
+                let listing = request(&generator) ?? SMBCache.RequestID()
                 await cache.storeDirectoryListing(entries, path: path, request: listing)
                 calls.append("storeDirectoryListing(\(entries.map(\.name)), \(path.debugDescription))")
 
             case 64 ..< 72:
-                let lookup = SMBCacheRequestID()
+                let lookup = SMBCache.RequestID()
                 open.append(lookup)
                 let answer = await cache.retrieveStat(path: path, request: lookup)
                 calls.append("retrieveStat(\(path.debugDescription)) -> \(answer.map { "\($0)" } ?? "nil")")
@@ -217,7 +217,7 @@ struct ReferenceCacheInvariantFuzzTests {
                 }
 
             case 72 ..< 76:
-                let lookup = SMBCacheRequestID()
+                let lookup = SMBCache.RequestID()
                 open.append(lookup)
                 let answer = await cache.retrieveDirectoryListing(path: path, request: lookup)
                 calls.append("retrieveDirectoryListing(\(path.debugDescription)) -> \(answer?.count ?? -1)")
@@ -234,7 +234,7 @@ struct ReferenceCacheInvariantFuzzTests {
                 }
 
             case 80 ..< 82:
-                let begun = SMBCacheRequestID()
+                let begun = SMBCache.RequestID()
                 open.append(begun)
                 await cache.beginRequest(begun)
                 calls.append("beginRequest")
@@ -304,7 +304,7 @@ struct ReferenceCacheLimitTests {
         for index in 0 ..< 10 {
             await CacheFuzz.cacheFile(cache, path: "old/file\(index)", contents: CacheFuzz.bytes(10))
         }
-        let inFlight = SMBCacheRequestID()
+        let inFlight = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: "old/file0", offset: 5, upTo: 100, request: inFlight)
 
         await cache.trackFiles(under: "new", count: limit - 10)
@@ -334,9 +334,9 @@ struct ReferenceCacheLimitTests {
         let path = "f"
         await CacheFuzz.stat(cache, CacheFuzz.file(size: 100), path: path)
 
-        var requests: [SMBCacheRequestID] = []
+        var requests: [SMBCache.RequestID] = []
         for _ in 0 ... RequestLog.limit {
-            let request = SMBCacheRequestID()
+            let request = SMBCache.RequestID()
             _ = await cache.retrieveBlock(path: path, offset: 0, upTo: 10, request: request)
             requests.append(request)
         }
@@ -406,7 +406,7 @@ struct ReferenceCacheLimitTests {
         await CacheFuzz.stat(cache, CacheFuzz.file(size: 100), path: path)
         await CacheFuzz.download(cache, CacheFuzz.bytes(50), path: path)
 
-        let inFlight = SMBCacheRequestID()
+        let inFlight = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: path, offset: 50, upTo: 10, request: inFlight)
         for index in 0 ... ChangeLog.pathLimit {
             await cache.invalidate(path: "changed/file\(index)")
@@ -525,7 +525,7 @@ struct ReferenceCacheUncheckableTests {
         await CacheFuzz.stat(cache, CacheFuzz.file(size: 100), path: path)
 
         // A read in flight while other bytes of the file are stored, then checked for another read.
-        let inFlight = SMBCacheRequestID()
+        let inFlight = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: path, offset: 40, upTo: 20, request: inFlight)
         await CacheFuzz.download(cache, CacheFuzz.bytes(40), path: path)
         #expect(await CacheFuzz.retrieve(cache, path: path, upTo: 40) == nil)

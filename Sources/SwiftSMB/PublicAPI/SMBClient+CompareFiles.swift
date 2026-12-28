@@ -1,24 +1,26 @@
 import Foundation
 
-/// The order in which ``SMBClient/compareFiles(_:_:scan:maximumBlockSize:minimumCoverage:)`` compares blocks.
-///
-/// The files are divided into the fewest blocks of at most `maximumBlockSize` bytes, all of the same size give or
-/// take one byte, so no short block is left at the end. The order matters only when `minimumCoverage` is below
-/// `1.0`, where it decides which part of the files the comparison covers before it stops.
-public enum SMBFileCompareScan: Equatable, Hashable, Sendable {
-    /// Compares the blocks from the first to the last.
-    case startToEnd
-
-    /// Compares the blocks from the last to the first.
-    case endToStart
-
-    /// Compares the first block, then the last, then the middle one, then the middles of each half, and so on,
-    /// breadth first.
+public extension SMBClient {
+    /// The order in which ``SMBClient/compareFiles(_:_:scan:maximumBlockSize:minimumCoverage:)`` compares blocks.
     ///
-    /// Each pass halves the largest gap left uncompared, so any coverage spreads evenly across the files. This
-    /// catches early the usual ways two copies drift apart: truncation, interrupted transfers, appends and changed
-    /// headers.
-    case bisection
+    /// The files are divided into the fewest blocks of at most `maximumBlockSize` bytes, all of the same size give or
+    /// take one byte, so no short block is left at the end. The order matters only when `minimumCoverage` is below
+    /// `1.0`, where it decides which part of the files the comparison covers before it stops.
+    enum FileCompareScan: Equatable, Hashable, Sendable {
+        /// Compares the blocks from the first to the last.
+        case startToEnd
+
+        /// Compares the blocks from the last to the first.
+        case endToStart
+
+        /// Compares the first block, then the last, then the middle one, then the middles of each half, and so on,
+        /// breadth first.
+        ///
+        /// Each pass halves the largest gap left uncompared, so any coverage spreads evenly across the files. This
+        /// catches early the usual ways two copies drift apart: truncation, interrupted transfers, appends and changed
+        /// headers.
+        case bisection
+    }
 }
 
 public extension SMBClient {
@@ -48,7 +50,7 @@ public extension SMBClient {
     func compareFiles(
         _ pathA: String,
         _ pathB: String,
-        scan: SMBFileCompareScan = .bisection,
+        scan: FileCompareScan = .bisection,
         maximumBlockSize: FileSize = 1024 * 1024,
         minimumCoverage: Double = 1.0
     ) async throws -> Bool {
@@ -126,7 +128,7 @@ public extension SMBClient {
     func compareFiles(
         local: URL,
         remote: String,
-        scan: SMBFileCompareScan = .bisection,
+        scan: FileCompareScan = .bisection,
         maximumBlockSize: FileSize = 1024 * 1024,
         minimumCoverage: Double = 1.0
     ) async throws -> Bool {
@@ -268,11 +270,11 @@ struct FileCompareGrid: Equatable {
     }
 }
 
-/// Walks the block grid of two equally sized files in a ``SMBFileCompareScan`` order until a block differs or the
-/// coverage target is met.
+/// Walks the block grid of two equally sized files in a ``SMBClient/FileCompareScan`` order until a block differs or
+/// the coverage target is met.
 struct FileBlockComparison {
     let size: FileSize
-    let scan: SMBFileCompareScan
+    let scan: SMBClient.FileCompareScan
     let maximumBlockSize: FileSize
     let minimumCoverage: Double
 
@@ -320,17 +322,17 @@ struct FileBlockComparison {
     }
 }
 
-/// The block indices of a grid of `blockCount` blocks, in ``SMBFileCompareScan`` order, each exactly once.
+/// The block indices of a grid of `blockCount` blocks, in ``SMBClient/FileCompareScan`` order, each exactly once.
 struct FileCompareBlockOrder: Sequence, IteratorProtocol {
     private let blockCount: UInt64
-    private let scan: SMBFileCompareScan
+    private let scan: SMBClient.FileCompareScan
     private var emitted: UInt64 = 0
 
     /// Bisection state: open intervals `(lower, upper)` whose interior blocks are still to be emitted, breadth first.
     private var intervals: [(lower: UInt64, upper: UInt64)] = []
     private var intervalHead = 0
 
-    init(blockCount: UInt64, scan: SMBFileCompareScan) {
+    init(blockCount: UInt64, scan: SMBClient.FileCompareScan) {
         self.blockCount = blockCount
         self.scan = scan
         if blockCount > 2 {

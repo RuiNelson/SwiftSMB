@@ -47,7 +47,7 @@ public extension SMBClient {
         overwrite: Bool = false,
         atomic: Bool = true,
         bufferSize: FileSize? = nil,
-        continuation: @escaping SMBTransferProgress
+        continuation: @escaping TransferProgress
     ) async throws {
         precondition(localURL.isFileURL, "localURL must be a file URL")
         validateTransferBufferSize(bufferSize)
@@ -193,7 +193,7 @@ public extension SMBClient {
         atomic: Bool = true,
         makePath: Bool = true,
         bufferSize: FileSize? = nil,
-        continuation: @escaping SMBTransferProgress
+        continuation: @escaping TransferProgress
     ) async throws {
         precondition(localURL.isFileURL, "localURL must be a file URL")
         validateTransferBufferSize(bufferSize)
@@ -298,7 +298,7 @@ public extension SMBClient {
         atomic: Bool = true,
         makePath: Bool = true,
         bufferSize: FileSize? = nil,
-        continuation: @escaping SMBTransferProgress
+        continuation: @escaping TransferProgress
     ) async throws {
         validateTransferBufferSize(bufferSize)
         try await self.withOperation {
@@ -367,7 +367,7 @@ public extension SMBClient {
         to stream: OutputStream,
         startFromFileOffset: FileOffset = 0,
         bufferSize: FileSize? = nil,
-        continuation: @escaping SMBTransferProgress
+        continuation: @escaping TransferProgress
     ) async throws {
         validateTransferBufferSize(bufferSize)
         try await self.withOperation {
@@ -437,7 +437,7 @@ private func uploadBlocks(
     makePath: Bool,
     atomic: Bool,
     operation: String,
-    continuation: SMBTransferProgress,
+    continuation: SMBClient.TransferProgress,
     makeReader: () async throws -> some UploadBlockReader
 ) async throws {
     let offset = mode.offset
@@ -451,7 +451,7 @@ private func uploadBlocks(
     )
 
     let target = atomic ? try await uniqueRemoteTemporaryPath(near: remote, on: connection) : remote
-    let flags: SMBOpenFlags = switch mode {
+    let flags: SMBFile.OpenFlags = switch mode {
     case .resume: [.write]
     case .createNew: [.write, .create, .exclusive]
     case .overwrite: atomic ? [.write, .create, .exclusive] : [.write, .create, .truncate]
@@ -534,7 +534,7 @@ private protocol DownloadBlockWriter: Sendable {
     func finish() async throws
 }
 
-/// Counts the bytes of one transfer and reports each block to its ``SMBTransferProgress`` callback.
+/// Counts the bytes of one transfer and reports each block to its ``SMBClient/TransferProgress`` callback.
 private struct ProgressTracker {
     private(set) var transferred: FileSize = 0
     /// The bytes the transfer expects, or `nil` when the source length is unknown.
@@ -554,7 +554,7 @@ private struct ProgressTracker {
     /// bytes transferred so far are reported as the total.
     ///
     /// - Throws: ``SMBFileTransferErrors/transferCancelled`` when `continuation` asked to stop.
-    mutating func record(_ byteCount: FileSize, continuation: SMBTransferProgress) async throws {
+    mutating func record(_ byteCount: FileSize, continuation: SMBClient.TransferProgress) async throws {
         transferred += byteCount
         let now = DispatchTime.now()
         let elapsed = TimeInterval(now.uptimeNanoseconds - lastReport.uptimeNanoseconds) / 1_000_000_000
@@ -575,7 +575,7 @@ private func transferRemoteFileToWriter(
     blockSize: FileSize,
     totalBytes: FileSize,
     operation: String,
-    continuation: SMBTransferProgress
+    continuation: SMBClient.TransferProgress
 ) async throws {
     let file = try await connection.openFile([.read], path: remote)
     defer { try? await file.close() }
@@ -613,14 +613,14 @@ private func transferReaderToRemoteFile(
     on connection: SMBClient,
     reader: some UploadBlockReader,
     target: String,
-    flags: SMBOpenFlags,
+    flags: SMBFile.OpenFlags,
     startingOffset: FileOffset,
     totalBytes: FileSize?,
     blockSize: FileSize,
     keepsPrefix: Bool,
     operation: String,
     onTargetOpened: () -> Void,
-    continuation: SMBTransferProgress
+    continuation: SMBClient.TransferProgress
 ) async throws {
     let file = try await connection.openFile(flags, path: target)
     onTargetOpened()
@@ -1250,10 +1250,10 @@ private func commitAtomicUploadThroughBackup(
     operation: String
 ) async throws {
     // The server is asked, never the cache: a directory taken for a file would be moved to the backup.
-    let existing: SMBNodeType?
+    let existing: SMBStat.NodeType?
     do {
         let stat = try await Bridge.fileStatistics(context: connection.requireContext(), path: remote)
-        existing = SMBNodeType(stat.type)
+        existing = SMBStat.NodeType(stat.type)
     }
     catch let error as SMBError where error.isNotFound {
         existing = nil
@@ -1327,7 +1327,7 @@ func copyRemoteFile(
     from sourcePath: String,
     to destinationPath: String,
     overwrite: Bool,
-    continuation: SMBTransferProgress
+    continuation: SMBClient.TransferProgress
 ) async throws {
     let context = try connection.requireContext()
 
@@ -1411,7 +1411,7 @@ private let maximumCopyDestinationRetries = 3
 private func runServerSideCopy(
     _ copy: Bridge.ServerSideCopy,
     context: Bridge.Context,
-    continuation: SMBTransferProgress
+    continuation: SMBClient.TransferProgress
 ) async throws {
     var tracker = ProgressTracker(totalBytes: copy.fileSize)
     do {

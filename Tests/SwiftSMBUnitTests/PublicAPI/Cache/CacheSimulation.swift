@@ -255,7 +255,7 @@ final class CacheSimulation {
         }
 
         uncheckedCache = SMBReferenceCache(
-            storage: SMBInMemoryCacheStorage(
+            storage: SMBCache.InMemoryStorage(
                 byteBudget: options.limits.byteBudget,
                 maximumFileSize: options.limits.maximumFileSize
             ),
@@ -502,7 +502,7 @@ final class CacheSimulation {
             : "\(stat.type) at \(stat.modificationTime.seconds)"
     }
 
-    private static func describe(_ answer: SMBCachedStat?) -> String {
+    private static func describe(_ answer: SMBCache.CachedStat?) -> String {
         switch answer {
         case nil:
             "no answer"
@@ -585,7 +585,7 @@ final class CacheSimulation {
     }
 
     /// Checks a stat the cache answered against what was at `path` since ``windowStart``.
-    private func checkStat(_ answer: SMBCachedStat, path: String, _ operation: Operation) {
+    private func checkStat(_ answer: SMBCache.CachedStat, path: String, _ operation: Operation) {
         let key = server.key(path)
         let matches = server.snapshots(since: windowStart).contains { snapshot in
             switch answer {
@@ -613,7 +613,7 @@ final class CacheSimulation {
 
     /// Checks a listing the cache answered against what `path` listed since ``windowStart``. Names are compared by
     /// their scalars, as the server keeps them; `.` and `..` are left out.
-    private func checkListing(_ answer: [SMBDirectoryEntry], path: String, _ operation: Operation) {
+    private func checkListing(_ answer: [SMBDirectory.Entry], path: String, _ operation: Operation) {
         let directory = server.key(path)
         let entries = answer.filter { $0.name != "." && $0.name != ".." }
         let matches = server.snapshots(since: windowStart).contains { snapshot in
@@ -988,7 +988,7 @@ final class CacheSimulation {
 
     /// The steps of `SMBClient.stat(path:)`.
     private func makeStat(path: String) -> Operation {
-        let request = SMBCacheRequestID()
+        let request = SMBCache.RequestID()
         var answered = false
         var stat: SimulatedServer.Stat?
 
@@ -1023,9 +1023,9 @@ final class CacheSimulation {
 
     /// The steps of `SMBClient.listDirectory(path:)`.
     private func makeList(path: String) -> Operation {
-        let request = SMBCacheRequestID()
+        let request = SMBCache.RequestID()
         var answered = false
-        var entries: [SMBDirectoryEntry]?
+        var entries: [SMBDirectory.Entry]?
 
         return makeOperation("list \(Self.spell(path))", mutates: false, [
             { simulation, operation in
@@ -1178,7 +1178,7 @@ final class CacheSimulation {
             handle.offset = UInt64(generator.int(0 ... server.content(of: handle.inode).count + 4))
         }
 
-        let request = SMBCacheRequestID()
+        let request = SMBCache.RequestID()
         let start = handle.offset
         var ticket: OpenFileRegistry.ReportTicket?
         var cached = Data()
@@ -1461,7 +1461,7 @@ final class CacheSimulation {
         var snapshot: OpenFileRegistry.ChangeCounts?
         var finalStat: SimulatedServer.Stat?
         var ticket: OpenFileRegistry.ReportTicket?
-        var request: SMBCacheRequestID?
+        var request: SMBCache.RequestID?
         let statFails = generator.chance(0.1)
 
         let unregister: Operation.Step = { simulation, operation in
@@ -1477,7 +1477,7 @@ final class CacheSimulation {
             { simulation, _ in
                 // The final stat is a request of its own.
                 if handle.wroteToFile, simulation.registry.changeCounts(of: handle.registration) != nil {
-                    let begun = SMBCacheRequestID()
+                    let begun = SMBCache.RequestID()
                     request = begun
                     await simulation.cache.beginRequest(begun)
                 }
@@ -1549,13 +1549,13 @@ final class CacheSimulation {
         var snapshot: OpenFileRegistry.ChangeCounts?
         var stat: SimulatedServer.Stat?
         var ticket: OpenFileRegistry.ReportTicket?
-        var request: SMBCacheRequestID?
+        var request: SMBCache.RequestID?
 
         return [
             { simulation, _ in
                 // A request of its own, for a file that reports.
                 if simulation.registry.changeCounts(of: handle.registration) != nil {
-                    let begun = SMBCacheRequestID()
+                    let begun = SMBCache.RequestID()
                     request = begun
                     await simulation.cache.beginRequest(begun)
                 }

@@ -5,13 +5,13 @@ import Testing
 @Suite(.tags(.integration), .serverConcurrencyLimit)
 struct SMBConnectionCompareTests {
     private static let maximumBlockSize: UInt64 = 1000
-    private static let scans: [SMBFileCompareScan] = [.startToEnd, .endToStart, .bisection]
+    private static let scans: [SMBClient.FileCompareScan] = [.startToEnd, .endToStart, .bisection]
 
     /// 10 500 bytes: eleven blocks of 954 or 955 bytes with a 1000-byte maximum.
     private static let payload = Data((0 ..< 10500).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ 7) })
 
     @Test("identical files are equal", arguments: scans)
-    func identicalFiles(scan: SMBFileCompareScan) async throws {
+    func identicalFiles(scan: SMBClient.FileCompareScan) async throws {
         try await withRemoteDirectory("compare_equal") { connection, dir in
             try await connection.dumpToFile(Self.payload, path: "\(dir)/a.bin")
             try await connection.dumpToFile(Self.payload, path: "\(dir)/b.bin")

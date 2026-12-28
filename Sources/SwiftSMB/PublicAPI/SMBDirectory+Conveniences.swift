@@ -4,15 +4,15 @@ public extension SMBDirectory {
     /// - Returns: The remaining directory entries.
     /// - Throws: ``SMBMisuseError`` if the directory or client is closed, ``SMBError``, or `CancellationError` if the
     /// task is cancelled between two requests to the server.
-    func readAll() async throws -> [SMBDirectoryEntry] {
+    func readAll() async throws -> [Entry] {
         try await connection.withOperation {
-            var entries: [SMBDirectoryEntry] = []
+            var entries: [Entry] = []
             while true {
                 try Task.checkCancellation()
                 let context = try connection.requireContext()
                 let next = try await Bridge.readDirEntries(context: context, directory: requireHandle())
                 guard !next.isEmpty else { return entries }
-                entries += next.map { SMBDirectoryEntry($0, inDirectory: path) }
+                entries += next.map { Entry($0, inDirectory: path) }
             }
         }
     }
@@ -30,7 +30,7 @@ public extension SMBDirectory {
     /// - Throws: ``SMBError`` if the directory is closed, `CancellationError` if the task is cancelled between
     /// entries, or the error thrown by `predicate`.
     nonisolated(nonsending) func contains(
-        where predicate: (SMBDirectoryEntry) async throws -> Bool
+        where predicate: (Entry) async throws -> Bool
     ) async throws -> Bool {
         try await connection.withOperation {
             while true {

@@ -176,7 +176,7 @@ private func feed(
     path: String,
     bytes: Data? = nil
 ) async throws {
-    let statRequest = SMBCacheRequestID()
+    let statRequest = SMBCache.RequestID()
     _ = await cache.retrieveStat(path: path, request: statRequest)
     let stat = try await connection.stat(path: path)
     await cache.storeStat(stat, path: path, request: statRequest)
@@ -188,7 +188,7 @@ private func feed(
     else {
         try await connection.loadFile(path: path)
     }
-    let readRequest = SMBCacheRequestID()
+    let readRequest = SMBCache.RequestID()
     _ = await cache.retrieveBlock(path: path, offset: 0, upTo: FileSize(contents.count), request: readRequest)
     await cache.storeBlock(contents, path: path, offset: 0, source: .download, request: readRequest)
     await cache.requestEnded(readRequest)
@@ -196,7 +196,7 @@ private func feed(
 
 /// Asks `cache` for the bytes of `path` from its start, ending the request at once.
 private func retrieve(_ cache: SMBReferenceCache, path: String, upTo: FileSize = 1 << 20) async -> Data? {
-    let request = SMBCacheRequestID()
+    let request = SMBCache.RequestID()
     let data = await cache.retrieveBlock(path: path, offset: 0, upTo: upTo, request: request)
     await cache.requestEnded(request)
     return data

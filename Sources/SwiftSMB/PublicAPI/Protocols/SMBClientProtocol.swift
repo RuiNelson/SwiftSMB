@@ -128,14 +128,14 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     /// - Parameters:
     ///   - path: The directory path. An empty path is the share root.
     ///   - recursive: Whether to include descendants of subdirectories, depth-first.
-    func listDirectory(path: String, recursive: Bool) async throws -> [SMBDirectoryEntry]
+    func listDirectory(path: String, recursive: Bool) async throws -> [SMBDirectory.Entry]
 
     /// Lists the entries of a directory whose names match a pattern, excluding `.` and `..`.
     ///
     /// - Parameters:
     ///   - path: The directory path. An empty path is the share root.
     ///   - pattern: What the names must match, with `*` for any characters and `?` for exactly one.
-    func listDirectory(path: String, matching pattern: String) async throws -> [SMBDirectoryEntry]
+    func listDirectory(path: String, matching pattern: String) async throws -> [SMBDirectory.Entry]
 
     /// Returns the metadata of a file, directory, or link, or `nil` if nothing exists at `path`.
     func stat(path: String) async throws -> SMBStat?
@@ -147,10 +147,10 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     func statDirectory(path: String) async throws -> SMBStat?
 
     /// Returns the Windows attributes of a file or directory.
-    func attributes(path: String) async throws -> SMBFileAttributes
+    func attributes(path: String) async throws -> SMBStat.Attributes
 
     /// Returns the named streams of a file or directory, without the contents of the file.
-    func streams(path: String) async throws -> [SMBStream]
+    func streams(path: String) async throws -> [SMBFile.NamedStream]
 
     /// Returns the path of an item the way the server stores it, such as `Anna/Inbox` for `ANNA/INBOX`.
     func canonicalPath(path: String) async throws -> String
@@ -182,7 +182,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     func compareFiles(
         _ pathA: String,
         _ pathB: String,
-        scan: SMBFileCompareScan,
+        scan: SMBClient.FileCompareScan,
         maximumBlockSize: FileSize,
         minimumCoverage: Double
     ) async throws -> Bool
@@ -200,7 +200,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     func compareFiles(
         local: URL,
         remote: String,
-        scan: SMBFileCompareScan,
+        scan: SMBClient.FileCompareScan,
         maximumBlockSize: FileSize,
         minimumCoverage: Double
     ) async throws -> Bool
@@ -246,7 +246,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     /// - Parameters:
     ///   - path: The path of the item.
     ///   - change: Receives the current attributes and returns the new ones.
-    func changeAttributes(path: String, _ change: (SMBFileAttributes) -> SMBFileAttributes) async throws
+    func changeAttributes(path: String, _ change: (SMBStat.Attributes) -> SMBStat.Attributes) async throws
 
     /// Sets the owner, group, or access-control list of an item. A `nil` component is left as it is.
     func setSecurityDescriptor(_ descriptor: SMBSecurityDescriptor, path: String) async throws
@@ -262,7 +262,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
         from sourcePath: String,
         to destinationPath: String,
         overwrite: Bool,
-        continuation: @escaping SMBTransferProgress
+        continuation: @escaping SMBClient.TransferProgress
     ) async throws
 
     // MARK: Links
@@ -301,11 +301,11 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     ///   - sharing: What others may do with the file while it is open.
     ///   - opLock: The opportunistic lock to request.
     func openFile(
-        _ flags: SMBOpenFlags,
+        _ flags: SMBFile.OpenFlags,
         path: String,
         stream: String?,
-        sharing: SMBFileSharing,
-        opLock: SMBOpLock
+        sharing: SMBFile.Sharing,
+        opLock: SMBFile.OpLock
     ) async throws -> File
 
     /// Reads a whole file into memory.
@@ -320,9 +320,9 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
     /// - Parameters:
     ///   - data: The bytes to write.
     ///   - path: The path of the file.
-    ///   - flags: How to open the file. They must include ``SMBOpenFlags/write``.
+    ///   - flags: How to open the file. They must include ``SMBFile/OpenFlags/write``.
     ///   - blockSize: The preferred block size, or `nil` for the client's default.
-    func dumpToFile(_ data: Data, path: String, flags: SMBOpenFlags, blockSize: FileSize?) async throws
+    func dumpToFile(_ data: Data, path: String, flags: SMBFile.OpenFlags, blockSize: FileSize?) async throws
 
     // MARK: Transfers
 
@@ -337,7 +337,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
         atomic: Bool,
         makePath: Bool,
         bufferSize: FileSize?,
-        continuation: @escaping SMBTransferProgress
+        continuation: @escaping SMBClient.TransferProgress
     ) async throws
 
     /// Downloads a remote file to a local file.
@@ -350,7 +350,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
         overwrite: Bool,
         atomic: Bool,
         bufferSize: FileSize?,
-        continuation: @escaping SMBTransferProgress
+        continuation: @escaping SMBClient.TransferProgress
     ) async throws
 
     /// Uploads the contents of an input stream.
@@ -366,7 +366,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
         atomic: Bool,
         makePath: Bool,
         bufferSize: FileSize?,
-        continuation: @escaping SMBTransferProgress
+        continuation: @escaping SMBClient.TransferProgress
     ) async throws
 
     /// Downloads a remote file into an output stream.
@@ -377,7 +377,7 @@ public protocol SMBClientProtocol: Identifiable, Sendable, AnyObject {
         to stream: OutputStream,
         startFromFileOffset: FileOffset,
         bufferSize: FileSize?,
-        continuation: @escaping SMBTransferProgress
+        continuation: @escaping SMBClient.TransferProgress
     ) async throws
 }
 
@@ -401,22 +401,22 @@ public extension SMBClientProtocol {
     }
 
     /// Lists the entries of the share root, non-recursively.
-    func listDirectory() async throws -> [SMBDirectoryEntry] {
+    func listDirectory() async throws -> [SMBDirectory.Entry] {
         try await listDirectory(path: "", recursive: false)
     }
 
     /// Lists the entries of a directory, non-recursively.
-    func listDirectory(path: String) async throws -> [SMBDirectoryEntry] {
+    func listDirectory(path: String) async throws -> [SMBDirectory.Entry] {
         try await listDirectory(path: path, recursive: false)
     }
 
     /// Lists the entries of the share root.
-    func listDirectory(recursive: Bool) async throws -> [SMBDirectoryEntry] {
+    func listDirectory(recursive: Bool) async throws -> [SMBDirectory.Entry] {
         try await listDirectory(path: "", recursive: recursive)
     }
 
     /// Lists the entries of the share root whose names match a pattern.
-    func listDirectory(matching pattern: String) async throws -> [SMBDirectoryEntry] {
+    func listDirectory(matching pattern: String) async throws -> [SMBDirectory.Entry] {
         try await listDirectory(path: "", matching: pattern)
     }
 
@@ -466,7 +466,7 @@ public extension SMBClientProtocol {
     func copyFile(
         from sourcePath: String,
         to destinationPath: String,
-        continuation: @escaping SMBTransferProgress
+        continuation: @escaping SMBClient.TransferProgress
     ) async throws {
         try await copyFile(from: sourcePath, to: destinationPath, overwrite: false, continuation: continuation)
     }
@@ -482,22 +482,22 @@ public extension SMBClientProtocol {
     }
 
     /// Opens a file without an opportunistic lock.
-    func openFile(_ flags: SMBOpenFlags, path: String) async throws -> File {
+    func openFile(_ flags: SMBFile.OpenFlags, path: String) async throws -> File {
         try await openFile(flags, path: path, stream: nil, sharing: [.read, .write], opLock: .none)
     }
 
     /// Opens a file with an opportunistic lock.
-    func openFile(_ flags: SMBOpenFlags, path: String, opLock: SMBOpLock) async throws -> File {
+    func openFile(_ flags: SMBFile.OpenFlags, path: String, opLock: SMBFile.OpLock) async throws -> File {
         try await openFile(flags, path: path, stream: nil, sharing: [.read, .write], opLock: opLock)
     }
 
     /// Opens a named stream of a file, or the contents of the file if `stream` is `nil`.
-    func openFile(_ flags: SMBOpenFlags, path: String, stream: String?) async throws -> File {
+    func openFile(_ flags: SMBFile.OpenFlags, path: String, stream: String?) async throws -> File {
         try await openFile(flags, path: path, stream: stream, sharing: [.read, .write], opLock: .none)
     }
 
     /// Opens a file, letting others do with it only what `sharing` says.
-    func openFile(_ flags: SMBOpenFlags, path: String, sharing: SMBFileSharing) async throws -> File {
+    func openFile(_ flags: SMBFile.OpenFlags, path: String, sharing: SMBFile.Sharing) async throws -> File {
         try await openFile(flags, path: path, stream: nil, sharing: sharing, opLock: .none)
     }
 
@@ -543,7 +543,7 @@ public extension SMBClientProtocol {
         resume: Bool = false,
         overwrite: Bool = false,
         atomic: Bool = true,
-        continuation: @escaping SMBTransferProgress
+        continuation: @escaping SMBClient.TransferProgress
     ) async throws {
         try await upload(
             from: localURL,
@@ -587,7 +587,7 @@ public extension SMBClientProtocol {
         resume: Bool = false,
         overwrite: Bool = false,
         atomic: Bool = true,
-        continuation: @escaping SMBTransferProgress
+        continuation: @escaping SMBClient.TransferProgress
     ) async throws {
         try await download(
             from: remotePath,

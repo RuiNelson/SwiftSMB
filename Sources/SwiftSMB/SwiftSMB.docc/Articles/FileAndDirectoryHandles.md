@@ -28,7 +28,7 @@ defer { try? await file.close() }
 
 ### Open flags
 
-Combine flags from ``SMBOpenFlags``. They must include `.read`, `.write`, or both:
+Combine flags from ``SMBFile/OpenFlags``. They must include `.read`, `.write`, or both:
 
 - `.read` — open for reading
 - `.write` — open for writing
@@ -48,7 +48,7 @@ automatically.
 
 ### Sharing an open file
 
-While a file is open, others may read and write it, but not rename or delete it. Pass another ``SMBFileSharing`` to
+While a file is open, others may read and write it, but not rename or delete it. Pass another ``SMBFile/Sharing`` to
 change what they may do. For example, let them rename or delete a file that you only read:
 
 ```swift
@@ -366,9 +366,9 @@ Only one mode can be active at a time—shared and exclusive are mutually exclus
 
 ## Oplocks, leases, and their breaks
 
-An oplock or a lease lets the client cache a file: reads (``SMBOpLock/LeaseState/readCaching``), writes
-(``SMBOpLock/LeaseState/writeCaching``), and the open handle itself (``SMBOpLock/LeaseState/handleCaching``). Ask for one
-when opening the file:
+An oplock or a lease lets the client cache a file: reads (``SMBFile/OpLock/LeaseState/readCaching``), writes
+(``SMBFile/OpLock/LeaseState/writeCaching``), and the open handle itself (``SMBFile/OpLock/LeaseState/handleCaching``).
+Ask for one when opening the file:
 
 ```swift
 let file = try await connection.openFile(
@@ -398,8 +398,8 @@ for try await opLockBreak in file.opLockBreaks {
   connection is otherwise idle.
 - Acknowledge promptly: the server waits 35 seconds at most, then lowers the lease to no caching by itself. Pass
   `keeping:` to keep less than the server allows.
-- Breaks that arrive while nobody iterates, and breaks of classic oplocks (``SMBOpLock/levelII``,
-  ``SMBOpLock/exclusive``, ``SMBOpLock/batch``), are acknowledged by SwiftSMB with the level the server
-  asked for. They are still delivered, with ``SMBOpLock/Break/requiresAcknowledgement`` set to `false`.
+- Breaks that arrive while nobody iterates, and breaks of classic oplocks (``SMBFile/OpLock/levelII``,
+  ``SMBFile/OpLock/exclusive``, ``SMBFile/OpLock/batch``), are acknowledged by SwiftSMB with the level the server
+  asked for. They are still delivered, with ``SMBFile/OpLock/Break/requiresAcknowledgement`` set to `false`.
 - Iteration ends when the file is closed or the connection is disconnected. A file opened without an oplock has no
   breaks.

@@ -20,7 +20,7 @@ struct StatDecodingTests {
         let time = Bridge.FileTime(rawValue: rawValue)
         #expect(time.seconds == seconds)
         #expect(time.nanoseconds == nanoseconds)
-        #expect(SMBTimestamp(time) == SMBTimestamp(seconds: seconds, nanoseconds: nanoseconds))
+        #expect(SMBStat.Timestamp(time) == SMBStat.Timestamp(seconds: seconds, nanoseconds: nanoseconds))
     }
 
     @Test("a date becomes the nearest file time") func dates() {

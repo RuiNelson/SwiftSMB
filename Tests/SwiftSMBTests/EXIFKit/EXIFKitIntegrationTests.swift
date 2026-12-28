@@ -276,7 +276,7 @@
     private func withFile(
         _ connection: SMBClient,
         at path: String,
-        flags: SMBOpenFlags = [.read],
+        flags: SMBFile.OpenFlags = [.read],
         _ body: (SMBFile) async throws -> Void
     ) async throws {
         let file = try await connection.openFile(flags, path: path)

@@ -44,7 +44,7 @@
             }
 
             @Step {
-                Choose how much the cache may keep by giving it its own storage. ``SMBInMemoryCacheStorage`` takes a
+                Choose how much the cache may keep by giving it its own storage. ``SMBCache/InMemoryStorage`` takes a
                 budget for everything, and optionally a limit per file, so that one large video can't push everything
                 else out. It drops the files that were used least recently, and never parts of a file.
 

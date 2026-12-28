@@ -240,7 +240,7 @@ struct SMBReplacingRenameTests {
         try await withFixture { client, directory in
             let (from, to) = try await makeFiles(client, directory)
             let cache = SMBReferenceCache(
-                storage: SMBInMemoryCacheStorage(byteBudget: 1 << 20),
+                storage: SMBCache.InMemoryStorage(byteBudget: 1 << 20),
                 configuration: .init()
             )
             client.attachCache(cache)

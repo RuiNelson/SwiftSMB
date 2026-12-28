@@ -79,29 +79,29 @@ downloading the image.
 
 - ``SMBFile``
 - ``SMBDirectory``
-- ``SMBDirectoryEntry``
+- ``SMBDirectory/Entry``
 - ``SMBStat``
-- ``SMBTimestamp``
+- ``SMBStat/Timestamp``
 - ``SMBFilesystemStat``
-- ``SMBFileAttributes``
-- ``SMBNodeType``
-- ``SMBFileCompareScan``
-- ``SMBOpenFlags``
-- ``SMBFileSharing``
-- ``SMBStream``
+- ``SMBStat/Attributes``
+- ``SMBStat/NodeType``
+- ``SMBClient/FileCompareScan``
+- ``SMBFile/OpenFlags``
+- ``SMBFile/Sharing``
+- ``SMBFile/NamedStream``
 - ``SMBSnapshot``
-- ``SMBSeekOrigin``
-- ``SMBLockMode``
-- ``SMBOpLock``
-- ``SMBOpLock/LeaseState``
-- ``SMBOpLock/Break``
-- ``SMBOpLock/BreakSequence``
+- ``SMBFile/SeekOrigin``
+- ``SMBFile/LockMode``
+- ``SMBFile/OpLock``
+- ``SMBFile/OpLock/LeaseState``
+- ``SMBFile/OpLock/Break``
+- ``SMBFile/OpLock/BreakSequence``
 - ``FileOffset``
 - ``FileSize``
 
 ### Transferring files
 
-- ``SMBTransferProgress``
+- ``SMBClient/TransferProgress``
 - ``SMBFileTransferErrors``
 
 ### Watching for changes
@@ -113,13 +113,14 @@ downloading the image.
 ### Caching reads
 
 - ``SMBReferenceCache``
-- ``SMBInMemoryCacheStorage``
+- ``SMBCache/InMemoryStorage``
 - ``SMBBlockLevelReadCache``
-- ``SMBCacheStorage``
-- ``SMBCacheFileID``
-- ``SMBCacheRequestID``
-- ``SMBCachedStat``
-- ``SMBCacheBlockSource``
+- ``SMBCache``
+- ``SMBCache/Storage``
+- ``SMBCache/FileID``
+- ``SMBCache/RequestID``
+- ``SMBCache/CachedStat``
+- ``SMBCache/BlockSource``
 
 ### Security and negotiation
 
@@ -142,4 +143,4 @@ downloading the image.
 ### Library information
 
 - ``SMBClient/libsmb2Version``
-- ``SMBLibraryVersion``
+- ``SMBClient/LibraryVersion``

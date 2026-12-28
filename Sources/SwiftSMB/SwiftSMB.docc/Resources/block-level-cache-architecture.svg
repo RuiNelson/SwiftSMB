@@ -1,4 +1,4 @@
-<svg viewBox="0 0 930 470" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Block-level cache architecture: SMBClient uses the SMBBlockLevelReadCache protocol; SMBReferenceCache conforms to it and keeps bytes in the SMBCacheStorage protocol; SMBInMemoryCacheStorage conforms to SMBCacheStorage.">
+<svg viewBox="0 0 930 470" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Block-level cache architecture: SMBClient uses the SMBBlockLevelReadCache protocol; SMBReferenceCache conforms to it and keeps bytes in the SMBCache.Storage protocol; SMBCache.InMemoryStorage conforms to SMBCache.Storage.">
 <style>
     .surface { fill: #fcfcfb; }
     .card-stroke { stroke: rgba(11,11,11,0.10); }
@@ -61,24 +61,24 @@
 <text x="465" y="222" text-anchor="middle" class="name ink">SMBReferenceCache</text>
 <text x="465" y="242" text-anchor="middle" class="role secondary">the cache this package ships</text>
 
-<!-- SMBReferenceCache uses SMBCacheStorage -->
+<!-- SMBReferenceCache uses SMBCache.Storage -->
 <line x1="465" y1="262" x2="465" y2="300" class="line" stroke-width="1.5"/>
 <polygon points="465,310 459,299 471,299" class="head"/>
 <text x="478" y="290" class="label secondary">keeps bytes in</text>
 
-<!-- Row 2: SMBCacheStorage (protocol) -->
+<!-- Row 2: SMBCache.Storage (protocol) -->
 <rect x="340" y="310" width="250" height="72" rx="10" class="protocol" stroke-width="1.5" stroke-dasharray="6 4"/>
 <text x="465" y="328" text-anchor="middle" class="stereo muted">«protocol»</text>
-<text x="465" y="348" text-anchor="middle" class="name ink">SMBCacheStorage</text>
+<text x="465" y="348" text-anchor="middle" class="name ink">SMBCache.Storage</text>
 <text x="465" y="368" text-anchor="middle" class="role secondary">where bytes live, how many to keep</text>
 
-<!-- SMBInMemoryCacheStorage conforms to SMBCacheStorage -->
+<!-- SMBCache.InMemoryStorage conforms to SMBCache.Storage -->
 <line x1="604" y1="346" x2="650" y2="346" class="line" stroke-width="1.5" stroke-dasharray="5 4"/>
 <polygon points="591,346 604,339 604,353" class="hollow" stroke-width="1.5"/>
 
-<!-- Row 2: SMBInMemoryCacheStorage -->
+<!-- Row 2: SMBCache.InMemoryStorage -->
 <rect x="650" y="310" width="250" height="72" rx="10" class="impl" stroke-width="1.5"/>
-<text x="775" y="342" text-anchor="middle" class="name ink">SMBInMemoryCacheStorage</text>
+<text x="775" y="342" text-anchor="middle" class="name ink">SMBCache.InMemoryStorage</text>
 <text x="775" y="362" text-anchor="middle" class="role secondary">the storage this package ships</text>
 
 <!-- Legend -->

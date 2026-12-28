@@ -74,9 +74,9 @@ struct OpenRequestTests {
     }
 
     @Test("public sharing modes are the server's") func sharing() {
-        #expect(SMBFileSharing.read.bridgeValue == .read)
-        #expect(SMBFileSharing.write.bridgeValue == .write)
-        #expect(SMBFileSharing.delete.bridgeValue == .delete)
-        #expect(SMBFileSharing([.read, .write, .delete]).bridgeValue == .all)
+        #expect(SMBFile.Sharing.read.bridgeValue == .read)
+        #expect(SMBFile.Sharing.write.bridgeValue == .write)
+        #expect(SMBFile.Sharing.delete.bridgeValue == .delete)
+        #expect(SMBFile.Sharing([.read, .write, .delete]).bridgeValue == .all)
     }
 }

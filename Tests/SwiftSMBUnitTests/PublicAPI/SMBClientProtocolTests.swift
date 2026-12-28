@@ -119,8 +119,8 @@ private final class Storage: @unchecked Sendable {
 /// How a file was opened, besides its path and flags.
 private struct OpenedFile: Equatable {
     let stream: String?
-    let sharing: SMBFileSharing
-    let opLock: SMBOpLock
+    let sharing: SMBFile.Sharing
+    let opLock: SMBFile.OpLock
 }
 
 private final class InMemoryFile: SMBFileProtocol, @unchecked Sendable {
@@ -139,7 +139,7 @@ private final class InMemoryFile: SMBFileProtocol, @unchecked Sendable {
 
     private var contents: Data { storage[path] ?? Data() }
 
-    func seek(offset: FileOffset, from _: SMBSeekOrigin) async throws -> FileOffset {
+    func seek(offset: FileOffset, from _: SMBFile.SeekOrigin) async throws -> FileOffset {
         self.offset = Int(offset)
         return offset
     }
@@ -194,7 +194,7 @@ private final class InMemoryFile: SMBFileProtocol, @unchecked Sendable {
         [range ?? 0 ..< FileOffset(contents.count)]
     }
 
-    func lock(_: SMBLockMode, nonBlocking _: Bool, range _: Range<FileOffset>?) async throws {
+    func lock(_: SMBFile.LockMode, nonBlocking _: Bool, range _: Range<FileOffset>?) async throws {
     }
 
     func unlock(range _: Range<FileOffset>?) async throws {
@@ -252,15 +252,15 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
     func stopKeepAlive() {
     }
 
-    func listDirectory(path: String, matching pattern: String) async throws -> [SMBDirectoryEntry] {
+    func listDirectory(path: String, matching pattern: String) async throws -> [SMBDirectory.Entry] {
         // Enough of a pattern for these tests: `*` and an extension.
         try await listDirectory(path: path, recursive: false).filter { $0.name.hasSuffix(pattern.dropFirst()) }
     }
 
-    func listDirectory(path _: String, recursive _: Bool) async throws -> [SMBDirectoryEntry] {
+    func listDirectory(path _: String, recursive _: Bool) async throws -> [SMBDirectory.Entry] {
         storage.paths.map { path in
             let size = FileSize(storage[path]?.count ?? 0)
-            return SMBDirectoryEntry(name: path, stat: SMBStat(type: .file, size: size, modificationTime: Date()))
+            return SMBDirectory.Entry(name: path, stat: SMBStat(type: .file, size: size, modificationTime: Date()))
         }
     }
 
@@ -277,8 +277,8 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         nil
     }
 
-    func attributes(path _: String) async throws -> SMBFileAttributes { [] }
-    func streams(path _: String) async throws -> [SMBStream] { [SMBStream(name: "note", size: 4)] }
+    func attributes(path _: String) async throws -> SMBStat.Attributes { [] }
+    func streams(path _: String) async throws -> [SMBFile.NamedStream] { [SMBFile.NamedStream(name: "note", size: 4)] }
     let snapshot: SMBSnapshot? = nil
     func snapshots() async throws -> [SMBSnapshot] { [] }
     func fork(at _: SMBSnapshot) async throws -> Self { throw Unsupported() }
@@ -292,7 +292,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
     func compareFiles(
         _ pathA: String,
         _ pathB: String,
-        scan _: SMBFileCompareScan,
+        scan _: SMBClient.FileCompareScan,
         maximumBlockSize _: FileSize,
         minimumCoverage _: Double
     ) async throws -> Bool {
@@ -302,7 +302,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
     func compareFiles(
         local _: URL,
         remote _: String,
-        scan _: SMBFileCompareScan,
+        scan _: SMBClient.FileCompareScan,
         maximumBlockSize _: FileSize,
         minimumCoverage _: Double
     ) async throws -> Bool {
@@ -328,7 +328,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
     ) async throws {
     }
 
-    func changeAttributes(path _: String, _: (SMBFileAttributes) -> SMBFileAttributes) async throws {
+    func changeAttributes(path _: String, _: (SMBStat.Attributes) -> SMBStat.Attributes) async throws {
     }
 
     func setSecurityDescriptor(_: SMBSecurityDescriptor, path _: String) async throws {
@@ -338,7 +338,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         from sourcePath: String,
         to destinationPath: String,
         overwrite: Bool,
-        continuation _: @escaping SMBTransferProgress
+        continuation _: @escaping SMBClient.TransferProgress
     ) async throws {
         guard overwrite || storage[destinationPath] == nil else {
             throw SMBFileTransferErrors.remoteFileAlreadyExists(path: destinationPath)
@@ -354,11 +354,11 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
     }
 
     func openFile(
-        _ flags: SMBOpenFlags,
+        _ flags: SMBFile.OpenFlags,
         path: String,
         stream: String?,
-        sharing: SMBFileSharing,
-        opLock: SMBOpLock
+        sharing: SMBFile.Sharing,
+        opLock: SMBFile.OpLock
     ) async throws -> InMemoryFile {
         opened.append(OpenedFile(stream: stream, sharing: sharing, opLock: opLock))
         if flags.contains(.truncate) {
@@ -374,7 +374,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         return data
     }
 
-    func dumpToFile(_ data: Data, path: String, flags: SMBOpenFlags, blockSize _: FileSize?) async throws {
+    func dumpToFile(_ data: Data, path: String, flags: SMBFile.OpenFlags, blockSize _: FileSize?) async throws {
         #expect(flags == [.write, .create, .truncate])
         storage[path] = data
     }
@@ -387,7 +387,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         atomic: Bool,
         makePath: Bool,
         bufferSize _: FileSize?,
-        continuation _: @escaping SMBTransferProgress
+        continuation _: @escaping SMBClient.TransferProgress
     ) async throws {
         #expect(atomic && makePath)
         storage[remotePath] = try Data(contentsOf: localURL)
@@ -400,7 +400,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         overwrite _: Bool,
         atomic: Bool,
         bufferSize _: FileSize?,
-        continuation _: @escaping SMBTransferProgress
+        continuation _: @escaping SMBClient.TransferProgress
     ) async throws {
         #expect(atomic)
         try (storage[remotePath] ?? Data()).write(to: localURL)
@@ -415,7 +415,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         atomic _: Bool,
         makePath _: Bool,
         bufferSize _: FileSize?,
-        continuation _: @escaping SMBTransferProgress
+        continuation _: @escaping SMBClient.TransferProgress
     ) async throws {
         throw Unsupported()
     }
@@ -425,7 +425,7 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         to _: OutputStream,
         startFromFileOffset _: FileOffset,
         bufferSize _: FileSize?,
-        continuation _: @escaping SMBTransferProgress
+        continuation _: @escaping SMBClient.TransferProgress
     ) async throws {
         throw Unsupported()
     }

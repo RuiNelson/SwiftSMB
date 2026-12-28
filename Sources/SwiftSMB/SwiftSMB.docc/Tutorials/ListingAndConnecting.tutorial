@@ -77,7 +77,7 @@
             @Step {
                 List the root of the share. Paths on a share use forward slashes, whatever the server's operating
                 system, and the empty path is the root. Each entry carries the metadata the server reported for it in
-                its ``SMBDirectoryEntry/stat``.
+                its ``SMBDirectory/Entry/stat``.
 
                 @Code(name: "main.swift", file: connect-4-2.swift)
             }
