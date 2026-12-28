@@ -1576,7 +1576,9 @@ extension SMBClient {
     }
 }
 
-/// Validates that a remote path exists, is a regular file, and is large enough for a resume offset.
+/// Validates that a remote path exists, is a regular file, and is large enough for a resume offset. The server is
+/// asked,
+/// never the cache: with a stale size, a transfer would leave part of the file out.
 @discardableResult
 private func validateRemoteFile(
     on connection: SMBClient,
@@ -1584,7 +1586,11 @@ private func validateRemoteFile(
     minimumSize: FileSize,
     operation: String
 ) async throws -> SMBStat {
-    guard let stat = try await connection.statFollowingLinks(path: path) else {
+    let stat: SMBStat
+    do {
+        stat = try await SMBStat(Bridge.fileStatistics(context: connection.requireContext(), path: path))
+    }
+    catch let error as SMBError where error.isNotFound {
         throw SMBFileTransferErrors.remoteFileNotFound(path: path)
     }
     guard stat.type != .directory else {
