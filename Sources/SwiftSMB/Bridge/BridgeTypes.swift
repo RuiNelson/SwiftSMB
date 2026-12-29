@@ -251,11 +251,12 @@ extension Bridge {
         }
     }
 
-    /// The dialects a context offers when it negotiates (`smb2_negotiate_version`).
+    /// The dialects a context offers when it negotiates (`smb2_negotiate_version` / `swiftsmb_set_min_version`).
     enum DialectPreference: Equatable, Sendable {
         case any
         case anySMB2
         case anySMB3
+        case atLeast(DialectRevision)
         case smb2_02
         case smb2_10
         case smb3_00
@@ -267,6 +268,7 @@ extension Bridge {
             case .any: SMB2_VERSION_ANY
             case .anySMB2: SMB2_VERSION_ANY2
             case .anySMB3: SMB2_VERSION_ANY3
+            case let .atLeast(minimum): minimum.negotiateVersion
             case .smb2_02: SMB2_VERSION_0202
             case .smb2_10: SMB2_VERSION_0210
             case .smb3_00: SMB2_VERSION_0300
@@ -289,6 +291,18 @@ extension Bridge {
         /// Whether this is an SMB 3 dialect.
         var isSMB3: Bool {
             rawValue >= Self.smb3_00.rawValue
+        }
+
+        /// The corresponding `smb2_negotiate_version` constant.
+        var negotiateVersion: smb2_negotiate_version {
+            switch self {
+            case .smb2_02: SMB2_VERSION_0202
+            case .smb2_10: SMB2_VERSION_0210
+            case .smb3_00: SMB2_VERSION_0300
+            case .smb3_02: SMB2_VERSION_0302
+            case .smb3_11: SMB2_VERSION_0311
+            default: SMB2_VERSION_ANY
+            }
         }
 
         var description: String {

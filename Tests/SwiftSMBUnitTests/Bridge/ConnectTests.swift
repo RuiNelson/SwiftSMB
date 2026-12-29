@@ -275,6 +275,58 @@
             #expect(error?.ntStatus == .shutdown)
             #expect(Self.elapsed(since: start) >= 2)
         }
+
+        @Test("dialect preferences offer only the matching dialects in NEGOTIATE")
+        func dialectPreferencesOfferExpectedDialects() async throws {
+            let cases: [(SMBConfiguration.DialectPreference, [UInt16])] = [
+                (.any, [0x0202, 0x0210, 0x0300, 0x0302, 0x0311]),
+                (.atLeast(.smb2_02), [0x0202, 0x0210, 0x0300, 0x0302, 0x0311]),
+                (.atLeast(.smb2_10), [0x0210, 0x0300, 0x0302, 0x0311]),
+                (.atLeast(.smb3_00), [0x0300, 0x0302, 0x0311]),
+                (.atLeast(.smb3_02), [0x0302, 0x0311]),
+                (.atLeast(.smb3_11), [0x0311]),
+                (.exact(.smb2_02), [0x0202]),
+                (.exact(.smb2_10), [0x0210]),
+                (.exact(.smb3_00), [0x0300]),
+                (.exact(.smb3_02), [0x0302]),
+                (.exact(.smb3_11), [0x0311]),
+            ]
+
+            for (preference, expectedDialects) in cases {
+                let listener = try #require(LocalListener())
+                let context = try await SMBClient.makeConfiguredContext(
+                    configuration: SMBConfiguration(dialect: preference),
+                    credentials: nil,
+                    server: listener.location
+                )
+                defer { Bridge._destroyContext(context: context) }
+
+                #expect(
+                    smb2_connect_share_async(
+                        context.raw,
+                        listener.location.address,
+                        "share",
+                        nil,
+                        { _, _, _, _ in },
+                        nil
+                    ) == 0
+                )
+                for _ in 0 ..< 100 where context.raw.pointee.offered_dialect_count == 0 {
+                    let events = try Bridge.waitForConnectionEvents(
+                        context: context,
+                        timeoutMilliseconds: 50,
+                        failureMessage: "poll"
+                    )
+                    #expect(smb2_service(context.raw, events) == 0)
+                }
+
+                let count = Int(context.raw.pointee.offered_dialect_count)
+                let offered = withUnsafeBytes(of: context.raw.pointee.offered_dialects) { buffer in
+                    Array(buffer.bindMemory(to: UInt16.self).prefix(count))
+                }
+                #expect(offered == expectedDialects)
+            }
+        }
     }
 
     // MARK: - Local listeners

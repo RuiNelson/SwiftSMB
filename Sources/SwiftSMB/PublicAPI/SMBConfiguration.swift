@@ -151,12 +151,9 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
 
         /// Negotiate the specified dialect or any newer supported dialect.
         ///
-        /// Connecting to a server that only supports older dialects throws an ``SMBError`` whose
+        /// Only dialects at or above the specified minimum are offered in the SMB2 negotiate request, so a server that
+        /// only supports older dialects is refused before authentication and throws an ``SMBError`` whose
         /// ``SMBError/posixCode`` is `EPROTONOSUPPORT`.
-        ///
-        /// ``Dialect/smb3_00`` and ``Dialect/smb3_11`` are enforced directly in the SMB2 negotiate request.
-        /// ``Dialect/smb2_10`` and ``Dialect/smb3_02`` negotiate within the enclosing family, so an older dialect is
-        /// only refused after authenticating.
         case atLeast(Dialect)
 
         /// Require a specific SMB dialect.
@@ -208,11 +205,7 @@ public struct SMBConfiguration: Codable, Equatable, Hashable, Sendable {
             case .any:
                 .any
             case let .atLeast(dialect):
-                switch dialect {
-                case .smb2_02, .smb2_10: .any
-                case .smb3_00, .smb3_02: .anySMB3
-                case .smb3_11: .smb3_11
-                }
+                .atLeast(dialect.bridgeValue)
             case let .exact(dialect):
                 switch dialect {
                 case .smb2_02: .smb2_02

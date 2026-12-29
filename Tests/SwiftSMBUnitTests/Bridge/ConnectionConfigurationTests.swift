@@ -74,28 +74,43 @@ struct ContextConfigurationTests {
         }
     }
 
-    @Test("dialect preference configures libsmb2 version and dialect requirement")
+    @Test("dialect preference configures libsmb2 version, minimum dialect, and requirement")
     func dialectPreferenceConfiguresLibSMB2Version() async throws {
-        let expectations: [(SMBConfiguration.DialectPreference, smb2_negotiate_version, Bridge.DialectRequirement?)] = [
-            (.any, SMB2_VERSION_ANY, nil),
-            (.atLeast(.smb2_02), SMB2_VERSION_ANY, .atLeast(.smb2_02)),
-            (.atLeast(.smb2_10), SMB2_VERSION_ANY, .atLeast(.smb2_10)),
-            (.atLeast(.smb3_00), SMB2_VERSION_ANY3, .atLeast(.smb3_00)),
-            (.atLeast(.smb3_02), SMB2_VERSION_ANY3, .atLeast(.smb3_02)),
-            (.atLeast(.smb3_11), SMB2_VERSION_0311, .atLeast(.smb3_11)),
-            (.exact(.smb2_02), SMB2_VERSION_0202, .exact(.smb2_02)),
-            (.exact(.smb2_10), SMB2_VERSION_0210, .exact(.smb2_10)),
-            (.exact(.smb3_00), SMB2_VERSION_0300, .exact(.smb3_00)),
-            (.exact(.smb3_02), SMB2_VERSION_0302, .exact(.smb3_02)),
-            (.exact(.smb3_11), SMB2_VERSION_0311, .exact(.smb3_11)),
+        let expectations: [(
+            SMBConfiguration.DialectPreference,
+            smb2_negotiate_version,
+            UInt16,
+            Bridge.DialectRequirement?
+        )] = [
+            (.any, SMB2_VERSION_ANY, 0, nil),
+            (.atLeast(.smb2_02), SMB2_VERSION_ANY, 0x0202, .atLeast(.smb2_02)),
+            (.atLeast(.smb2_10), SMB2_VERSION_ANY, 0x0210, .atLeast(.smb2_10)),
+            (.atLeast(.smb3_00), SMB2_VERSION_ANY3, 0x0300, .atLeast(.smb3_00)),
+            (.atLeast(.smb3_02), SMB2_VERSION_ANY3, 0x0302, .atLeast(.smb3_02)),
+            (.atLeast(.smb3_11), SMB2_VERSION_0311, 0x0311, .atLeast(.smb3_11)),
+            (.exact(.smb2_02), SMB2_VERSION_0202, 0, .exact(.smb2_02)),
+            (.exact(.smb2_10), SMB2_VERSION_0210, 0, .exact(.smb2_10)),
+            (.exact(.smb3_00), SMB2_VERSION_0300, 0, .exact(.smb3_00)),
+            (.exact(.smb3_02), SMB2_VERSION_0302, 0, .exact(.smb3_02)),
+            (.exact(.smb3_11), SMB2_VERSION_0311, 0, .exact(.smb3_11)),
         ]
 
-        for (preference, expectedVersion, expectedRequirement) in expectations {
+        for (preference, expectedVersion, expectedMinVersion, expectedRequirement) in expectations {
             try await withFreshContext { ctx in
                 try await SMBClient.configure(ctx, with: SMBConfiguration(dialect: preference))
                 #expect(ctx.raw.pointee.version == expectedVersion)
+                #expect(ctx.raw.pointee.min_version == expectedMinVersion)
                 #expect(preference.bridgeRequirement == expectedRequirement)
             }
+        }
+
+        // Switching from a minimum back to an exact version clears min_version.
+        try await withFreshContext { ctx in
+            try await Bridge.setDialect(context: ctx, dialect: .atLeast(.smb3_02))
+            #expect(ctx.raw.pointee.min_version == 0x0302)
+            try await Bridge.setDialect(context: ctx, dialect: .smb2_02)
+            #expect(ctx.raw.pointee.version == SMB2_VERSION_0202)
+            #expect(ctx.raw.pointee.min_version == 0)
         }
     }
 

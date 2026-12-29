@@ -245,7 +245,12 @@ class Bridge {
     /// Sets the dialects a context offers when it negotiates.
     static func setDialect(context: Context, dialect: DialectPreference) async throws {
         try await perform(context: context) {
-            smb2_set_version(context.raw, dialect.rawValue)
+            switch dialect {
+            case let .atLeast(minimum):
+                swiftsmb_set_min_version(context.raw, minimum.negotiateVersion)
+            default:
+                smb2_set_version(context.raw, dialect.rawValue)
+            }
         }
     }
 
