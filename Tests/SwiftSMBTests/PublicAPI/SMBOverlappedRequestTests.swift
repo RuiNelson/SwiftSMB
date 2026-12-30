@@ -35,6 +35,39 @@ struct SMBOverlappedRequestTests {
         )
     }
 
+    /// Polls `condition` until it holds or `seconds` pass, and returns whether it holds.
+    ///
+    /// It does not throw when the time is up, so a test that holds a context queue always gets to release it.
+    private static func eventually(
+        within seconds: TimeInterval = 30,
+        _ condition: () async -> Bool
+    ) async -> Bool {
+        let deadline = DispatchTime.now() + seconds
+        while await !condition() {
+            guard !Task.isCancelled, DispatchTime.now() < deadline else { return false }
+            try? await Task.sleep(nanoseconds: 1_000_000)
+        }
+        return true
+    }
+
+    /// Runs `body` on the context queue, once the batch being served has ended.
+    ///
+    /// A batch answers its last request a moment before it closes, and before libsmb2 is done with the reply. Unlike
+    /// `Bridge.perform(context:_:)`, this does not close an open batch, so one that was left open shows.
+    private static func afterBatch<T: Sendable>(
+        on context: Bridge.Context,
+        _ body: @escaping @Sendable () -> T
+    ) async -> T {
+        await withCheckedContinuation { continuation in
+            context.queue.async { continuation.resume(returning: body()) }
+        }
+    }
+
+    /// The requests that wait in the open batch, or `nil` if none is open.
+    private static func arrivalCount(in context: Bridge.Context) -> Int? {
+        context.protectedOpenBatch.withLock { $0?.arrivals.count }
+    }
+
     @Test("blocks are 2 MiB by default, clamped to what the server accepts")
     func defaultBlockSize() async throws {
         let connection = try await Self.connect()
@@ -189,12 +222,11 @@ struct SMBOverlappedRequestTests {
                 }
                 return try await group.reduce(into: 0) { count, _ in count += 1 }
             }
-            try await Task.sleep(nanoseconds: 50_000_000)
-            #expect(context.hasOpenBatch)
-            #expect(context.protectedOpenBatch.current?.arrivals.count == 20)
+            #expect(await Self.eventually { Self.arrivalCount(in: context) == 20 })
             release.signal()
-            #expect(try await stats == 20)
-            #expect(!context.hasOpenBatch)
+            let answers = try await stats
+            #expect(answers == 20)
+            #expect(await Self.afterBatch(on: context) { !context.hasOpenBatch })
         }
     }
 
@@ -204,14 +236,12 @@ struct SMBOverlappedRequestTests {
             let release = DispatchSemaphore(value: 0)
             context.enqueue { release.wait() }
             async let before = Bridge.fileStatistics(context: context, path: "largefile.bin")
-            try await Task.sleep(nanoseconds: 20_000_000)
+            #expect(await Self.eventually { context.hasOpenBatch })
             let first = context.protectedOpenBatch.current
             async let alone: Void = Bridge.echo(context: context)
-            try await Task.sleep(nanoseconds: 20_000_000)
-            #expect(first != nil)
-            #expect(!context.hasOpenBatch)
+            #expect(await Self.eventually { !context.hasOpenBatch })
             async let after = Bridge.fileStatistics(context: context, path: "largefile.bin")
-            try await Task.sleep(nanoseconds: 20_000_000)
+            #expect(await Self.eventually { context.hasOpenBatch })
             #expect(context.protectedOpenBatch.current !== first)
             release.signal()
             _ = try await (before, alone, after)
@@ -227,16 +257,16 @@ struct SMBOverlappedRequestTests {
             let release = DispatchSemaphore(value: 0)
             context.enqueue { release.wait() }
             async let read = Bridge.read(context: context, file: file, count: 1 << 20, offset: 0)
-            try await Task.sleep(nanoseconds: 20_000_000)
+            #expect(await Self.eventually { Self.arrivalCount(in: context) == 1 })
             async let isKnown: Bool = Bridge
                 .performOverlapped(context: context, isWithdrawable: false) { context, call in
                     call.resolve(.success(context.raw.pointee.outqueue == nil && context.hasRequestsWithoutTimeout))
                 }
-            try await Task.sleep(nanoseconds: 20_000_000)
+            #expect(await Self.eventually { Self.arrivalCount(in: context) == 2 })
             release.signal()
             #expect(try await isKnown)
             #expect(try await read.count == 1 << 20)
-            #expect(!context.hasRequestsWithoutTimeout)
+            #expect(await Self.afterBatch(on: context) { !context.hasRequestsWithoutTimeout })
             try await Bridge.close(context: context, file: file)
         }
     }
@@ -249,11 +279,16 @@ struct SMBOverlappedRequestTests {
         defer { try? await file.close() }
         let context = try connection.requireContext()
         // More than the credits pay for, so that the last ones wait.
-        let reads = (0 ..< 200).map { _ in Task { try await file.pread(upTo: 1 << 20, at: 0) } }
-        try await Task.sleep(nanoseconds: 2_000_000)
-        reads.forEach { $0.cancel() }
-        for read in reads {
-            _ = await read.result
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0 ..< 200 {
+                group.addTask { _ = try await file.pread(upTo: 1 << 20, at: 0) }
+            }
+            // The first answer shows that the requests are on their way.
+            try await group.next()
+            group.cancelAll()
+            // The answers of the others do not matter, and most are cancellations.
+            while await group.nextResult() != nil {
+            }
         }
         let read = try await file.read(upTo: 1 << 20)
         #expect(read?.count == 1 << 20)
@@ -335,11 +370,17 @@ struct SMBOverlappedRequestTests {
         let data = Self.pattern(32 * 1024 * 1024)
         var partial = 0
 
-        for delay in [500_000, 2_000_000, 5_000_000, 10_000_000, 20_000_000] as [UInt64] {
+        // A busy machine can outlast every delay, so the first write is interrupted once some of it has arrived.
+        for delay in [nil, 500_000, 2_000_000, 5_000_000, 10_000_000, 20_000_000] as [UInt64?] {
             try await connection.dumpToFile(Data(), path: remote)
             let file = try await connection.openFile([.read, .write], path: remote)
             let task = Task { try await file.write(data) }
-            try await Task.sleep(nanoseconds: delay)
+            if let delay {
+                try await Task.sleep(nanoseconds: delay)
+            }
+            else {
+                #expect(await Self.eventually { await (try? file.stat.size) ?? 0 > 0 })
+            }
             task.cancel()
             let result = await task.result
 
