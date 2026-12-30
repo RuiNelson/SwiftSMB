@@ -109,6 +109,10 @@ let observation = item.observe(\.status) { item, _ in
 }
 ```
 
+The asset keeps the size the file had when it was opened. If the file is truncated on the server after that, reads of the
+part it lost fail with `EIO`, and the part that remains can still be read. AVFoundation reports the error while it loads
+the asset; once the tracks are loaded, it may instead treat the missing media as absent, without failing.
+
 ## Performance notes
 
 - All requests from AVFoundation share one read-only file handle and read with `SMBFile.pread(upTo:at:)`, in

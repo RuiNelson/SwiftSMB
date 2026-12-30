@@ -111,6 +111,46 @@
             }
         }
 
+        @available(macOS 13, iOS 16, tvOS 16, macCatalyst 16, visionOS 1, *)
+        @Test("a file truncated after it was opened fails with an I/O error", arguments: [0, 20000] as [FileSize])
+        func truncatedFileFailsToLoad(newSize: FileSize) async throws {
+            try await withUploadedMovie { connection, path in
+                let asset = connection.makeAsset(path: path)
+                let loader = try #require(asset as? SMBMediaAsset).loader
+                // The first request opens the file and reports its size, before the file shrinks.
+                let delegate = InterruptingDelegate(loader: loader) {
+                    try await connection.truncateFile(path: path, toSize: newSize)
+                }
+                asset.resourceLoader.setDelegate(delegate, queue: loader.queue)
+
+                do {
+                    _ = try await asset.load(.duration)
+                    Issue.record("Expected loading a truncated file to fail")
+                }
+                catch {
+                    #expect(posixCodes(in: error).contains(Int(EIO)), "\(error)")
+                }
+                #expect(delegate.interrupted)
+            }
+        }
+
+        @available(macOS 13, iOS 16, tvOS 16, macCatalyst 16, visionOS 1, *)
+        @Test("an empty file isn't reported as an I/O error") func emptyFileIsNotAnIOError() async throws {
+            let connection = try await mediaConnection()
+            defer { try? await connection.close() }
+            let path = uniquePath("empty") + ".mp4"
+            try await connection.dumpToFile(Data(), path: path)
+            defer { await removeWhenReleased(path, on: connection) }
+
+            do {
+                _ = try await connection.makeAsset(path: path).load(.duration)
+                Issue.record("Expected loading an empty file to fail")
+            }
+            catch {
+                #expect(!posixCodes(in: error).contains(Int(EIO)), "\(error)")
+            }
+        }
+
         @available(macOS 15, iOS 18, tvOS 18, macCatalyst 18, visionOS 2, *)
         @Test("releasing a player item stops serving its requests", .timeLimit(.minutes(1)))
         func releasingPlayerItemStopsServingRequests() async throws {
@@ -180,6 +220,51 @@
             defer { await removeWhenReleased(path, on: connection) }
 
             try await body(connection, path)
+        }
+    }
+
+    /// Hands requests to a loader, running `interruption` once, between the first request and the second.
+    @available(macOS 13, iOS 16, tvOS 16, macCatalyst 16, visionOS 1, *)
+    private final class InterruptingDelegate: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
+        private let loader: MediaResourceLoader
+        private let interruption: @Sendable () async throws -> Void
+        // Only used on the delegate queue.
+        private var requestCount = 0
+        private let lock = NSLock()
+        private var interruptionSucceeded = false
+
+        init(loader: MediaResourceLoader, interruption: @escaping @Sendable () async throws -> Void) {
+            self.loader = loader
+            self.interruption = interruption
+        }
+
+        /// Whether the interruption ran to its end.
+        var interrupted: Bool {
+            lock.withLock { interruptionSucceeded }
+        }
+
+        func resourceLoader(
+            _ resourceLoader: AVAssetResourceLoader,
+            shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest
+        ) -> Bool {
+            requestCount += 1
+            if requestCount == 2 {
+                let finished = DispatchSemaphore(value: 0)
+                Task { [self] in
+                    defer { finished.signal() }
+                    guard await (try? interruption()) != nil else { return }
+                    lock.withLock { interruptionSucceeded = true }
+                }
+                finished.wait()
+            }
+            return loader.resourceLoader(
+                resourceLoader,
+                shouldWaitForLoadingOfRequestedResource: loadingRequest
+            )
+        }
+
+        func resourceLoader(_ resourceLoader: AVAssetResourceLoader, didCancel request: AVAssetResourceLoadingRequest) {
+            loader.resourceLoader(resourceLoader, didCancel: request)
         }
     }
 

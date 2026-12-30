@@ -14,7 +14,8 @@
         /// until AVFoundation loads the asset; failures, such as a missing file or a closed connection, surface as the
         /// asset's loading errors or as `AVPlayerItem.status` `.failed`. AVFoundation keeps only the SMB error's
         /// `SMBError.posixCode`, as the loading error's underlying `NSPOSIXErrorDomain` error: `ENOENT` for a
-        /// missing file, `ENOTCONN` for a closed connection.
+        /// missing file, `ENOTCONN` for a closed connection. Reading a part that the file lost because it was truncated
+        /// after the asset opened it fails with `EIO`.
         ///
         /// The asset keeps this connection alive while it exists. Disconnecting the connection makes further reads
         /// fail. All reads share the connection with any other operations it performs. Releasing the asset, or the

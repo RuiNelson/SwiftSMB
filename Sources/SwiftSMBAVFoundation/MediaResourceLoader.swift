@@ -95,7 +95,9 @@
                 }
 
                 if let range {
-                    var offset = min(range.start, file.size)
+                    // A request at or past the end of the file has nothing to read and succeeds.
+                    let start = min(range.start, file.size)
+                    var offset = start
                     let end = range.toEnd ? file.size : min(range.end, file.size)
                     while offset < end {
                         try Task.checkCancellation()
@@ -105,7 +107,12 @@
                         guard let data = try await file.handle.pread(
                             upTo: min(file.blockSize, end - offset),
                             at: offset
-                        ) else { break }
+                        ), !data.isEmpty else {
+                            // The file was truncated after it was opened. Finishing the request normally would tell
+                            // AVFoundation that it got every byte.
+                            try Task.checkCancellation()
+                            throw SMBFileTransferErrors.shortRead(expected: end - start, actual: offset - start)
+                        }
                         onQueue(request) { $0.dataRequest?.respond(with: data) }
                         offset += FileOffset(data.count)
                     }
