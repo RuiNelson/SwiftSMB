@@ -57,7 +57,11 @@
             // task captures the server, not the loader, so it never keeps the loader alive.
             lock.withLock {
                 tasks[id] = Task { [weak self] in
-                    await server.serve(request, range: range)
+                    // AVFoundation decides when to ask for data, so a close that lands meanwhile is not the app's
+                    // misuse. The task that opens the file inherits this value from the request that starts it.
+                    await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+                        await server.serve(request, range: range)
+                    }
                     self?.removeTask(id)
                 }
             }
@@ -101,9 +105,6 @@
                     let end = range.toEnd ? file.size : min(range.end, file.size)
                     while offset < end {
                         try Task.checkCancellation()
-                        guard !file.handle.closed else {
-                            throw SMBError.connectionClosed
-                        }
                         guard let data = try await file.handle.pread(
                             upTo: min(file.blockSize, end - offset),
                             at: offset
@@ -191,6 +192,7 @@
         }
 
         func prepared() async throws -> Prepared {
+            // A request that reads nothing would otherwise succeed with what an earlier one learned.
             guard !connection.closed else {
                 throw SMBError.connectionClosed
             }

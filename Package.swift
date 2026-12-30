@@ -8,7 +8,7 @@ let includeIntegrationTests = Context.environment["SWIFTSMB_SKIP_INTEGRATION_TES
 var testTargets: [Target] = [
     .testTarget(
         name: "SwiftSMBUnitTests",
-        dependencies: ["SwiftSMB"],
+        dependencies: ["SwiftSMB", "SwiftSMBAVFoundation"],
         path: "Tests/SwiftSMBUnitTests"
     ),
 ]

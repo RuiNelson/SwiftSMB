@@ -123,18 +123,32 @@ private struct OpenedFile: Equatable {
     let opLock: SMBFile.OpLock
 }
 
-private final class InMemoryFile: SMBFileProtocol, @unchecked Sendable {
+/// What a media loader asks of a client and its file.
+enum InMemoryOperation {
+    case openFile
+    case stat
+    case pread
+}
+
+final class InMemoryFile: SMBFileProtocol, @unchecked Sendable {
     let id = UUID()
     let path: String
     let stream: String?
     private let storage: Storage
     private var offset = 0
     private(set) var closed = false
+    private let willPerform: @Sendable (InMemoryOperation) async throws -> Void
 
-    init(path: String, stream: String?, storage: Storage) {
+    fileprivate init(
+        path: String,
+        stream: String?,
+        storage: Storage,
+        willPerform: @escaping @Sendable (InMemoryOperation) async throws -> Void
+    ) {
         self.path = path
         self.stream = stream
         self.storage = storage
+        self.willPerform = willPerform
     }
 
     private var contents: Data { storage[path] ?? Data() }
@@ -157,6 +171,7 @@ private final class InMemoryFile: SMBFileProtocol, @unchecked Sendable {
 
     func pread(upTo: FileSize, at offset: FileOffset, blockSize _: FileSize?) async throws -> Data? {
         precondition(upTo > 0)
+        try await willPerform(.pread)
         let data = Data(contents.dropFirst(Int(offset)).prefix(Int(clamping: upTo)))
         return data.isEmpty ? nil : data
     }
@@ -179,7 +194,12 @@ private final class InMemoryFile: SMBFileProtocol, @unchecked Sendable {
     func close() async throws { closed = true }
     var stat: SMBStat {
         get async throws {
-            SMBStat(type: .file, size: FileSize(contents.count), modificationTime: Date(timeIntervalSince1970: 0))
+            try await willPerform(.stat)
+            return SMBStat(
+                type: .file,
+                size: FileSize(contents.count),
+                modificationTime: Date(timeIntervalSince1970: 0)
+            )
         }
     }
 
@@ -201,7 +221,7 @@ private final class InMemoryFile: SMBFileProtocol, @unchecked Sendable {
     }
 }
 
-private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
+final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
     let id = UUID()
     let server: SMBLocation
     let share: String
@@ -215,7 +235,9 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
     let acceptedWriteBlockSize: FileSize = 65536
     private let storage = Storage()
     private(set) var closed = false
-    private(set) var opened: [OpenedFile] = []
+    fileprivate private(set) var opened: [OpenedFile] = []
+    /// Runs as an operation arrives, before it does anything. What it throws, the operation throws.
+    var willPerform: @Sendable (InMemoryOperation) async throws -> Void = { _ in }
     var timeout: TimeInterval = .infinity
 
     init(
@@ -360,11 +382,12 @@ private final class InMemoryClient: SMBClientProtocol, @unchecked Sendable {
         sharing: SMBFile.Sharing,
         opLock: SMBFile.OpLock
     ) async throws -> InMemoryFile {
+        try await willPerform(.openFile)
         opened.append(OpenedFile(stream: stream, sharing: sharing, opLock: opLock))
         if flags.contains(.truncate) {
             storage[path] = nil
         }
-        return InMemoryFile(path: path, stream: stream, storage: storage)
+        return InMemoryFile(path: path, stream: stream, storage: storage, willPerform: willPerform)
     }
 
     func loadFile(path: String, blockSize _: FileSize?) async throws -> Data {

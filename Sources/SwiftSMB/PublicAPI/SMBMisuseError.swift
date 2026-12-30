@@ -39,11 +39,13 @@ public enum SMBMisuseError: Swift.Error, LocalizedError, CustomStringConvertible
 }
 
 /// Whether a misuse stops a debug build.
-enum SMBMisuseScope {
+///
+/// `package`, not public, for the modules of this package that use a connection on their own behalf.
+package enum SMBMisuseScope {
     /// `false` while the library uses a connection on its own behalf, such as a cache's control connection, a
-    /// keep-alive, or a watcher loop: a close that lands then is a race the library expects, not the caller's misuse.
-    /// The operation still throws. Tests turn it off to observe what a release build throws.
-    @TaskLocal static var assertsOnMisuse = true
+    /// keep-alive, a watcher loop, or a media loader: a close that lands then is a race the library expects, not the
+    /// caller's misuse. The operation still throws. Tests turn it off to observe what a release build throws.
+    @TaskLocal package static var assertsOnMisuse = true
 }
 
 /// Stops a debug build at `error`, then throws it.
