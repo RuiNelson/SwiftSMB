@@ -156,7 +156,7 @@ you're done.
   the total. With `length`, the upload stops after that many bytes and leaves the rest of the stream unread; a stream
   that ends sooner fails the upload. Uploads are atomic by default, refuse an existing file unless you pass
   `overwrite: true`, and resume with `startFromFileOffset`, the number of bytes already on the share: the stream supplies
-  the bytes that follow them.
+  the bytes that follow them, and replaces anything the remote file holds past that offset.
 - **Downloads** write bytes to the stream as they arrive, so a download that is stopped or fails leaves the bytes received so
   far in the stream.
 

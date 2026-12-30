@@ -806,8 +806,12 @@ struct SMBConnectionStreamTransferTests {
         #expect(names.isEmpty)
     }
 
-    @Test("stream upload resumes after the remote prefix")
-    func streamUploadResumesAfterRemotePrefix() async throws {
+    @Test(
+        "stream upload resumes after the remote prefix, and drops what followed it",
+        arguments: [true, false],
+        [0, 2, 4, 6]
+    )
+    func streamUploadResumesAfterRemotePrefix(atomic: Bool, tailSize: Int) async throws {
         let connection = try await publicConnection()
         defer { try? await connection.close() }
 
@@ -815,17 +819,43 @@ struct SMBConnectionStreamTransferTests {
         defer { try? await connection.deleteFile(path: remote) }
 
         let prefix = Data((0 ..< 8).map { UInt8($0) })
-        let tail = Data((8 ..< 14).map { UInt8($0) })
+        let tail = Data((0 ..< tailSize).map { UInt8(8 + $0) })
         try await connection.dumpToFile(prefix + Data(repeating: 0xEE, count: 4), path: remote)
 
         try await connection.upload(
             from: InputStream(data: tail),
             to: remote,
             startFromFileOffset: 8,
+            atomic: atomic,
             bufferSize: 4
         ) { _, _, _, _ in true }
 
         await #expect(try connection.loadFile(path: remote) == prefix + tail)
+    }
+
+    @Test("a stopped stream upload in place leaves only the prefix and the bytes it wrote")
+    func stoppedStreamUploadInPlaceLeavesNoOldBytes() async throws {
+        let connection = try await publicConnection()
+        defer { try? await connection.close() }
+
+        let remote = uniquePath("stream-upload-resume-stop") + ".bin"
+        defer { try? await connection.deleteFile(path: remote) }
+
+        let prefix = Data((0 ..< 8).map { UInt8($0) })
+        let tail = Data((8 ..< 20).map { UInt8($0) })
+        try await connection.dumpToFile(prefix + Data(repeating: 0xEE, count: 40), path: remote)
+
+        await #expect(throws: SMBFileTransferErrors.transferCancelled) {
+            try await connection.upload(
+                from: InputStream(data: tail),
+                to: remote,
+                startFromFileOffset: 8,
+                atomic: false,
+                bufferSize: 4
+            ) { _, _, _, _ in false }
+        }
+
+        await #expect(try connection.loadFile(path: remote) == prefix + tail.prefix(4))
     }
 
     @Test("stream upload offset requires the remote prefix")

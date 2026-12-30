@@ -44,6 +44,48 @@ struct TransferWithStaleCacheTests {
         }
     }
 
+    @Test("a stream upload in place tells the cache of the bytes it drops", arguments: [0, 500])
+    func resumedStreamUpload(tailSize: Int) async throws {
+        try await withCacheTestDirectory { client, directory in
+            let path = directory + "/file.bin"
+            try await makeRemoteFile(client, path: path, contents: data)
+            client.attachCache(SMBReferenceCache(configuration: .init(metadata: .answer(
+                for: 600,
+                includingMissing: false
+            ))))
+            #expect(try await client.loadFile(path: path) == data)
+            #expect(try await client.stat(path: path)?.size == FileSize(data.count))
+
+            let tail = Data(repeating: 0xEE, count: tailSize)
+            try await client.upload(
+                from: InputStream(data: tail),
+                to: path,
+                startFromFileOffset: 4000,
+                atomic: false
+            ) { _, _, _, _ in true }
+            #expect(try await client.stat(path: path)?.size == FileSize(4000 + tailSize))
+            #expect(try await client.loadFile(path: path) == data.prefix(4000) + tail)
+        }
+    }
+
+    @Test("a stream upload in place truncates only a file that is longer than its offset", arguments: [4000, 4001])
+    func truncatesOnlyLongerFiles(size: Int) async throws {
+        try await withCacheTestDirectory { client, directory in
+            let path = directory + "/file.bin"
+            try await makeRemoteFile(client, path: path, contents: data.prefix(size))
+            let cache = RecordingCache()
+            client.attachCache(cache)
+            // Without bytes to write, only a truncation changes the file.
+            try await client.upload(
+                from: InputStream(data: Data()),
+                to: path,
+                startFromFileOffset: 4000,
+                atomic: false
+            ) { _, _, _, _ in true }
+            #expect(await cache.events.contains(.invalidate(path: path)) == (size > 4000))
+        }
+    }
+
     @Test("a download gets all of the file", arguments: [nil, 100] as [Int?])
     func download(cachedSize: Int?) async throws {
         try await withStaleStat(cachedSize: cachedSize, data: data, size: 4000) { client, path, local in

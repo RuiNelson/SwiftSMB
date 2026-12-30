@@ -271,7 +271,9 @@ public extension SMBClient {
     ///
     /// To resume a partial upload, pass the number of bytes the remote file already holds as `startFromFileOffset`, and
     /// position the stream after them: the offset applies only to the remote file, which must contain at least that
-    /// many bytes. An atomic upload copies those bytes to the temporary file first.
+    /// many bytes. Anything the remote file holds past the offset is discarded: an atomic upload copies only the bytes
+    /// before it to the temporary file, and one with `atomic` set to `false` truncates the remote file to the offset
+    /// before it writes, so those bytes are lost even if the upload then fails or is stopped.
     ///
     /// Without a `length`, the size of the upload isn't known in advance, so `continuation` receives the number of
     /// bytes transferred so far as the total. With a `length`, a stream that ends before supplying that many bytes
@@ -452,7 +454,12 @@ private func uploadBlocks(
 ) async throws {
     let offset = mode.offset
     try Task.checkCancellation()
-    try await validateRemoteDestination(on: connection, at: remote, mode: mode, operation: operation)
+    let existingSize = try await validateRemoteDestination(
+        on: connection,
+        at: remote,
+        mode: mode,
+        operation: operation
+    )
     try await validateOrCreateRemoteParent(
         on: connection,
         for: remote,
@@ -465,6 +472,13 @@ private func uploadBlocks(
     case .resume: [.write]
     case .createNew: [.write, .create, .exclusive]
     case .overwrite: atomic ? [.write, .create, .exclusive] : [.write, .create, .truncate]
+    }
+    // Only a resumed upload written in place finds old bytes past its start; the open takes care of the others.
+    let truncatesTarget = if case .resume = mode, !atomic, let existingSize {
+        existingSize > offset
+    }
+    else {
+        false
     }
 
     // Cleanup owns only a temporary file successfully created by this transfer.
@@ -499,6 +513,7 @@ private func uploadBlocks(
             totalBytes: totalBytes,
             blockSize: blockSize,
             keepsPrefix: !atomic,
+            truncatesTarget: truncatesTarget,
             operation: operation,
             onTargetOpened: { shouldRemoveRemoteTemp = atomic },
             continuation: continuation
@@ -619,6 +634,9 @@ private func transferRemoteFileToWriter(
 /// With `keepsPrefix`, each block is sent only after the server acknowledged the previous one. The size of a partial
 /// file then tells what it holds, so a later transfer can resume from it. Blocks in flight together can reach the file
 /// in any order, and leave a hole that its size does not show when the transfer is interrupted.
+///
+/// With `truncatesTarget`, what the file holds past `startingOffset` is discarded before the first block is written.
+/// At the end would be too late: the size of a partial file would count old bytes as uploaded.
 private func transferReaderToRemoteFile(
     on connection: SMBClient,
     reader: some UploadBlockReader,
@@ -628,6 +646,7 @@ private func transferReaderToRemoteFile(
     totalBytes: FileSize?,
     blockSize: FileSize,
     keepsPrefix: Bool,
+    truncatesTarget: Bool,
     operation: String,
     onTargetOpened: () -> Void,
     continuation: SMBClient.TransferProgress
@@ -635,6 +654,9 @@ private func transferReaderToRemoteFile(
     let file = try await connection.openFile(flags, path: target)
     onTargetOpened()
     defer { try? await file.close() }
+    if truncatesTarget {
+        try await file.truncate(toSize: startingOffset)
+    }
 
     var tracker = ProgressTracker(totalBytes: totalBytes)
     // Blocks are produced one at a time, so this only moves forward.
@@ -1034,24 +1056,26 @@ private func streamFailure(
 // MARK: - Validation & Preparation
 
 /// Checks the destination of an upload before anything is created on the server. The server is asked, never the cache.
+///
+/// - Returns: The size of the existing destination, or `nil` if there is none.
 private func validateRemoteDestination(
     on connection: SMBClient,
     at path: String,
     mode: TransferMode,
     operation: String
-) async throws {
+) async throws -> FileSize? {
     if case let .resume(offset) = mode {
-        try await validateRemoteFile(on: connection, at: path, minimumSize: offset, operation: operation)
-        return
+        return try await validateRemoteFile(on: connection, at: path, minimumSize: offset, operation: operation).size
     }
     guard let stat = try await connection.statOnServer(path: path) else {
-        return
+        return nil
     }
     switch stat.type {
     case .file, .link:
         guard mode == .overwrite else {
             throw SMBFileTransferErrors.remoteFileAlreadyExists(path: path)
         }
+        return stat.size
     case .directory:
         throw SMBFileTransferErrors.remotePathIsADirectory(path: path)
     default:
