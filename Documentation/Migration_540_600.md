@@ -27,6 +27,9 @@ change that the compiler reports. The ones it cannot report are listed first —
   link to one, it throws `SMBFileTransferErrors.remotePathIsAFile(path:)`.
 - **Uploads and downloads refuse a destination that already exists.** They used to replace it. Pass `overwrite: true` to
   keep doing so. See [Transfers](#transfers).
+- **A stream upload that resumes in place discards what the remote file holds past the offset.** With `atomic: false`
+  and `startFromFileOffset:`, the file is truncated to the offset before the first block is written, so those bytes are
+  lost even if the upload then fails. They used to stay after the uploaded ones when the file was longer.
 - **Returning `false` from a progress closure throws** `SMBFileTransferErrors.transferCancelled`, also from `copyFile`.
   The call used to return normally.
 - **The last two progress arguments changed meaning.** They are the size of the latest block and the seconds since the
