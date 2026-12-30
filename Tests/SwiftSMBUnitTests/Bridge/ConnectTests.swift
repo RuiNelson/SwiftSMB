@@ -48,16 +48,24 @@
             )
         }
 
+        /// Measures the fastest of a few connects: a busy machine delays some of them, while a wait in the connect
+        /// itself, if only for one interval of its loop, delays them all.
         @Test("a refused connection fails at once with ECONNREFUSED")
         func refusedConnection() async throws {
-            let port = try #require(LocalListener(isListening: false))
-            let start = DispatchTime.now()
-            let error = await #expect(throws: SMBError.self) {
-                _ = try await SMBClient(port.location, share: "share")
+            var fastest = Double.infinity
+            for _ in 0 ..< 5 {
+                let port = try #require(LocalListener(isListening: false))
+                let start = DispatchTime.now()
+                let error = await #expect(throws: SMBError.self) {
+                    _ = try await SMBClient(port.location, share: "share")
+                }
+                let elapsed = Self.elapsed(since: start)
+                #expect(error?.posixCode == ECONNREFUSED)
+                #expect(error?.operation == "smb2_connect_share")
+                #expect(elapsed < Self.promptly)
+                fastest = min(fastest, elapsed)
             }
-            #expect(error?.posixCode == ECONNREFUSED)
-            #expect(error?.operation == "smb2_connect_share")
-            #expect(Self.elapsed(since: start) < Self.promptly)
+            #expect(fastest < Double(Bridge.connectPollIntervalNanoseconds) / 1_000_000_000)
         }
 
         /// Without the protection this ends the test process, with SIGPIPE.

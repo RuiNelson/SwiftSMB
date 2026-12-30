@@ -106,7 +106,7 @@ extension Bridge {
     static let defaultConnectTimeoutSeconds: Int32 = 30
 
     /// The longest a connecting loop waits before it checks whether it has been cancelled.
-    private static let connectPollIntervalNanoseconds: UInt64 = 100_000_000
+    static let connectPollIntervalNanoseconds: UInt64 = 100_000_000
 
     private static let connectOperation = "smb2_connect_share"
 

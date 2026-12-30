@@ -4,16 +4,94 @@ import Testing
 
 // MARK: Fuzzing
 
-extension Trait where Self == ConditionTrait {
-    /// Marks a randomized test that runs many seeds, and skips it when `SWIFTSMB_SKIP_FUZZ_TESTS` is set.
-    ///
-    /// These tests keep every core busy for minutes on a small machine, which starves the timing-sensitive tests
-    /// running beside them, so CI skips them; run them locally (and longer with `SWIFTSMB_CACHE_FUZZ_SCALE`).
-    static var fuzzing: Self {
-        .enabled(
+/// Marks a randomized test that runs many seeds: skips it when `SWIFTSMB_SKIP_FUZZ_TESTS` is set, and otherwise runs it
+/// on threads of its own.
+struct FuzzingTrait: SuiteTrait, TestTrait, TestScoping {
+    var isRecursive: Bool {
+        true
+    }
+
+    func prepare(for test: Test) async throws {
+        try await ConditionTrait.enabled(
             if: ProcessInfo.processInfo.environment["SWIFTSMB_SKIP_FUZZ_TESTS"] == nil,
             "SWIFTSMB_SKIP_FUZZ_TESTS is set"
         )
+        .prepare(for: test)
+    }
+
+    func provideScope(
+        for _: Test,
+        testCase _: Test.Case?,
+        performing function: @Sendable () async throws -> Void
+    ) async throws {
+        if #available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, macCatalyst 18, *) {
+            try await withTaskExecutorPreference(FuzzingExecutor.shared, operation: function)
+        }
+        else {
+            try await function()
+        }
+    }
+}
+
+extension Trait where Self == FuzzingTrait {
+    /// Marks a randomized test that runs many seeds, and skips it when `SWIFTSMB_SKIP_FUZZ_TESTS` is set.
+    ///
+    /// These tests keep every core busy for minutes on a small machine, which slows down the timing-sensitive tests
+    /// running beside them, so CI skips them; run them locally (and longer with `SWIFTSMB_CACHE_FUZZ_SCALE`).
+    static var fuzzing: Self {
+        Self()
+    }
+}
+
+/// Runs the randomized tests, with their child tasks and the actors they call, on as many threads as there are cores.
+///
+/// They hardly ever wait, so on the cooperative pool they would hold all its threads, and a test beside them whose
+/// operation has finished would only find out many seconds later. Between threads, the system shares the cores.
+///
+/// (A concurrent dispatch queue in place of these threads doubles the time that the tests take.)
+@available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, macCatalyst 18, *)
+private final class FuzzingExecutor: TaskExecutor, @unchecked Sendable {
+    static let shared = FuzzingExecutor()
+
+    private let condition = NSCondition()
+    /// The jobs to run, from `firstJob` on. Guarded by `condition`.
+    private var jobs: [UnownedJob] = []
+    private var firstJob = 0
+
+    /// The threads last as long as the process.
+    private init() {
+        for _ in 0 ..< ProcessInfo.processInfo.activeProcessorCount {
+            let thread = Thread { [unowned self] in
+                while true {
+                    nextJob().runSynchronously(on: asUnownedTaskExecutor())
+                }
+            }
+            thread.name = "SwiftSMBTests.fuzzing"
+            thread.start()
+        }
+    }
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        condition.lock()
+        jobs.append(job)
+        condition.signal()
+        condition.unlock()
+    }
+
+    private func nextJob() -> UnownedJob {
+        condition.lock()
+        defer { condition.unlock() }
+        while firstJob == jobs.count {
+            condition.wait()
+        }
+        let job = jobs[firstJob]
+        firstJob += 1
+        if firstJob == jobs.count {
+            jobs.removeAll(keepingCapacity: true)
+            firstJob = 0
+        }
+        return job
     }
 }
 
