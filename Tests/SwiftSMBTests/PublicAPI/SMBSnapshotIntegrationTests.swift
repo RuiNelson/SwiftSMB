@@ -110,6 +110,16 @@ struct SMBSnapshotIntegrationTests {
         }
     }
 
+    /// Runs `body` with a file that is open for reading.
+    private static func withOpenReport(
+        _ client: SMBClient,
+        _ body: (SMBFile) async throws -> some Any
+    ) async throws {
+        let file = try await client.openFile(.read, path: "report.txt")
+        defer { try? await file.close() }
+        _ = try await body(file)
+    }
+
     /// The operations that change a share, each on something that the share has, or on something new.
     private static let changes: [(name: String, body: @Sendable (SMBClient, String) async throws -> Void)] = [
         ("dumpToFile", { try await $0.dumpToFile(Data("x".utf8), path: $1) }),
@@ -160,6 +170,51 @@ struct SMBSnapshotIntegrationTests {
             defer { try? FileManager.default.removeItem(at: url) }
             try await client.upload(from: url, to: "report.txt", overwrite: true, atomic: true)
         }),
+        // What the snapshot holds, or lacks, does not decide how these end.
+        ("createDirectory that exists", { client, _ in try await client.createDirectory(path: "Reports") }),
+        ("createDirectory over a file", { client, _ in try await client.createDirectory(path: "report.txt") }),
+        ("delete what is missing", { try await $0.delete(path: $1) }),
+        ("changeAttributes of what is missing", { try await $0.changeAttributes(path: $1) { _ in .hidden } }),
+        ("dumpToFile of nothing", { client, _ in
+            try await client.dumpToFile(Data(), path: "report.txt", flags: .read)
+        }),
+        ("createSymLink to a directory", { try await $0.createSymLink(path: $1, destination: "Reports") }),
+        ("copyFile to a file that exists", { client, _ in
+            try await client.copyFile(from: "Reports/deleted.txt", to: "report.txt")
+        }),
+        ("copyFile to a directory", { client, _ in try await client.copyFile(from: "report.txt", to: "Reports") }),
+        ("copyFile onto itself", { client, _ in
+            try await client.copyFile(from: "report.txt", to: "report.txt", overwrite: true)
+        }),
+        ("copyFile of what is missing", { try await $0.copyFile(from: $1, to: $1 + "-copy") }),
+        ("upload to a file that exists", { client, _ in
+            try await client.upload(from: InputStream(data: Data("x".utf8)), to: "report.txt") { _, _, _, _ in true }
+        }),
+        ("upload to a directory", { client, _ in
+            try await client.upload(from: InputStream(data: Data()), to: "Reports") { _, _, _, _ in true }
+        }),
+        ("upload without a parent directory", { client, path in
+            try await client.upload(
+                from: InputStream(data: Data("x".utf8)),
+                to: path + "/a",
+                makePath: false
+            ) { _, _, _, _ in true }
+        }),
+        ("resumed upload of a complete file", { client, _ in
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try Data("as of \(oldName)".utf8).write(to: url)
+            defer { try? FileManager.default.removeItem(at: url) }
+            try await client.upload(from: url, to: "report.txt", resume: true)
+        }),
+        ("write", { client, _ in try await withOpenReport(client) { try await $0.write(Data("x".utf8)) } }),
+        ("write of nothing", { client, _ in try await withOpenReport(client) { try await $0.write(Data()) } }),
+        ("pwrite", { client, _ in try await withOpenReport(client) { try await $0.pwrite(Data("x".utf8), at: 0) } }),
+        ("pwrite of nothing", { client, _ in
+            try await withOpenReport(client) { try await $0.pwrite(Data(), at: 0) }
+        }),
+        ("truncate", { client, _ in try await withOpenReport(client) { try await $0.truncate(toSize: 0) } }),
+        ("setSparse", { client, _ in try await withOpenReport(client) { try await $0.setSparse(true) } }),
+        ("zero", { client, _ in try await withOpenReport(client) { try await $0.zero(0 ..< 1) } }),
         ("watchDirectory", { client, _ in _ = try await client.watchDirectory(path: "") }),
     ]
 

@@ -412,6 +412,7 @@ public final class SMBFile: SMBFileProtocol {
             let chunkSize = connection.clampedWriteBlockSize(blockSize)
             let context = try connection.requireContext()
             let handle = try requireHandle()
+            try context.requireWritable(operation: "SMBFile.write")
 
             return try await offsetTurns.take {
                 // The server decides where appended bytes land, so only other writes need the position they start at.
@@ -544,6 +545,7 @@ public final class SMBFile: SMBFileProtocol {
             try Self.validateEnd(of: data, at: offset, operation: "smb2_pwrite")
             let context = try connection.requireContext()
             let handle = try requireHandle()
+            try context.requireWritable(operation: "SMBFile.pwrite")
             let snapshot = changeSnapshot
             if !data.isEmpty {
                 protectedWroteToFile.current = true
@@ -631,7 +633,7 @@ public final class SMBFile: SMBFileProtocol {
     /// - Parameter newSize: The size the file is given.
     /// - Throws: ``SMBMisuseError`` or ``SMBError``.
     public func truncate(toSize newSize: FileSize) async throws {
-        try await changingContents { context, handle in
+        try await changingContents(operation: "SMBFile.truncate") { context, handle in
             try await Bridge.truncate(context: context, file: handle, length: newSize)
         }
     }

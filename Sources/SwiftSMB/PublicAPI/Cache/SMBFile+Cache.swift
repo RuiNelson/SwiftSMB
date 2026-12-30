@@ -86,10 +86,14 @@ extension SMBFile {
     }
 
     /// Runs a call that changes the contents or the metadata of the file, and reports the change.
-    func changingContents(_ body: (Bridge.Context, Bridge.FileHandle) async throws -> Void) async throws {
+    func changingContents(
+        operation: String,
+        _ body: (Bridge.Context, Bridge.FileHandle) async throws -> Void
+    ) async throws {
         try await connection.withOperation {
             let context = try connection.requireContext()
             let handle = try requireHandle()
+            try context.requireWritable(operation: operation)
             do {
                 try await body(context, handle)
             }

@@ -11,7 +11,7 @@ public extension SMBFile {
     /// - Parameter isSparse: Whether the file is to be sparse.
     /// - Throws: ``SMBMisuseError`` or ``SMBError``.
     func setSparse(_ isSparse: Bool) async throws {
-        try await changingContents { context, handle in
+        try await changingContents(operation: "SMBFile.setSparse") { context, handle in
             try await Bridge.setSparse(context: context, file: handle, isSparse)
         }
     }
@@ -26,7 +26,7 @@ public extension SMBFile {
     /// - Parameter range: The bytes to clear.
     /// - Throws: ``SMBMisuseError`` or ``SMBError``.
     func zero(_ range: Range<FileOffset>) async throws {
-        try await changingContents { context, handle in
+        try await changingContents(operation: "SMBFile.zero") { context, handle in
             try await Bridge.zero(context: context, file: handle, range: range)
         }
     }

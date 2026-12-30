@@ -258,6 +258,10 @@
             _ edit: (_ source: any SMBFileProtocol, _ temporary: any SMBFileProtocol) async throws -> Void
         ) async throws {
             let temporaryPath = try Self.siblingPath(of: destinationPath, suffix: "tmp")
+            // Before the image is looked for in the snapshot.
+            guard snapshot == nil else {
+                throw SMBError.invalidArgument(.snapshotCannotChange, operation: "SwiftSMBEXIFKit")
+            }
 
             let source = try await openFile([.read], path: sourcePath)
             var openSource: any SMBFileProtocol? = source

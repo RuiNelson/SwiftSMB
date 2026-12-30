@@ -592,6 +592,8 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     public func createDirectory(path: String, makePath: Bool = false) async throws {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: "SMBClient.createDirectory")
+            // Before anything is looked up: what the snapshot holds must not decide how the call ends.
+            try requireContext().requireWritable(operation: "SMBClient.createDirectory")
 
             // The server is asked, never the cache: with a stale answer, a directory others deleted would not be
             // created.
@@ -759,7 +761,8 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
 
         guard let isDirectory else {
             let targetIsDirectory = try await self.withOperation {
-                try await linkTargetIsDirectory(target: destination, linkPath: path, isAbsolute: isAbsolute)
+                try requireContext().requireWritable(operation: "SMBClient.createSymLink")
+                return try await linkTargetIsDirectory(target: destination, linkPath: path, isAbsolute: isAbsolute)
             }
             do {
                 try await createSymLink(
@@ -1010,6 +1013,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: "SMBClient.changeAttributes")
             let context = try requireContext()
+            try context.requireWritable(operation: "SMBClient.changeAttributes")
             let current = try await attributes(path: path)
             let new = change(current)
             // On the wire, FileAttributes 0 means "leave unchanged" (MS-FSCC); clearing every flag must be sent as

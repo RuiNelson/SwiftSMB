@@ -45,6 +45,85 @@ struct SMBSnapshotTests {
     }
 }
 
+/// A client that reads a snapshot refuses changes before it asks the server anything. These clients never connected, so
+/// a request would fail with another error.
+struct SnapshotRefusalTests {
+    private static func makeClient() throws -> SMBClient {
+        let snapshot = try #require(SMBSnapshot("@GMT-2026.01.02-03.04.05"))
+        return try SMBClient(
+            server: SMBLocation(host: "localhost"),
+            share: "share",
+            configuration: SMBConfiguration(),
+            snapshot: snapshot,
+            credentials: nil,
+            context: Bridge.createContext(snapshot: snapshot.fileTime),
+            negotiatedDialect: .smb3_11,
+            serverGUID: UUID(),
+            sessionID: 1,
+            maxReadSize: 65536,
+            maxWriteSize: 65536
+        )
+    }
+
+    private static let changes: [(name: String, body: @Sendable (SMBClient, String) async throws -> Void)] = [
+        ("openFile", { _ = try await $0.openFile([.read, .create], path: $1) }),
+        ("dumpToFile", { try await $0.dumpToFile(Data(), path: $1, flags: .read) }),
+        ("createDirectory", { try await $0.createDirectory(path: $1) }),
+        ("createDirectory with its parents", { try await $0.createDirectory(path: $1, makePath: true) }),
+        ("deleteFile", { try await $0.deleteFile(path: $1) }),
+        ("deleteDirectory", { try await $0.deleteDirectory(path: $1) }),
+        ("delete", { try await $0.delete(path: $1) }),
+        ("rename", { try await $0.rename(from: "a", to: $1) }),
+        ("truncateFile", { try await $0.truncateFile(path: $1, toSize: 0) }),
+        ("createSymLink", { try await $0.createSymLink(path: $1, destination: "a") }),
+        ("createHardLink", { try await $0.createHardLink(path: $1, existingPath: "a") }),
+        ("changeDate", { try await $0.changeDate(path: $1) }),
+        ("changeAttributes", { try await $0.changeAttributes(path: $1) { $0 } }),
+        ("setSecurityDescriptor", {
+            let list = SMBSecurityDescriptor.AccessControlList(entries: [])
+            try await $0.setSecurityDescriptor(SMBSecurityDescriptor(discretionaryAccessControlList: list), path: $1)
+        }),
+        ("copyFile", { try await $0.copyFile(from: "a", to: $1) }),
+        ("copyFile over a file", { try await $0.copyFile(from: "a", to: $1, overwrite: true) }),
+        ("upload", {
+            // Not even the local file is looked at.
+            let missing = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try await $0.upload(from: missing, to: $1) { _, _, _, _ in true }
+        }),
+        ("upload of a stream", {
+            let stream = InputStream(data: Data("x".utf8))
+            defer { #expect(stream.streamStatus == .notOpen) }
+            try await $0.upload(from: stream, to: $1) { _, _, _, _ in true }
+        }),
+        ("watchDirectory", { _ = try await $0.watchDirectory(path: $1) }),
+    ]
+
+    @Test("a change is refused before anything is sent", arguments: changes.map(\.name))
+    func refuses(name: String) async throws {
+        let change = try #require(Self.changes.first { $0.name == name }).body
+        // A request on such a client fails and closes it, which must not stop the tests.
+        let error = await #expect(throws: (any Error).self) {
+            try await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+                try await change(Self.makeClient(), "dir/item")
+            }
+        }
+        guard case .invalidArgument(.snapshotCannotChange, _) = error as? SMBError else {
+            Issue.record("\(name) threw \(String(describing: error))")
+            return
+        }
+    }
+
+    @Test("a path that is no path is reported first", arguments: changes.map(\.name))
+    func invalidPath(name: String) async throws {
+        let change = try #require(Self.changes.first { $0.name == name }).body
+        let error = await #expect(throws: SMBError.self) { try await change(Self.makeClient(), "../item") }
+        guard case let .invalidArgument(reason, _) = error, reason != .snapshotCannotChange else {
+            Issue.record("\(name) threw \(String(describing: error))")
+            return
+        }
+    }
+}
+
 /// The snapshots of a share as they travel (MS-SMB2 2.2.32.2), and how one is asked for.
 struct SnapshotCodingTests {
     private static func reply(count: Int, returned: Int, names: [String], cut: Int = 0) -> Data {

@@ -40,6 +40,25 @@
             }
         }
 
+        @Test("a snapshot refuses edits, whether or not it has the image", arguments: ["report.txt", "missing.jpg"])
+        func refusesEditsOfSnapshot(path: String) async throws {
+            let client = try await windowsShareConnection()
+            defer { try? await client.close() }
+            let past = try await client.fork(at: #require(client.snapshots().last))
+            defer { try? await past.close() }
+
+            for edit in [
+                { try await past.removeImageMetadata(path: path) },
+                { try await past.writeImageMetadata(TIFFStructure(byteOrder: .littleEndian), path: path) },
+            ] as [() async throws -> Void] {
+                let error = await #expect(throws: SMBError.self) { try await edit() }
+                guard case .invalidArgument(.snapshotCannotChange, _) = error else {
+                    Issue.record("threw \(String(describing: error))")
+                    continue
+                }
+            }
+        }
+
         @Test("concurrent reads through one handle return their own ranges and leave the file offset")
         func concurrentReads() async throws {
             try await withTestDirectory { connection, directory in

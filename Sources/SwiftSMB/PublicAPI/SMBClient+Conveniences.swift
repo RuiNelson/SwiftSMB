@@ -29,6 +29,8 @@ public extension SMBClient {
         }
         try await self.withOperation {
             let path = try self.validatePath(path, operation: "SMBClient.dumpToFile")
+            // With flags that only read and no data, neither the open nor the write would refuse.
+            try requireContext().requireWritable(operation: "SMBClient.dumpToFile")
             let file = try await openFile(flags, path: path)
             defer { try? await file.close() }
             _ = try await file.write(data, blockSize: blockSize)
@@ -209,6 +211,8 @@ public extension SMBClient {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: "SMBClient.delete", allowRoot: false)
             try Task.checkCancellation()
+            // A path that is missing from the snapshot is no success.
+            try requireContext().requireWritable(operation: "SMBClient.delete")
 
             // The server is asked about the item itself: it may follow links, and what they lead to is not to be
             // removed.

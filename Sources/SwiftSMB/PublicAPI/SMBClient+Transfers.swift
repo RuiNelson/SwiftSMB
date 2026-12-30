@@ -201,6 +201,7 @@ public extension SMBClient {
             let operation = "SMBClient.upload"
             let remote = try self.validatePath(remotePath, operation: operation)
             try Task.checkCancellation()
+            try requireContext().requireWritable(operation: operation)
             let disk = LocalDiskWorker()
             let fileSize = try await disk.perform {
                 guard FileManager.default.fileExists(atPath: localURL.path) else {
@@ -305,6 +306,8 @@ public extension SMBClient {
             let operation = "SMBClient.upload"
             let remote = try self.validatePath(remotePath, operation: operation)
             try Task.checkCancellation()
+            // Before anything is read from the stream.
+            try requireContext().requireWritable(operation: operation)
             let blockSize = clampedWriteBlockSize(bufferSize)
 
             let reader = ReadAheadStreamReader(
@@ -1333,6 +1336,7 @@ func copyRemoteFile(
     continuation: SMBClient.TransferProgress
 ) async throws {
     let context = try connection.requireContext()
+    try context.requireWritable(operation: "SMBClient.copyFile")
 
     // A copy that creates its destination removes it again if it fails or is stopped, whether or not it was asked to
     // overwrite. One that replaces an existing destination has already truncated it, so what it wrote so far stays.
