@@ -1,21 +1,19 @@
 import Foundation
 import PathWorks
 
-extension SMB {
+/// The rules for strings, share names and paths, checked before anything reaches libsmb2.
+enum SMBPathValidation {
     /// Rejects embedded terminators before a Swift string is passed to a C API.
-    static func validateCString(_ value: String, operation: SMB.Error.InvalidArgumentOperation) throws {
+    static func validateCString(_ value: String, operation: String) throws {
         guard !value.utf8.contains(0) else {
-            throw SMB.Error.invalidArgument(cause: .stringContainsNUL, onOperation: operation)
+            throw SMBError.invalidArgument(.stringContainsNUL, operation: operation)
         }
     }
 
     /// Validates a share name before passing it to libsmb2.
-    static func validateShareName(
-        _ share: String,
-        operation: SMB.Error.InvalidArgumentOperation
-    ) throws {
+    static func validateShareName(_ share: String, operation: String) throws {
         guard share.isValidSMBShareName else {
-            throw SMB.Error.invalidArgument(cause: .invalidShareName(share), onOperation: operation)
+            throw SMBError.invalidArgument(.invalidShareName(share), operation: operation)
         }
     }
 
@@ -43,9 +41,9 @@ extension SMB {
     /// - Returns: The normalized path.
     @discardableResult static func validatePath(
         _ path: String,
-        operation: SMB.Error.InvalidArgumentOperation,
+        operation: String,
         allowRoot: Bool = false,
-        validation: Configuration.PathValidation
+        validation: SMBConfiguration.PathValidation
     ) throws -> String {
         // PathWorks drops a leading `..` from an absolute path instead of keeping it, so the path is made relative
         // first: a `..` that would leave the share is then kept as the first component and rejected below.
@@ -55,7 +53,7 @@ extension SMB {
         }
         let components = relative.pathComponents
         if components.first == ".." {
-            throw SMB.Error.invalidArgument(cause: .invalidPathComponent(".."), onOperation: operation)
+            throw SMBError.invalidArgument(.invalidPathComponent(".."), operation: operation)
         }
         let path = components.path
 
@@ -64,35 +62,50 @@ extension SMB {
         }
 
         guard !path.isEmpty else {
-            throw SMB.Error.invalidArgument(cause: .pathMustNotBeEmpty, onOperation: operation)
+            throw SMBError.invalidArgument(.pathMustNotBeEmpty, operation: operation)
         }
 
         for component in components {
             guard component.isValidPathComponent(for: validation) else {
-                throw SMB.Error.invalidArgument(
-                    cause: .invalidPathComponent(component),
-                    onOperation: operation
-                )
+                throw SMBError.invalidArgument(.invalidPathComponent(component), operation: operation)
             }
         }
 
         let length = path.utf16.count
         guard length <= maximumPathLength else {
-            throw SMB.Error.invalidArgument(cause: .pathTooLong(length), onOperation: operation)
+            throw SMBError.invalidArgument(.pathTooLong(length), operation: operation)
         }
 
         return path
     }
+
+    /// Validates a pattern for the names of a directory: a name that can also have `*` and `?`.
+    static func validatePattern(_ pattern: String, operation: String) throws {
+        // The other forbidden characters include `<`, `>` and `"`, which servers take for wildcards of MS-DOS.
+        guard pattern.unicodeScalars.map({ $0 == "*" || $0 == "?" ? "_" : String($0) }).joined().isValidSMBFilename else {
+            throw SMBError.invalidArgument(.invalidPattern(pattern), operation: operation)
+        }
+    }
+
+    /// Validates the name of a stream: 1 to 255 UTF-16 code units, none of them `/`, `\`, `:` or NUL ([MS-FSCC]
+    /// 2.1.5.3).
+    static func validateStreamName(_ name: String, operation: String) throws {
+        let forbidden: Set<Unicode.Scalar> = ["/", "\\", ":", "\0"]
+        guard !name.isEmpty, name.utf16.count <= maximumComponentLength,
+              name.unicodeScalars.allSatisfy({ !forbidden.contains($0) }) else {
+            throw SMBError.invalidArgument(.invalidStreamName(name), operation: operation)
+        }
+    }
 }
 
-extension SMB.Connection {
-    /// Validates and normalizes a share-relative path with this connection's ``SMB/Configuration/pathValidation``.
+extension SMBClient {
+    /// Validates and normalizes a share-relative path with this connection's ``SMBConfiguration/pathValidation``.
     @discardableResult func validatePath(
         _ path: String,
-        operation: SMB.Error.InvalidArgumentOperation,
+        operation: String,
         allowRoot: Bool = false
     ) throws -> String {
-        try SMB.validatePath(
+        try SMBPathValidation.validatePath(
             path,
             operation: operation,
             allowRoot: allowRoot,
@@ -111,7 +124,7 @@ private let forbiddenCharactersForSMBFilenames: CharacterSet = {
 
 private extension String {
     /// Whether the string is a valid path component under `validation`.
-    func isValidPathComponent(for validation: SMB.Configuration.PathValidation) -> Bool {
+    func isValidPathComponent(for validation: SMBConfiguration.PathValidation) -> Bool {
         guard isValidSMBFilename else {
             return false
         }
@@ -122,27 +135,20 @@ private extension String {
         case .ntfsOverSMB:
             return isSafeFilenameForNTFSIncludingLength
         case .unixOverSMB:
-            return utf8.count <= SMB.maximumUnixComponentByteCount
+            return utf8.count <= SMBPathValidation.maximumUnixComponentByteCount
         }
     }
 
     /// Whether the string is a valid SMB filename ([MS-FSCC] 2.1.5.2): 1 to 255 UTF-16 code units and none of the
     /// forbidden characters. Dot directory names never get here:
-    /// ``SMB/validatePath(_:operation:allowRoot:validation:)`` resolves them first.
+    /// ``SMBPathValidation/validatePath(_:operation:allowRoot:validation:)`` resolves them first.
     var isValidSMBFilename: Bool {
-        guard !isEmpty, utf16.count <= SMB.maximumComponentLength else {
+        guard !isEmpty, utf16.count <= SMBPathValidation.maximumComponentLength else {
             return false
         }
 
         return unicodeScalars.allSatisfy { !forbiddenCharactersForSMBFilenames.contains($0) }
     }
-}
-
-/// A type that can be validated as an SMB share name.
-public protocol CanBeSMBShareName {
-    /// Returns whether the string conforms to SMB share naming rules: 1–80 characters, none of `" \ / [ ] : | < > + = ;
-    /// , * ?`, and no control characters.
-    var isValidSMBShareName: Bool { get }
 }
 
 private let forbiddenCharactersForShareNames: CharacterSet = {
@@ -152,13 +158,15 @@ private let forbiddenCharactersForShareNames: CharacterSet = {
     return set
 }()
 
-extension String: CanBeSMBShareName {
-    public var isValidSMBShareName: Bool {
-        guard self.count > 0, self.count <= 80,
+public extension String {
+    /// Whether the string conforms to SMB share naming rules: 1–80 characters, none of `" \ / [ ] : | < > + = ; , * ?`,
+    /// and no control characters.
+    var isValidSMBShareName: Bool {
+        guard count > 0, count <= 80,
               rangeOfCharacter(from: forbiddenCharactersForShareNames) == nil else {
             return false
         }
-        
+
         return true
     }
 }

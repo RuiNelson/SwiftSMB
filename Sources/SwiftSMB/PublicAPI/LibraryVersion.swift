@@ -1,6 +1,6 @@
-public extension SMB {
+public extension SMBClient {
     /// A semantic version of the libsmb2 C library that SwiftSMB is built on.
-    struct LibraryVersion: Comparable, Hashable, CustomStringConvertible, CustomDebugStringConvertible, Sendable {
+    struct LibraryVersion: Comparable, Hashable, CustomStringConvertible, Sendable {
         /// The major version.
         public let major: Int
 
@@ -29,12 +29,10 @@ public extension SMB {
         public var description: String {
             "\(major).\(minor).\(patch)"
         }
-
-        public var debugDescription: String {
-            "SMB.LibraryVersion(\(description))"
-        }
     }
+}
 
+public extension SMBClient {
     /// The version of the libsmb2 library linked into this process, for diagnostics and bug reports.
     static let libsmb2Version = LibraryVersion(Bridge.libraryVersion())
 }

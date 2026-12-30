@@ -2,15 +2,15 @@ import Foundation
 import SwiftSMB
 
 let cookbookServerHost = "localhost:44445"
-let cookbookServer = SMB.Server(host: cookbookServerHost)
-let cookbookCredentials = SMB.Credentials(user: "Anna", password: "1987")
+let cookbookServer = SMBLocation(host: cookbookServerHost)
+let cookbookCredentials = SMBCredentials(user: "Anna", password: "1987")
 let cookbookShare = "Documents"
 
-func cookbookConnection() async throws -> SMB.Connection {
-    try await SMB.connect(
-        server: cookbookServer,
-        credentials: cookbookCredentials,
-        share: cookbookShare
+func cookbookConnection() async throws -> SMBClient {
+    try await SMBClient(
+        cookbookServer,
+        share: cookbookShare,
+        credentials: cookbookCredentials
     )
 }
 

@@ -1,6 +1,5 @@
 @testable import SwiftSMB
 import Foundation
-import SMB2
 import Testing
 
 /// Calls of every kind, in any order and with any arguments, including ones the connection never makes: whatever it is
@@ -43,28 +42,34 @@ struct ReferenceCacheInvariantFuzzTests {
     static let names = ["f", "F", "g", "s", "caf\u{E9}", "cafe\u{301}", ".", "..", "", "x/y"]
 
     /// What a stat could say is at a path.
-    static func stat(_ generator: inout SeededGenerator) -> SMB.Stat? {
+    static func stat(_ generator: inout SeededGenerator) -> SMBStat? {
         let sizes: [UInt64] = [0, 10, 50, 100, 5000]
         let size = generator.pick(sizes)
         let time = UInt64(1000 + generator.int(0 ... 2))
+        let inode = UInt64(generator.int(0 ... 2))
 
         switch generator.int(0 ... 9) {
         case 0 ..< 2:
             return nil
 
         case 2 ..< 7:
-            return CacheFuzz.file(size: size, modificationTime: time, changeTime: UInt64(1000 + generator.int(0 ... 1)))
+            return CacheFuzz.file(
+                size: size,
+                modificationTime: time,
+                changeTime: UInt64(1000 + generator.int(0 ... 1)),
+                inode: inode
+            )
 
         case 7:
             return CacheFuzz.directory(modificationTime: time)
 
         case 8:
-            return CacheFuzz.link(modificationTime: time)
+            return CacheFuzz.link(modificationTime: time, inode: inode)
 
         default:
             // A file that is a reparse point, as the server may report one it followed or did not.
             return CacheFuzz.stat(
-                type: SMB2_TYPE_FILE,
+                type: .file,
                 size: size,
                 modificationTime: time,
                 changeTime: nil,
@@ -76,51 +81,54 @@ struct ReferenceCacheInvariantFuzzTests {
     /// Makes 300 calls drawn from `seed`, and returns what went wrong, if anything did.
     static func fuzz(seed: UInt64) async -> String? {
         var generator = SeededGenerator(seed: seed)
-        let budgets = [0, 1, 64, 500, 1 << 20]
+        let budgets: [FileSize] = [0, 1, 64, 500, 1 << 20]
         let fileSizes: [UInt64?] = [nil, nil, 0, 50, 1000]
-        let policies: [SMB.ReferenceCache.MetadataPolicy] = [
+        let policies: [SMBReferenceCache.MetadataPolicy] = [
             .neverAnswer,
             .answer(for: 3600, includingMissing: true),
             .answer(for: 3600, includingMissing: false),
             .answer(for: 0, includingMissing: true),
         ]
-        let storage = SMB.InMemoryCacheStorage(
+        let storage = SMBCache.InMemoryStorage(
             byteBudget: generator.pick(budgets),
             maximumFileSize: generator.pick(fileSizes)
         )
-        let configuration = SMB.ReferenceCache.Configuration(
+        let configuration = SMBReferenceCache.Configuration(
             keepsUploads: generator.chance(0.7),
             metadata: generator.pick(policies),
             pathMatching: generator.chance(0.5) ? .exact : .caseInsensitive
         )
-        let cache = SMB.ReferenceCache(storage: storage, configuration: configuration)
+        let cache = SMBReferenceCache(storage: storage, configuration: configuration)
 
-        var open: [SMB.CacheRequestID] = []
-        var ended: [SMB.CacheRequestID] = []
+        var open: [SMBCache.RequestID] = []
+        var ended: [SMBCache.RequestID] = []
         var calls: [String] = []
+        var checked = CheckedState()
 
-        // Every byte ever handed over, by key and position: the cache can answer with nothing else.
-        var given: [String: [UInt64: Set<UInt8>]] = [:]
+        // Every run of bytes ever handed over, and which of them were for each key: the cache can answer with nothing
+        // else.
+        var runs: [(offset: UInt64, bytes: [UInt8])] = []
+        var given: [String: Set<Int>] = [:]
 
         func fail(_ step: Int, _ message: String) -> String {
             """
-            seed \(seed) [\(configuration.debugDescription)], call \(step): \(message)
+            seed \(seed) [\(configuration)], call \(step): \(message)
             last calls:
             \(calls.suffix(CacheFuzz.logLines).joined(separator: "\n"))
             """
         }
 
         /// A request for a store: mostly one whose lookup is open, sometimes one that ended, never looked up, or none.
-        func request(_ generator: inout SeededGenerator) -> SMB.CacheRequestID? {
+        func request(_ generator: inout SeededGenerator) -> SMBCache.RequestID? {
             switch generator.int(0 ... 9) {
             case 0 ..< 6:
-                open.last ?? SMB.CacheRequestID()
+                open.last ?? SMBCache.RequestID()
 
             case 6 ..< 8:
                 open.isEmpty ? nil : generator.pick(open)
 
             case 8:
-                ended.isEmpty ? SMB.CacheRequestID() : generator.pick(ended)
+                ended.isEmpty ? SMBCache.RequestID() : generator.pick(ended)
 
             default:
                 nil
@@ -134,8 +142,8 @@ struct ReferenceCacheInvariantFuzzTests {
 
             switch generator.int(0 ... 99) {
             case 0 ..< 18:
-                let upTo = generator.pick([-5, 0, 1, 7, 64, 1000, .max])
-                let lookup = SMB.CacheRequestID()
+                let upTo: FileSize = generator.pick([0, 0, 1, 7, 64, 1000, .max])
+                let lookup = SMBCache.RequestID()
                 open.append(lookup)
                 let answer = await cache.retrieveBlock(path: path, offset: offset, upTo: upTo, request: lookup)
                 calls
@@ -144,16 +152,28 @@ struct ReferenceCacheInvariantFuzzTests {
                     )
 
                 if let answer {
-                    guard !answer.isEmpty, answer.count <= upTo else {
+                    guard !answer.isEmpty, FileSize(answer.count) <= upTo else {
                         return fail(step, "an answer of \(answer.count) bytes for a read of up to \(upTo)")
                     }
                     if let size = await cache.knownSize(path: path), offset + UInt64(answer.count) > size {
                         return fail(step, "an answer that runs past the file's known size of \(size)")
                     }
 
-                    let known = given[key] ?? [:]
-                    for (index, byte) in answer.enumerated()
-                        where known[offset + UInt64(index)]?.contains(byte) != true {
+                    let answered = [UInt8](answer)
+                    var isKnown = [Bool](repeating: false, count: answered.count)
+                    for run in given[key] ?? [] {
+                        let (start, bytes) = runs[run]
+                        let first = max(start, offset)
+                        let end = min(start + UInt64(bytes.count), offset + UInt64(answered.count))
+                        var position = first
+                        while position < end {
+                            if bytes[Int(position - start)] == answered[Int(position - offset)] {
+                                isKnown[Int(position - offset)] = true
+                            }
+                            position += 1
+                        }
+                    }
+                    if let index = isKnown.firstIndex(of: false) {
                         return fail(step, "byte \(offset + UInt64(index)) of the answer was never handed to the cache")
                     }
                 }
@@ -162,9 +182,8 @@ struct ReferenceCacheInvariantFuzzTests {
                 let data = generator.bytes(generator.pick([0, 1, 5, 30, 80]))
                 let isUpload = generator.chance(0.45)
                 let stored = isUpload ? nil : request(&generator)
-                for (index, byte) in data.enumerated() {
-                    given[key, default: [:]][offset + UInt64(index), default: []].insert(byte)
-                }
+                runs.append((offset, [UInt8](data)))
+                given[key, default: []].insert(runs.count - 1)
 
                 await cache.storeBlock(
                     data,
@@ -180,31 +199,37 @@ struct ReferenceCacheInvariantFuzzTests {
 
             case 44 ..< 58:
                 let result = stat(&generator)
+                if let result, result.type == .file, generator.chance(0.2) {
+                    let stored = request(&generator) ?? SMBCache.RequestID()
+                    await cache.storeLinkTargetStat(result, path: path, request: stored)
+                    calls.append("storeLinkTargetStat(\(result), \(path.debugDescription))")
+                    continue
+                }
                 await cache.storeStat(result, path: path, request: request(&generator))
-                calls.append("storeStat(\(result.map(\.debugDescription) ?? "nothing"), \(path.debugDescription))")
+                calls.append("storeStat(\(result.map { "\($0)" } ?? "nothing"), \(path.debugDescription))")
 
             case 58 ..< 64:
-                var entries: [SMB.DirectoryEntry] = []
+                var entries: [SMBDirectory.Entry] = []
                 for _ in 0 ..< generator.int(0 ... 5) {
                     if let entry = stat(&generator) {
                         entries.append(CacheFuzz.entry(generator.pick(names), entry))
                     }
                 }
-                let listing = request(&generator) ?? SMB.CacheRequestID()
+                let listing = request(&generator) ?? SMBCache.RequestID()
                 await cache.storeDirectoryListing(entries, path: path, request: listing)
                 calls.append("storeDirectoryListing(\(entries.map(\.name)), \(path.debugDescription))")
 
             case 64 ..< 72:
-                let lookup = SMB.CacheRequestID()
+                let lookup = SMBCache.RequestID()
                 open.append(lookup)
                 let answer = await cache.retrieveStat(path: path, request: lookup)
-                calls.append("retrieveStat(\(path.debugDescription)) -> \(answer?.debugDescription ?? "nil")")
+                calls.append("retrieveStat(\(path.debugDescription)) -> \(answer.map { "\($0)" } ?? "nil")")
                 if case .neverAnswer = configuration.metadata, answer != nil {
                     return fail(step, "a stat answered by a cache that never answers")
                 }
 
             case 72 ..< 76:
-                let lookup = SMB.CacheRequestID()
+                let lookup = SMBCache.RequestID()
                 open.append(lookup)
                 let answer = await cache.retrieveDirectoryListing(path: path, request: lookup)
                 calls.append("retrieveDirectoryListing(\(path.debugDescription)) -> \(answer?.count ?? -1)")
@@ -221,7 +246,7 @@ struct ReferenceCacheInvariantFuzzTests {
                 }
 
             case 80 ..< 82:
-                let begun = SMB.CacheRequestID()
+                let begun = SMBCache.RequestID()
                 open.append(begun)
                 await cache.beginRequest(begun)
                 calls.append("beginRequest")
@@ -232,11 +257,8 @@ struct ReferenceCacheInvariantFuzzTests {
 
                 // The bytes of everything at or under the source may now be answered under the destination.
                 if !CachePath.sameBytes(CachePath.normalize(path), CachePath.normalize(destination)) {
-                    for (source, bytes) in given where CachePath.isPath(source, atOrUnder: key) {
-                        let moved = CachePath.rebase(source, from: key, to: target)
-                        for (position, values) in bytes {
-                            given[moved, default: [:]][position, default: []].formUnion(values)
-                        }
+                    for (source, handed) in given where CachePath.isPath(source, atOrUnder: key) {
+                        given[CachePath.rebase(source, from: key, to: target), default: []].formUnion(handed)
                     }
                 }
                 await cache.didRename(from: path, to: destination)
@@ -257,11 +279,11 @@ struct ReferenceCacheInvariantFuzzTests {
                 calls.append("relieveMemoryPressure(critical: \(critical))")
 
             default:
-                await cache.close()
-                calls.append("close()")
+                await cache.removeAll()
+                calls.append("removeAll()")
             }
 
-            let violations = await cache.invariantViolations()
+            let violations = await cache.invariantViolations(checked: &checked)
             if !violations.isEmpty {
                 return fail(step, violations.joined(separator: "; "))
             }
@@ -288,13 +310,13 @@ struct ReferenceCacheLimitTests {
     @Test("tracking more files than the limit forgets the least recently used, and keeps the byte count exact")
     func entryLimit() async {
         let cache = CacheFuzz.makeCache()
-        let limit = SMB.ReferenceCache.entryLimit
+        let limit = SMBReferenceCache.entryLimit
 
         // The first files hold bytes, and are the least recently used once the others are tracked.
         for index in 0 ..< 10 {
             await CacheFuzz.cacheFile(cache, path: "old/file\(index)", contents: CacheFuzz.bytes(10))
         }
-        let inFlight = SMB.CacheRequestID()
+        let inFlight = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: "old/file0", offset: 5, upTo: 100, request: inFlight)
 
         await cache.trackFiles(under: "new", count: limit - 10)
@@ -324,9 +346,9 @@ struct ReferenceCacheLimitTests {
         let path = "f"
         await CacheFuzz.stat(cache, CacheFuzz.file(size: 100), path: path)
 
-        var requests: [SMB.CacheRequestID] = []
+        var requests: [SMBCache.RequestID] = []
         for _ in 0 ... RequestLog.limit {
-            let request = SMB.CacheRequestID()
+            let request = SMBCache.RequestID()
             _ = await cache.retrieveBlock(path: path, offset: 0, upTo: 10, request: request)
             requests.append(request)
         }
@@ -346,10 +368,10 @@ struct ReferenceCacheLimitTests {
     @Test("stored stats and listings stay within their limit, and the newest still answer")
     func metadataLimit() async {
         let cache = CacheFuzz.makeCache(metadata: .answer(for: 3600, includingMissing: false))
-        let count = SMB.ReferenceCache.metadataLimit + 200
+        let count = SMBReferenceCache.metadataLimit + 200
 
         await cache.trackFiles(under: "d", count: count)
-        #expect(await cache.stats.count <= SMB.ReferenceCache.metadataLimit)
+        #expect(await cache.stats.count <= SMBReferenceCache.metadataLimit)
         #expect(await CacheFuzz.cachedStat(cache, path: "d/file\(count - 1)") != nil)
         #expect(await cache.invariantViolations() == [])
 
@@ -357,7 +379,7 @@ struct ReferenceCacheLimitTests {
         for index in 0 ..< count {
             await CacheFuzz.list(listed, [CacheFuzz.entry("f", CacheFuzz.file(size: 1))], path: "l\(index)")
         }
-        #expect(await listed.listings.count <= SMB.ReferenceCache.metadataLimit)
+        #expect(await listed.listings.count <= SMBReferenceCache.metadataLimit)
         #expect(await CacheFuzz.cachedListing(listed, path: "l\(count - 1)") != nil)
         #expect(await listed.invariantViolations() == [])
     }
@@ -382,7 +404,7 @@ struct ReferenceCacheLimitTests {
         }
 
         let few = await cost(tracking: 10)
-        let many = await cost(tracking: SMB.ReferenceCache.entryLimit)
+        let many = await cost(tracking: SMBReferenceCache.entryLimit)
 
         // Walking a large tree stores one listing per directory: a cost that grows with every file tracked anywhere
         // turns that walk quadratic. Generous, so that a busy machine does not fail it.
@@ -396,7 +418,7 @@ struct ReferenceCacheLimitTests {
         await CacheFuzz.stat(cache, CacheFuzz.file(size: 100), path: path)
         await CacheFuzz.download(cache, CacheFuzz.bytes(50), path: path)
 
-        let inFlight = SMB.CacheRequestID()
+        let inFlight = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: path, offset: 50, upTo: 10, request: inFlight)
         for index in 0 ... ChangeLog.pathLimit {
             await cache.invalidate(path: "changed/file\(index)")
@@ -439,7 +461,7 @@ struct ReferenceCacheLimitTests {
                         let time = UInt64(1000 + round)
 
                         await CacheFuzz.cacheFile(cache, path: path, contents: contents, modificationTime: time)
-                        if let answer = await CacheFuzz.retrieve(cache, path: path, upTo: contents.count),
+                        if let answer = await CacheFuzz.retrieve(cache, path: path, upTo: FileSize(contents.count)),
                            answer != contents.prefix(answer.count) {
                             wrong.append("\(path): read back other bytes than were stored in round \(round)")
                         }
@@ -490,14 +512,14 @@ struct ReferenceCacheLimitTests {
 
 @Suite("ReferenceCache: checks that cannot reach the server")
 struct ReferenceCacheUncheckableTests {
-    static let policies: [SMB.ReferenceCache.TrustPolicy] = [
+    static let policies: [SMBReferenceCache.TrustPolicy] = [
         .statOnServer,
         .sampleBlocks(count: 2),
         .sampleBlocks(count: 1, scan: .endToStart),
     ]
 
     @Test("bytes due for a check that cannot be made are dropped, not handed out", arguments: policies)
-    func dueBytesAreDropped(policy: SMB.ReferenceCache.TrustPolicy) async {
+    func dueBytesAreDropped(policy: SMBReferenceCache.TrustPolicy) async {
         // An interval of zero has every hit checked first.
         let cache = CacheFuzz.uncheckableCache(policy, revalidationInterval: 0)
         await CacheFuzz.cacheFile(cache, path: "f", contents: CacheFuzz.bytes(40))
@@ -509,13 +531,13 @@ struct ReferenceCacheUncheckableTests {
     }
 
     @Test("bytes read before a failed check dropped the file's bytes are refused afterwards", arguments: policies)
-    func storeAfterFailedCheck(policy: SMB.ReferenceCache.TrustPolicy) async {
+    func storeAfterFailedCheck(policy: SMBReferenceCache.TrustPolicy) async {
         let cache = CacheFuzz.uncheckableCache(policy, revalidationInterval: 0)
         let path = "f"
         await CacheFuzz.stat(cache, CacheFuzz.file(size: 100), path: path)
 
         // A read in flight while other bytes of the file are stored, then checked for another read.
-        let inFlight = SMB.CacheRequestID()
+        let inFlight = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: path, offset: 40, upTo: 20, request: inFlight)
         await CacheFuzz.download(cache, CacheFuzz.bytes(40), path: path)
         #expect(await CacheFuzz.retrieve(cache, path: path, upTo: 40) == nil)
@@ -533,7 +555,7 @@ struct ReferenceCacheUncheckableTests {
     }
 
     @Test("many reads of one file wait on one check at a time, and none is handed unchecked bytes", arguments: policies)
-    func concurrentReadsOfAnUncheckableFile(policy: SMB.ReferenceCache.TrustPolicy) async {
+    func concurrentReadsOfAnUncheckableFile(policy: SMBReferenceCache.TrustPolicy) async {
         let cache = CacheFuzz.uncheckableCache(policy, revalidationInterval: 0)
         await CacheFuzz.cacheFile(cache, path: "f", contents: CacheFuzz.bytes(40))
 

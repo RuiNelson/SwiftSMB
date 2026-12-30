@@ -17,38 +17,43 @@ class Bridge {
     // reseeds the process-wide `srandom` state. (Client contexts no longer go on libsmb2's active-context list.)
     //
     // Blocking libsmb2 calls never run on the Swift concurrency cooperative pool: callers suspend while the work runs
-    // on the context queue.
+    // on the context queue. Positional reads and writes, and stats, overlap instead (`Bridge-Overlapped.swift`).
 
     /// Serializes libsmb2 calls that mutate process-wide state.
     private static let lifecycleLock = Protected((), label: "com.ruinelson.SwiftSMB.bridge.lifecycle")
 
     /// Runs `body` on the context's serial queue and returns its result.
     ///
-    /// Throws ``SMB/Error/operationRequestedAfterConnectionClosed`` without running `body` if the context has already
+    /// Throws ``SMBMisuseError/clientUsedAfterClosing`` without running `body` if the context has already
     /// been destroyed. Task cancellation is not checked, so cleanup operations still run in cancelled tasks.
     @discardableResult
     static func perform<T: Sendable>(
         context: Context,
         _ body: @escaping @Sendable () throws -> T
     ) async throws -> T {
-        try await withCheckedThrowingContinuation { continuation in
-            context.queue.async {
+        let assertsOnMisuse = SMBMisuseScope.assertsOnMisuse
+        return try await withCheckedThrowingContinuation { continuation in
+            context.enqueue {
                 guard context.isAlive else {
-                    continuation.resume(throwing: SMB.Error.operationRequestedAfterConnectionClosed)
+                    smbMisuseAssertion(.clientUsedAfterClosing, asserts: assertsOnMisuse)
+                    continuation.resume(throwing: SMBMisuseError.clientUsedAfterClosing)
                     return
                 }
-                clearError(context: context)
-                continuation.resume(with: Result { try body() })
+                continuation.resume(with: Result {
+                    try settleWithdrawnRequests(context: context)
+                    clearError(context: context)
+                    return try body()
+                })
             }
         }
     }
 
     /// Clears the context's last error string and NT status. Must run on the context queue.
     ///
-    /// libsmb2 keeps both until another failure overwrites them, and ``SMB/Error/fromBridge(_:operation:status:)``
+    /// libsmb2 keeps both until another failure overwrites them, and ``SMBError/fromBridge(_:operation:status:)``
     /// prefers the NT status over the status an operation reports. Clearing them before each operation keeps a failure
     /// from being reported with the status and message of an earlier, unrelated one.
-    private static func clearError(context: Context) {
+    static func clearError(context: Context) {
         context.clearError()
     }
 
@@ -56,8 +61,8 @@ class Bridge {
     ///
     /// `body` is skipped if the context has been destroyed by the time it runs.
     static func performInBackground(context: Context, _ body: @escaping @Sendable () -> Void) {
-        context.queue.async {
-            guard context.isAlive else {
+        context.enqueue {
+            guard context.isAlive, (try? settleWithdrawnRequests(context: context)) != nil else {
                 return
             }
             body()
@@ -67,7 +72,7 @@ class Bridge {
     /// Waits until every operation already enqueued on the context has finished.
     static func waitForPendingOperations(context: Context) async {
         await withCheckedContinuation { continuation in
-            context.queue.async {
+            context.enqueue {
                 continuation.resume()
             }
         }
@@ -78,24 +83,28 @@ class Bridge {
     /// Creates a new libsmb2 context.
     ///
     /// The new context is not shared yet, so this runs on the caller's thread.
-    static func createContext() throws -> Context {
+    ///
+    /// - Parameter snapshot: The time of the snapshot to read, or `nil` to read and change the share as it is.
+    static func createContext(snapshot: FileTime? = nil) throws -> Context {
         installGCMSeal
         installNetworking
         guard let raw = lifecycleLock.withLock({ _ in smb2_init_context() }) else {
-            throw SMB.Error.contextCreationFailed
+            throw SMBError.contextCreationFailed
         }
 
-        let context = Context(raw: raw)
+        let context = Context(raw: raw, snapshot: snapshot)
         installOpLockBreakCallback(context: context)
         return context
     }
 
     /// Closes the active connection for a context without destroying the context.
     static func closeContext(context: Context) async {
-        try? await perform(context: context) {
-            closeOwnedHandles(context: context)
-            guard context.isAlive else { return }
-            smb2_close_context(context.raw)
+        await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+            try? await perform(context: context) {
+                closeOwnedHandles(context: context)
+                guard context.isAlive else { return }
+                smb2_close_context(context.raw)
+            }
         }
     }
 
@@ -103,9 +112,6 @@ class Bridge {
     static func _destroyContext(context: Context) {
         guard context.isAlive else { return }
         context.isAlive = false
-        for directory in Array(context.directoryHandles.values) {
-            _closeDir(context: context, directory: directory)
-        }
         // libsmb2 tracks every open `smb2fh` on its context and frees the ones still open in `smb2_destroy_context`,
         // after the pending callbacks have run. Detach them from the Swift handles so nothing uses them afterwards, and
         // never free them here: that would be a double free.
@@ -120,11 +126,22 @@ class Bridge {
 
     /// Destroys a libsmb2 context and any resources it owns.
     ///
-    /// Destroying an already destroyed context does nothing. Operations enqueued afterwards throw
-    /// ``SMB/Error/operationRequestedAfterConnectionClosed``.
+    /// Destroying an already destroyed context does nothing. Operations enqueued afterwards fail with
+    /// ``SMBMisuseError/clientUsedAfterClosing``.
     static func destroyContext(context: Context) async {
         context.markClosing()
-        try? await perform(context: context) {
+        await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+            try? await perform(context: context) {
+                _destroyContext(context: context)
+            }
+        }
+    }
+
+    /// Destroys a context without waiting for what its queue is doing, such as a name lookup that cannot be
+    /// interrupted.
+    static func destroyContextInBackground(context: Context) {
+        context.markClosing()
+        performInBackground(context: context) {
             _destroyContext(context: context)
         }
     }
@@ -132,15 +149,22 @@ class Bridge {
     /// Disconnects from the share, then closes and destroys the context, as one queue operation.
     ///
     /// Doing all three in one step means no other operation can run on a disconnected or closed context in between;
-    /// operations enqueued afterwards throw ``SMB/Error/operationRequestedAfterConnectionClosed``. The context is
+    /// operations enqueued afterwards fail with ``SMBMisuseError/clientUsedAfterClosing``. The context is
     /// destroyed even if the disconnect fails, and the disconnect error is rethrown.
     ///
     /// A request still waiting on the server, such as a blocking lock, is withdrawn first instead of holding the
     /// shutdown back.
     static func shutdown(context: Context) async throws {
         context.markClosing()
-        try await perform(context: context) {
-            try _shutdown(context: context)
+        try await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+            do {
+                try await perform(context: context) {
+                    try _shutdown(context: context)
+                }
+            }
+            catch SMBMisuseError.clientUsedAfterClosing {
+                return
+            }
         }
     }
 
@@ -161,16 +185,15 @@ class Bridge {
         }
         closeOwnedHandles(context: context)
         guard context.isAlive else {
-            throw SMB.Error.operationRequestedAfterConnectionClosed
+            throw SMBError.connectionClosed
         }
         try _disconnectShare(context: context)
     }
 
-    /// Closes all registered handles while their context is still connected. Must run on the context queue.
+    /// Closes all registered files while their context is still connected. Must run on the context queue.
+    ///
+    /// Open directories have nothing to free here, and the server closes them with the connection.
     private static func closeOwnedHandles(context: Context) {
-        for directory in Array(context.directoryHandles.values) {
-            _closeDir(context: context, directory: directory)
-        }
         for file in Array(context.fileHandles.values) {
             guard context.isAlive else { return }
             try? _close(context: context, file: file)
@@ -222,11 +245,16 @@ class Bridge {
     /// Sets the dialects a context offers when it negotiates.
     static func setDialect(context: Context, dialect: DialectPreference) async throws {
         try await perform(context: context) {
-            smb2_set_version(context.raw, dialect.rawValue)
+            switch dialect {
+            case let .atLeast(minimum):
+                swiftsmb_set_min_version(context.raw, minimum.negotiateVersion)
+            default:
+                smb2_set_version(context.raw, dialect.rawValue)
+            }
         }
     }
 
-    private static func _dialect(context: Context) -> DialectRevision {
+    static func _dialect(context: Context) -> DialectRevision {
         .init(rawValue: smb2_get_dialect(context.raw))
     }
 
@@ -365,57 +393,10 @@ class Bridge {
 
     // MARK: - Connection
 
-    /// The connection deadline, in seconds, used while connecting a context whose command timeout is `0`.
-    ///
-    /// `smb2_connect_share` gives up once `time(NULL)` has advanced past the command timeout while the TCP connection
-    /// is still pending, and it checks that before handling the event that completes the connection. With a timeout of
-    /// `0` it therefore fails any connect that crosses a wall-clock second boundary, which becomes likely when many
-    /// connections are opened concurrently.
-    static let defaultConnectTimeoutSeconds: Int32 = 30
-
-    static func _connectShare(
-        context: Context,
-        server: String,
-        share: String,
-        user: String? = nil
-    ) throws {
-        // A command timeout of 0 means "no command timeout", but libsmb2 would also treat it as a connection window
-        // that ends at the next wall-clock second. Connect with a real deadline, then restore the configured value.
-        let commandTimeout = context.commandTimeoutSeconds
-        if commandTimeout == 0 {
-            smb2_set_timeout(context.raw, defaultConnectTimeoutSeconds)
-        }
-        defer {
-            if commandTimeout == 0 {
-                smb2_set_timeout(context.raw, 0)
-            }
-        }
-
-        let status = server.withCString { serverPointer in
-            share.withCString { sharePointer in
-                user.withOptionalCString { userPointer in
-                    smb2_connect_share(context.raw, serverPointer, sharePointer, userPointer)
-                }
-            }
-        }
-
-        try check(status, context: context, operation: "smb2_connect_share")
-    }
-
-    /// Connects a context to a share on a server.
-    static func connectShare(
-        context: Context,
-        server: String,
-        share: String,
-        user: String? = nil
-    ) async throws {
-        try await perform(context: context) {
-            try _connectShare(context: context, server: server, share: share, user: user)
-        }
-    }
-
     static func _disconnectShare(context: Context) throws {
-        try check(smb2_disconnect_share(context.raw), context: context, operation: "smb2_disconnect_share")
+        try performStatus(context: context, operation: "smb2_disconnect_share", endsConnection: true) {
+            smb2_disconnect_share_async(context.raw, $0, $1)
+        }
     }
 
     /// Disconnects a context from its current share.
@@ -447,149 +428,6 @@ class Bridge {
 
     // MARK: - File Operations
 
-    private static func _open(
-        context: Context,
-        path: String,
-        flags: OpenFlags = OpenFlags()
-    ) throws -> FileHandle {
-        try _open(context: context, path: path, flags: flags, opLockLevel: .none, leaseState: [], leaseKey: nil)
-    }
-
-    /// Opens or creates a file and returns a file handle.
-    static func open(
-        context: Context,
-        path: String,
-        flags: OpenFlags = OpenFlags()
-    ) async throws -> FileHandle {
-        try await perform(context: context) {
-            try _open(context: context, path: path, flags: flags)
-        }
-    }
-
-    // MARK: - Open with OpLock/Lease
-
-    private final class OpenState: PendingOperationState {
-        var status: Int32 = SMB2_STATUS_SUCCESS
-        var isFinished: Bool = false
-        var fileHandle: FileHandle?
-        let context: Context
-        let appendsWrites: Bool
-
-        init(context: Context, appendsWrites: Bool) {
-            self.context = context
-            self.appendsWrites = appendsWrites
-        }
-    }
-
-    private static let openCallback: smb2_command_cb = { _, status, commandData, callbackData in
-        guard let callbackData else { return }
-        let state = Unmanaged<OpenState>.fromOpaque(callbackData).takeUnretainedValue()
-        if status == 0, let commandData {
-            let file = FileHandle(raw: OpaquePointer(commandData), appendsWrites: state.appendsWrites)
-            state.context.fileHandles[ObjectIdentifier(file)] = file
-            state.fileHandle = file
-        }
-        state.finish(status)
-    }
-
-    private static func _open(
-        context: Context,
-        path: String,
-        flags: OpenFlags = OpenFlags(),
-        opLockLevel: OpLockLevel = .none,
-        leaseState: LeaseState = [],
-        leaseKey: Data? = nil
-    ) throws -> FileHandle {
-        if opLockLevel == .lease, let leaseKey, leaseKey.count != 16 {
-            throw SMB.Error.posix(
-                code: POSIXErrorCode.EINVAL.rawValue,
-                operation: "smb2_open_async_with_oplock_or_lease",
-                message: "Lease key must contain exactly 16 bytes"
-            )
-        }
-        let state = OpenState(context: context, appendsWrites: flags.options.contains(.append))
-        let callbackData = Unmanaged.passRetained(state).toOpaque()
-        defer { releaseWhenFinished(state, callbackData) }
-
-        let status: Int32
-        if opLockLevel == .lease, let leaseKey, !leaseState.isEmpty {
-            var mutableKey = leaseKey
-            status = mutableKey.withUnsafeMutableBytes { keyBuffer in
-                path.withCString { pathPointer in
-                    smb2_open_async_with_oplock_or_lease(
-                        context.raw,
-                        pathPointer,
-                        flags.rawValue,
-                        opLockLevel.rawValue,
-                        leaseState.rawValue,
-                        keyBuffer.baseAddress?.assumingMemoryBound(to: UInt8.self),
-                        openCallback,
-                        callbackData
-                    )
-                }
-            }
-        }
-        else {
-            status = path.withCString { pathPointer in
-                smb2_open_async_with_oplock_or_lease(
-                    context.raw,
-                    pathPointer,
-                    flags.rawValue,
-                    opLockLevel.rawValue,
-                    0,
-                    nil,
-                    openCallback,
-                    callbackData
-                )
-            }
-        }
-
-        guard status == 0 else {
-            state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: "smb2_open_async_with_oplock_or_lease", status: status)
-        }
-
-        try serviceUntilFinished(context: context, state: state)
-
-        if state.status != 0 {
-            throw SMB.Error.fromBridge(
-                context,
-                operation: "smb2_open_async_with_oplock_or_lease",
-                status: state.status
-            )
-        }
-
-        guard let handle = state.fileHandle else {
-            throw SMB.Error.unknown(
-                operation: "smb2_open_async_with_oplock_or_lease",
-                message: "File handle was nil after successful open"
-            )
-        }
-
-        return handle
-    }
-
-    /// Opens or creates a file with an oplock or lease request.
-    static func open(
-        context: Context,
-        path: String,
-        flags: OpenFlags = OpenFlags(),
-        opLockLevel: OpLockLevel = .none,
-        leaseState: LeaseState = [],
-        leaseKey: Data? = nil
-    ) async throws -> FileHandle {
-        try await perform(context: context) {
-            try _open(
-                context: context,
-                path: path,
-                flags: flags,
-                opLockLevel: opLockLevel,
-                leaseState: leaseState,
-                leaseKey: leaseKey
-            )
-        }
-    }
-
     private final class CloseState: PendingOperationState {
         var status: Int32 = SMB2_STATUS_SUCCESS
         var isFinished = false
@@ -611,7 +449,7 @@ class Bridge {
             // The close callback never runs, so libsmb2 keeps the handle on the context's list and frees it in
             // `smb2_destroy_context`. Freeing it here would leave a dangling entry on that list.
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: "smb2_close", status: status)
+            throw SMBError.fromBridge(context, operation: "smb2_close", status: status)
         }
         try serviceUntilFinished(context: context, state: state)
         try check(state.status, context: context, operation: "smb2_close")
@@ -632,7 +470,7 @@ class Bridge {
     }
 
     private static func _sync(context: Context, file: FileHandle) throws {
-        let raw = try file.requireRaw(operation: .smb2Fsync)
+        let raw = try file.requireRaw()
         try performStatus(context: context, operation: "smb2_fsync") {
             smb2_fsync_async(context.raw, raw, $0, $1)
         }
@@ -699,12 +537,12 @@ class Bridge {
         let status = body(state.buffer, fileIOCallback, callbackData)
         guard status == 0 else {
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: operation, status: status)
+            throw SMBError.fromBridge(context, operation: operation, status: status)
         }
         try serviceUntilFinished(context: context, state: state)
         let bytesRead = try Int(check(state.status, context: context, operation: operation))
         guard bytesRead <= count else {
-            throw SMB.Error.unknown(operation: operation, message: "Server returned more bytes than requested")
+            throw SMBError.unknown(operation: operation, message: "Server returned more bytes than requested")
         }
         return Data(bytes: state.buffer, count: bytesRead)
     }
@@ -723,63 +561,23 @@ class Bridge {
         let status = body(state.buffer, fileIOCallback, callbackData)
         guard status == 0 else {
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: operation, status: status)
+            throw SMBError.fromBridge(context, operation: operation, status: status)
         }
         try serviceUntilFinished(context: context, state: state)
         let bytesWritten = try Int(check(state.status, context: context, operation: operation))
         guard bytesWritten <= data.count else {
-            throw SMB.Error.unknown(operation: operation, message: "Server accepted more bytes than provided")
+            throw SMBError.unknown(operation: operation, message: "Server accepted more bytes than provided")
         }
         return bytesWritten
-    }
-
-    /// Reads up to `count` bytes from a file at an explicit offset.
-    ///
-    /// - Returns: The bytes read. An empty value indicates end of file.
-    static func read(context: Context, file: FileHandle, count: Int, offset: UInt64) async throws -> Data {
-        let byteCount = try count.asUInt32(operation: .smb2Pread)
-        return try await perform(context: context) {
-            let raw = try file.requireRaw(operation: .smb2Pread)
-            guard byteCount > 0 else { return Data() }
-            let previousOffset = try _seek(context: context, file: file, offset: 0, whence: SEEK_CUR)
-            defer {
-                if context.isAlive {
-                    _ = smb2_lseek(context.raw, raw, Int64(previousOffset), SEEK_SET, nil)
-                }
-            }
-            return try readData(count: count, context: context, operation: "smb2_pread") {
-                smb2_pread_async(context.raw, raw, $0, byteCount, offset, $1, $2)
-            }
-        }
-    }
-
-    /// Writes bytes to a file at an explicit offset.
-    ///
-    /// - Returns: The number of bytes the server accepted, which may be fewer than `data.count`.
-    static func write(context: Context, file: FileHandle, data: Data, offset: UInt64) async throws -> Int {
-        let byteCount = try data.count.asUInt32(operation: .smb2Pwrite)
-        return try await perform(context: context) {
-            let raw = try file.requireRaw(operation: .smb2Pwrite)
-            guard byteCount > 0 else { return 0 }
-            let previousOffset = try _seek(context: context, file: file, offset: 0, whence: SEEK_CUR)
-            defer {
-                if context.isAlive {
-                    _ = smb2_lseek(context.raw, raw, Int64(previousOffset), SEEK_SET, nil)
-                }
-            }
-            return try writeData(data, context: context, operation: "smb2_pwrite") {
-                smb2_pwrite_async(context.raw, raw, $0, byteCount, offset, $1, $2)
-            }
-        }
     }
 
     /// Reads up to `count` bytes from the current file offset.
     ///
     /// - Returns: The bytes read. An empty value indicates end of file.
     static func read(context: Context, file: FileHandle, count: Int) async throws -> Data {
-        let byteCount = try count.asUInt32(operation: .smb2Read)
+        let byteCount = try count.asUInt32(operation: "smb2_read")
         return try await perform(context: context) {
-            let raw = try file.requireRaw(operation: .smb2Read)
+            let raw = try file.requireRaw()
             guard byteCount > 0 else { return Data() }
             return try readData(count: count, context: context, operation: "smb2_read") {
                 smb2_read_async(context.raw, raw, $0, byteCount, $1, $2)
@@ -791,9 +589,9 @@ class Bridge {
     ///
     /// - Returns: The number of bytes the server accepted, which may be fewer than `data.count`.
     static func write(context: Context, file: FileHandle, data: Data) async throws -> Int {
-        let byteCount = try data.count.asUInt32(operation: .smb2Write)
+        let byteCount = try data.count.asUInt32(operation: "smb2_write")
         return try await perform(context: context) {
-            let raw = try file.requireRaw(operation: .smb2Write)
+            let raw = try file.requireRaw()
             guard byteCount > 0 else { return 0 }
             if file.appendsWrites {
                 // libsmb2 ignores O_APPEND. Refresh the end on every write so reopening or seeking an append handle
@@ -811,25 +609,25 @@ class Bridge {
     private static func _seek(
         context: Context,
         file: FileHandle,
-        offset: Int64,
+        offset: FileOffset,
         whence: Int32
-    ) throws -> UInt64 {
-        let raw = try file.requireRaw(operation: .smb2Lseek)
-        let base: UInt64
+    ) throws -> FileOffset {
+        let raw = try file.requireRaw()
+        let base: FileOffset
         switch whence {
         case SEEK_SET:
             base = 0
         case SEEK_CUR:
-            var previousOffset: UInt64 = 0
+            var previousOffset: FileOffset = 0
             let status = smb2_lseek(context.raw, raw, 0, SEEK_CUR, &previousOffset)
             guard status >= 0 else {
-                throw SMB.Error.fromBridge(context, operation: "smb2_lseek", status: Int32(clamping: status))
+                throw SMBError.fromBridge(context, operation: "smb2_lseek", status: Int32(clamping: status))
             }
             base = previousOffset
         case SEEK_END:
             base = try _fileSize(context: context, file: file)
         default:
-            throw SMB.Error.posix(
+            throw SMBError.posix(
                 code: POSIXErrorCode.EINVAL.rawValue,
                 operation: "smb2_lseek",
                 message: "Invalid seek origin"
@@ -838,40 +636,20 @@ class Bridge {
         // libsmb2 performs unchecked signed addition and changes the position before validating SEEK_END. Calculate the
         // destination first, and use an absolute seek so a failure never corrupts the current position.
         let destination = try seekDestination(from: base, offset: offset)
-        var currentOffset: UInt64 = 0
+        var currentOffset: FileOffset = 0
         let status = smb2_lseek(context.raw, raw, Int64(destination), SEEK_SET, &currentOffset)
         guard status >= 0 else {
-            throw SMB.Error.fromBridge(context, operation: "smb2_lseek", status: Int32(clamping: status))
+            throw SMBError.fromBridge(context, operation: "smb2_lseek", status: Int32(clamping: status))
         }
 
         return currentOffset
     }
 
-    static func seekDestination(from base: UInt64, offset: Int64) throws -> UInt64 {
-        let destination: UInt64
-        if offset < 0 {
-            guard base >= offset.magnitude else {
-                throw SMB.Error.posix(
-                    code: POSIXErrorCode.EINVAL.rawValue,
-                    operation: "smb2_lseek",
-                    message: "Seek offset would become negative"
-                )
-            }
-            destination = base - offset.magnitude
-        }
-        else {
-            let (sum, overflow) = base.addingReportingOverflow(UInt64(offset))
-            guard !overflow else {
-                throw SMB.Error.posix(
-                    code: EOVERFLOW,
-                    operation: "smb2_lseek",
-                    message: "Seek offset cannot be represented as Int64"
-                )
-            }
-            destination = sum
-        }
-        guard destination <= UInt64(Int64.max) else {
-            throw SMB.Error.posix(
+    /// The position `offset` bytes past `base`, which must fit in the signed offset libsmb2 seeks with.
+    static func seekDestination(from base: FileOffset, offset: FileOffset) throws -> FileOffset {
+        let (destination, overflow) = base.addingReportingOverflow(offset)
+        guard !overflow, destination <= FileOffset(Int64.max) else {
+            throw SMBError.posix(
                 code: EOVERFLOW,
                 operation: "smb2_lseek",
                 message: "Seek offset cannot be represented as Int64"
@@ -884,16 +662,41 @@ class Bridge {
     static func seek(
         context: Context,
         file: FileHandle,
-        offset: Int64,
+        offset: FileOffset,
         whence: Int32
-    ) async throws -> UInt64 {
+    ) async throws -> FileOffset {
         try await perform(context: context) {
             try _seek(context: context, file: file, offset: offset, whence: whence)
         }
     }
 
+    /// Deletes an item, which must be of the kind that `kind` says. A link is deleted itself, and not what it leads to.
+    private static func _remove(context: Context, path: String, kind: CreateOptions, operation: String) throws {
+        try runFollowingLinks(path: path) { path in
+            let compound = try Compound(
+                context: context,
+                operation: operation,
+                opening: OpenRequest(path: path, access: .delete, options: kind.union(.openReparsePoint))
+            )
+            // Asked for at the open instead, the deletion of a directory with something in it fails without a word.
+            try compound.set(.file(.disposition), to: Data([1]))
+            // The close is what deletes the item.
+            try compound.close(isRequired: true)
+            return (compound, {
+            })
+        }
+    }
+
     private static func _unlink(context: Context, path: String) throws {
-        try check(path.withCString { smb2_unlink(context.raw, $0) }, context: context, operation: "smb2_unlink")
+        let operation = "deleteFile"
+        do {
+            try _remove(context: context, path: path, kind: .nonDirectoryFile, operation: operation)
+        }
+        catch let error as SMBError where error.ntStatus == .fileIsADirectory {
+            // A link to a directory is a directory too, for a Windows server.
+            guard try _isLink(context: context, path: path) else { throw error }
+            try _remove(context: context, path: path, kind: .directoryFile, operation: operation)
+        }
     }
 
     /// Removes a file or link at a path.
@@ -906,7 +709,7 @@ class Bridge {
     // MARK: - Directory Operations
 
     private static func _removeDir(context: Context, path: String) throws {
-        try check(path.withCString { smb2_rmdir(context.raw, $0) }, context: context, operation: "smb2_rmdir")
+        try _remove(context: context, path: path, kind: .directoryFile, operation: "deleteDirectory")
     }
 
     /// Removes an empty directory at a path.
@@ -917,7 +720,21 @@ class Bridge {
     }
 
     private static func _makeDir(context: Context, path: String) throws {
-        try check(path.withCString { smb2_mkdir(context.raw, $0) }, context: context, operation: "smb2_mkdir")
+        try runFollowingLinks(path: path, followsLastLink: false) { path in
+            let compound = try Compound(
+                context: context,
+                operation: "createDirectory",
+                opening: OpenRequest(
+                    path: path,
+                    access: .readAttributes,
+                    disposition: .createNew,
+                    options: .directoryFile
+                )
+            )
+            try compound.close()
+            return (compound, {
+            })
+        }
     }
 
     /// Creates a directory at a path.
@@ -927,130 +744,12 @@ class Bridge {
         }
     }
 
-    private final class OpenDirectoryState: PendingOperationState {
-        var status: Int32 = SMB2_STATUS_SUCCESS
-        var isFinished = false
-        var directory: DirectoryHandle?
-        let context: Context
-
-        init(context: Context) {
-            self.context = context
-        }
-    }
-
-    private static let openDirectoryCallback: smb2_command_cb = { _, status, commandData, callbackData in
-        guard let callbackData else { return }
-        let state = Unmanaged<OpenDirectoryState>.fromOpaque(callbackData).takeUnretainedValue()
-        if status == 0, let commandData {
-            let directory = DirectoryHandle(raw: commandData.assumingMemoryBound(to: smb2dir.self))
-            state.context.directoryHandles[ObjectIdentifier(directory)] = directory
-            state.directory = directory
-        }
-        state.finish(status)
-    }
-
-    private static func _openDir(context: Context, path: String) throws -> DirectoryHandle {
-        let state = OpenDirectoryState(context: context)
-        let callbackData = Unmanaged.passRetained(state).toOpaque()
-        defer { releaseWhenFinished(state, callbackData) }
-        let status = path.withCString { smb2_opendir_async(context.raw, $0, openDirectoryCallback, callbackData) }
-        guard status == 0 else {
-            state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: "smb2_opendir", status: status)
-        }
-        try serviceUntilFinished(context: context, state: state)
-        try check(state.status, context: context, operation: "smb2_opendir")
-        guard let directory = state.directory else {
-            throw SMB.Error.unknown(operation: "smb2_opendir", message: "Server returned no directory handle")
-        }
-        return directory
-    }
-
-    /// Opens a directory and returns a directory handle.
-    static func openDir(context: Context, path: String) async throws -> DirectoryHandle {
-        try await perform(context: context) {
-            try _openDir(context: context, path: path)
-        }
-    }
-
-    private static func _closeDir(context: Context, directory: DirectoryHandle) {
-        guard let raw = directory.takeRaw() else { return }
-        context.directoryHandles.removeValue(forKey: ObjectIdentifier(directory))
-        smb2_closedir(context.raw, raw)
-    }
-
-    /// Closes an open directory handle.
-    static func closeDir(context: Context, directory: DirectoryHandle) async throws {
-        try await perform(context: context) {
-            _closeDir(context: context, directory: directory)
-        }
-    }
-
-    /// Closes an open directory handle without waiting. Used from `deinit`, which cannot await.
-    static func closeDirInBackground(context: Context, directory: DirectoryHandle) {
-        performInBackground(context: context) {
-            _closeDir(context: context, directory: directory)
-        }
-    }
-
-    private static func _readDir(context: Context, directory: DirectoryHandle) throws -> DirectoryEntry? {
-        try smb2_readdir(context.raw, directory.requireRaw(operation: .smb2Readdir)).map { DirectoryEntry($0.pointee) }
-    }
-
-    /// Reads the next directory entry from a directory handle.
-    static func readDir(context: Context, directory: DirectoryHandle) async throws -> DirectoryEntry? {
-        try await perform(context: context) {
-            try _readDir(context: context, directory: directory)
-        }
-    }
-
-    private static func _rewindDir(context: Context, directory: DirectoryHandle) throws {
-        try smb2_rewinddir(context.raw, directory.requireRaw(operation: .smb2Rewinddir))
-    }
-
-    /// Rewinds a directory handle to the first entry.
-    static func rewindDir(context: Context, directory: DirectoryHandle) async throws {
-        try await perform(context: context) {
-            try _rewindDir(context: context, directory: directory)
-        }
-    }
-
-    private static func _tellDir(context: Context, directory: DirectoryHandle) throws -> Int {
-        try Int(smb2_telldir(context.raw, directory.requireRaw(operation: .smb2Telldir)))
-    }
-
-    /// Returns the current directory stream location.
-    static func tellDir(context: Context, directory: DirectoryHandle) async throws -> Int {
-        try await perform(context: context) {
-            try _tellDir(context: context, directory: directory)
-        }
-    }
-
-    private static func _seekDir(context: Context, directory: DirectoryHandle, location: Int) throws {
-        let raw = try directory.requireRaw(operation: .smb2Seekdir)
-        guard location >= 0, let position = CLong(exactly: location) else {
-            throw SMB.Error.posix(
-                code: POSIXErrorCode.EINVAL.rawValue,
-                operation: "smb2_seekdir",
-                message: "Directory position must be nonnegative and fit in C long"
-            )
-        }
-        smb2_seekdir(context.raw, raw, position)
-    }
-
-    /// Moves a directory handle to a previously returned stream location.
-    static func seekDir(context: Context, directory: DirectoryHandle, location: Int) async throws {
-        try await perform(context: context) {
-            try _seekDir(context: context, directory: directory, location: location)
-        }
-    }
-
     // MARK: - File Statistics
 
     private final class QueryFileSizeState: PendingOperationState {
         var status: Int32 = SMB2_STATUS_SUCCESS
         var isFinished = false
-        var size: UInt64?
+        var size: FileSize?
     }
 
     private static let queryFileSizeCallback: smb2_command_cb = { rawContext, status, commandData, callbackData in
@@ -1071,11 +770,11 @@ class Bridge {
     }
 
     /// Queries the original handle's current size without requiring read-data or read-attributes access.
-    private static func _fileSize(context: Context, file: FileHandle) throws -> UInt64 {
+    private static func _fileSize(context: Context, file: FileHandle) throws -> FileSize {
         let operation = "smb2_query_info(FILE_STANDARD_INFORMATION)"
-        let raw = try file.requireRaw(operation: .smb2Fstat)
+        let raw = try file.requireRaw()
         guard let fileID = smb2_get_file_id(raw) else {
-            throw SMB.Error.fromBridge(context, operation: "smb2_get_file_id")
+            throw SMBError.fromBridge(context, operation: "smb2_get_file_id")
         }
         clearError(context: context)
         let state = QueryFileSizeState()
@@ -1088,15 +787,15 @@ class Bridge {
         request.file_id = fileID.pointee
         guard let pdu = smb2_cmd_query_info_async(context.raw, &request, queryFileSizeCallback, callbackData) else {
             state.isFinished = true
-            throw SMB.Error.fromBridge(context, operation: operation)
+            throw SMBError.fromBridge(context, operation: operation)
         }
         smb2_queue_pdu(context.raw, pdu)
         try serviceUntilFinished(context: context, state: state)
         if state.status != SMB2_STATUS_SUCCESS {
-            throw SMB.Error.fromBridge(context, operation: operation, status: state.status)
+            throw SMBError.fromBridge(context, operation: operation, status: state.status)
         }
         guard let size = state.size else {
-            throw SMB.Error.ntStatus(
+            throw SMBError.ntStatus(
                 .invalidNetworkResponse,
                 posixCode: nil,
                 operation: operation,
@@ -1106,23 +805,9 @@ class Bridge {
         return size
     }
 
-    private class StatusState: PendingOperationState {
+    private final class StatusState: PendingOperationState {
         var status: Int32 = SMB2_STATUS_SUCCESS
         var isFinished = false
-    }
-
-    private final class OutputState<Value>: StatusState {
-        let pointer: UnsafeMutablePointer<Value>
-
-        init(_ value: Value) {
-            pointer = .allocate(capacity: 1)
-            pointer.initialize(to: value)
-        }
-
-        deinit {
-            pointer.deinitialize(count: 1)
-            pointer.deallocate()
-        }
     }
 
     private static let statusCallback: smb2_command_cb = { _, status, _, callbackData in
@@ -1133,6 +818,7 @@ class Bridge {
     private static func performStatus(
         context: Context,
         operation: String,
+        endsConnection: Bool = false,
         _ body: (smb2_command_cb, UnsafeMutableRawPointer) -> Int32
     ) throws {
         let state = StatusState()
@@ -1141,130 +827,58 @@ class Bridge {
         let status = body(statusCallback, callbackData)
         guard status == 0 else {
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: operation, status: status)
+            throw SMBError.fromBridge(context, operation: operation, status: status)
         }
-        try serviceUntilFinished(context: context, state: state)
+        try serviceUntilFinished(context: context, state: state, endsConnection: endsConnection)
         try check(state.status, context: context, operation: operation)
     }
 
-    private static func performOutput<Value>(
-        _ value: Value,
-        context: Context,
-        operation: String,
-        _ body: (UnsafeMutablePointer<Value>, smb2_command_cb, UnsafeMutableRawPointer) -> Int32
-    ) throws -> Value {
-        let state = OutputState(value)
-        let callbackData = Unmanaged.passRetained(state).toOpaque()
-        defer { releaseWhenFinished(state, callbackData) }
-        let status = body(state.pointer, statusCallback, callbackData)
-        guard status == 0 else {
-            state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: operation, status: status)
+    private static func _truncate(context: Context, path: String, length: FileSize) throws {
+        try runFollowingLinks(path: path) { path in
+            let compound = try Compound(
+                context: context,
+                operation: "truncateFile",
+                opening: OpenRequest(
+                    path: path,
+                    access: .writeData,
+                    sharing: [.read, .write],
+                    options: .nonDirectoryFile
+                )
+            )
+            var information = Data()
+            information.appendLittleEndian(length)
+            try compound.set(.file(.endOfFile), to: information)
+            try compound.close()
+            return (compound, {
+            })
         }
-        try serviceUntilFinished(context: context, state: state)
-        try check(state.status, context: context, operation: operation)
-        return state.pointer.pointee
-    }
-
-    private static func _statVFS(context: Context, path: String) throws -> VFSStat {
-        let statvfs = try performOutput(
-            smb2_statvfs(),
-            context: context,
-            operation: "smb2_statvfs"
-        ) { pointer, callback, data in
-            path.withCString { smb2_statvfs_async(context.raw, $0, pointer, callback, data) }
-        }
-        return .init(statvfs)
-    }
-
-    /// Returns filesystem statistics for a path.
-    static func statVFS(context: Context, path: String) async throws -> VFSStat {
-        try await perform(context: context) {
-            try _statVFS(context: context, path: path)
-        }
-    }
-
-    private static func _fileStatistics(context: Context, file: FileHandle) throws -> Stat {
-        let raw = try file.requireRaw(operation: .smb2Fstat)
-        let stat = try performOutput(smb2_stat_64(), context: context, operation: "smb2_fstat") {
-            smb2_fstat_async(context.raw, raw, $0, $1, $2)
-        }
-        return Stat(stat)
-    }
-
-    /// Returns file statistics for an open file handle.
-    static func fileStatistics(context: Context, file: FileHandle) async throws -> Stat {
-        try await perform(context: context) {
-            try _fileStatistics(context: context, file: file)
-        }
-    }
-
-    private static func _fileStatistics(context: Context, path: String) throws -> Stat {
-        let stat = try performOutput(
-            smb2_stat_64(),
-            context: context,
-            operation: "smb2_stat"
-        ) { pointer, callback, data in
-            path.withCString { smb2_stat_async(context.raw, $0, pointer, callback, data) }
-        }
-        return Stat(stat)
-    }
-
-    /// Returns file statistics for a path.
-    static func fileStatistics(context: Context, path: String) async throws -> Stat {
-        try await perform(context: context) {
-            try _fileStatistics(context: context, path: path)
-        }
-    }
-
-    private static func _rename(context: Context, oldPath: String, newPath: String) throws {
-        let status = oldPath.withCString { oldPathPointer in
-            newPath.withCString { newPathPointer in
-                smb2_rename(context.raw, oldPathPointer, newPathPointer)
-            }
-        }
-
-        try check(status, context: context, operation: "smb2_rename")
-    }
-
-    /// Renames or moves an entry from one path to another.
-    static func rename(context: Context, oldPath: String, newPath: String) async throws {
-        try await perform(context: context) {
-            try _rename(context: context, oldPath: oldPath, newPath: newPath)
-        }
-    }
-
-    private static func _truncate(context: Context, path: String, length: UInt64) throws {
-        try check(
-            path.withCString { smb2_truncate(context.raw, $0, length) },
-            context: context,
-            operation: "smb2_truncate"
-        )
     }
 
     /// Truncates a file at a path to a length in bytes.
-    static func truncate(context: Context, path: String, length: UInt64) async throws {
+    static func truncate(context: Context, path: String, length: FileSize) async throws {
         try await perform(context: context) {
             try _truncate(context: context, path: path, length: length)
         }
     }
 
-    private static func _truncate(context: Context, file: FileHandle, length: UInt64) throws {
-        let raw = try file.requireRaw(operation: .smb2Ftruncate)
+    private static func _truncate(context: Context, file: FileHandle, length: FileSize) throws {
+        let raw = try file.requireRaw()
         try performStatus(context: context, operation: "smb2_ftruncate") {
             smb2_ftruncate_async(context.raw, raw, length, $0, $1)
         }
     }
 
     /// Truncates an open file handle to a length in bytes.
-    static func truncate(context: Context, file: FileHandle, length: UInt64) async throws {
+    static func truncate(context: Context, file: FileHandle, length: FileSize) async throws {
         try await perform(context: context) {
             try _truncate(context: context, file: file, length: length)
         }
     }
 
     private static func _echo(context: Context) throws {
-        try check(smb2_echo(context.raw), context: context, operation: "smb2_echo")
+        try performStatus(context: context, operation: "smb2_echo") {
+            smb2_echo_async(context.raw, $0, $1)
+        }
     }
 
     /// Sends an SMB echo request to verify the connection is responsive.
@@ -1305,93 +919,42 @@ class Bridge {
         operation: String
     ) throws -> Int32 {
         guard status >= 0 else {
-            throw SMB.Error.fromBridge(context, operation: operation, status: status)
+            throw SMBError.fromBridge(context, operation: operation, status: status)
         }
         return status
     }
 
     // MARK: - File Stats Helpers
 
-    private static let fileBasicInformationWireLength = 40
-
     protocol PendingOperationState: AnyObject {
         var status: Int32 { get set }
         var isFinished: Bool { get set }
-    }
-
-    private final class SetStatsState: PendingOperationState {
-        var status: Int32 = SMB2_STATUS_SUCCESS
-        var isFinished: Bool = false
-    }
-
-    private final class QueryAttributesState: PendingOperationState {
-        var status: Int32 = SMB2_STATUS_SUCCESS
-        var isFinished: Bool = false
-        var fileAttributes: UInt32 = 0
-        var hasAttributes = false
-    }
-
-    private static let setStatsCreateCallback: smb2_command_cb = { _, status, _, callbackData in
-        guard let callbackData else { return }
-        let state = Unmanaged<SetStatsState>.fromOpaque(callbackData).takeUnretainedValue()
-        state.recordStatus(status)
-    }
-
-    private static let setStatsSetCallback: smb2_command_cb = { _, status, _, callbackData in
-        guard let callbackData else { return }
-        let state = Unmanaged<SetStatsState>.fromOpaque(callbackData).takeUnretainedValue()
-        state.recordStatus(status)
-    }
-
-    private static let setStatsCloseCallback: smb2_command_cb = { _, status, _, callbackData in
-        guard let callbackData else { return }
-        let state = Unmanaged<SetStatsState>.fromOpaque(callbackData).takeUnretainedValue()
-        state.finish(status)
-    }
-
-    private static let queryAttributesCreateCallback: smb2_command_cb = { _, status, _, callbackData in
-        guard let callbackData else { return }
-        let state = Unmanaged<QueryAttributesState>.fromOpaque(callbackData).takeUnretainedValue()
-        state.recordStatus(status)
-    }
-
-    private static let queryAttributesQueryCallback: smb2_command_cb =
-        { rawContext, status, commandData, callbackData in
-            guard let callbackData else { return }
-            let state = Unmanaged<QueryAttributesState>.fromOpaque(callbackData).takeUnretainedValue()
-            state.recordStatus(status)
-            if status == SMB2_STATUS_SUCCESS, let commandData {
-                let reply = commandData.bindMemory(to: smb2_query_info_reply.self, capacity: 1)
-                if let rawContext, let buffer = reply.pointee.output_buffer {
-                    defer { smb2_free_data(rawContext, buffer) }
-                    guard reply.pointee.output_buffer_length >= fileBasicInformationWireLength else {
-                        return
-                    }
-                    let info = buffer.withMemoryRebound(to: smb2_file_basic_info.self, capacity: 1) { $0.pointee }
-                    state.fileAttributes = info.file_attributes
-                    state.hasAttributes = true
-                }
-            }
-        }
-
-    private static let queryAttributesCloseCallback: smb2_command_cb = { _, status, _, callbackData in
-        guard let callbackData else { return }
-        let state = Unmanaged<QueryAttributesState>.fromOpaque(callbackData).takeUnretainedValue()
-        state.finish(status)
     }
 
     /// Services the context until `state` finishes.
     ///
     /// With a `cancellation`, the loop polls more often and withdraws the request with an SMB2 CANCEL when asked to; it
     /// still waits for the request's final reply, which callers check against ``RequestCancellation/reason``.
+    ///
+    /// With a `signal`, tripping it gives the request up, and the context with it: this throws `CancellationError`.
+    ///
+    /// Pass `endsConnection` for a request after which libsmb2 closes the connection itself. libsmb2 then reports that
+    /// it cannot go on reading, which is no failure once the request has succeeded: the context is kept.
     static func serviceUntilFinished(
         context: Context,
         state: some PendingOperationState,
-        cancellation: RequestCancellation? = nil
+        cancellation: RequestCancellation? = nil,
+        abandonedBy signal: CancellationSignal? = nil,
+        endsConnection: Bool = false
     ) throws {
-        let pollTimeoutMilliseconds = cancellation == nil ? 1000 : RequestCancellation.pollIntervalMilliseconds
+        let pollTimeoutMilliseconds = cancellation == nil && signal == nil
+            ? 1000
+            : RequestCancellation.pollIntervalMilliseconds
         do {
             while !state.isFinished {
+                if signal?.isCancelled == true {
+                    throw CancellationError()
+                }
                 try cancellation?.withdrawIfRequested(context: context)
                 let revents = try waitForConnectionEvents(
                     context: context,
@@ -1399,7 +962,10 @@ class Bridge {
                     failureMessage: "poll failed while waiting for SMB2 operation"
                 )
                 if smb2_service(context.raw, revents) < 0 {
-                    throw SMB.Error.fromBridge(context, operation: "smb2_service")
+                    if endsConnection, state.isFinished, state.status == SMB2_STATUS_SUCCESS {
+                        return
+                    }
+                    throw SMBError.fromBridge(context, operation: "smb2_service")
                 }
             }
         }
@@ -1412,7 +978,7 @@ class Bridge {
     }
 
     /// The error thrown when a context has no connection to service.
-    static func noConnectionError(operation: String) -> SMB.Error {
+    static func noConnectionError(operation: String) -> SMBError {
         .posix(code: ENOTCONN, operation: operation, message: "No connection exists")
     }
 
@@ -1432,227 +998,6 @@ class Bridge {
         Unmanaged<State>.fromOpaque(callbackData).release()
     }
 
-    private static func _setStats(
-        context: Context,
-        path: String,
-        creationTime: Date? = nil,
-        lastAccessTime: Date? = nil,
-        lastWriteTime: Date? = nil,
-        changeTime: Date? = nil,
-        fileAttributes: FileAttributes? = nil
-    ) throws {
-        var info = try smb2_file_basic_info(
-            creation_time: BasicInfoTime(date: creationTime).timeval,
-            last_access_time: BasicInfoTime(date: lastAccessTime).timeval,
-            last_write_time: BasicInfoTime(date: lastWriteTime).timeval,
-            change_time: BasicInfoTime(date: changeTime).timeval,
-            // 0 leaves the attributes unchanged (MS-FSCC 2.4.7).
-            file_attributes: fileAttributes?.rawValue ?? 0,
-            // libsmb2 only fills the raw FILETIME fields when decoding; the encoder reads the timevals above.
-            creation_time_raw: 0,
-            last_access_time_raw: 0,
-            last_write_time_raw: 0,
-            change_time_raw: 0
-        )
-
-        let state = SetStatsState()
-        let callbackData = Unmanaged.passRetained(state).toOpaque()
-        var isQueued = false
-        defer {
-            if !isQueued {
-                state.isFinished = true
-            }
-            releaseWhenFinished(state, callbackData)
-        }
-
-        try path.withCString { pathPointer in
-            try withUnsafeMutablePointer(to: &info) { infoPointer in
-                var cr_req = smb2_create_request(
-                    security_flags: 0,
-                    requested_oplock_level: 0,
-                    impersonation_level: UInt32(SMB2_IMPERSONATION_IMPERSONATION),
-                    smb_create_flags: 0,
-                    desired_access: UInt32(SMB2_FILE_WRITE_ATTRIBUTES),
-                    file_attributes: 0,
-                    share_access: UInt32(SMB2_FILE_SHARE_READ | SMB2_FILE_SHARE_WRITE),
-                    create_disposition: UInt32(SMB2_FILE_OPEN),
-                    create_options: 0,
-                    name_offset: 0,
-                    name_length: 0,
-                    name: pathPointer,
-                    create_context_offset: 0,
-                    create_context_length: 0,
-                    create_context: nil
-                )
-
-                guard let pdu = smb2_cmd_create_async(context.raw, &cr_req, setStatsCreateCallback, callbackData) else {
-                    throw SMB.Error.fromBridge(context, operation: "smb2_cmd_create_async")
-                }
-
-                var si_req = smb2_set_info_request(
-                    info_type: 1,
-                    file_info_class: 4,
-                    buffer_length: 0,
-                    buffer_offset: 0,
-                    additional_information: 0,
-                    file_id: FileID.allOnes.raw,
-                    input_data: infoPointer
-                )
-
-                guard let next_pdu = smb2_cmd_set_info_async(context.raw, &si_req, setStatsSetCallback, callbackData) else {
-                    smb2_free_pdu(context.raw, pdu)
-                    throw SMB.Error.fromBridge(context, operation: "smb2_cmd_set_info_async")
-                }
-                smb2_add_compound_pdu(context.raw, pdu, next_pdu)
-
-                var cl_req = smb2_close_request(
-                    flags: 0,
-                    file_id: FileID.allOnes.raw
-                )
-
-                guard let close_pdu = smb2_cmd_close_async(context.raw, &cl_req, setStatsCloseCallback, callbackData) else {
-                    smb2_free_pdu(context.raw, pdu)
-                    throw SMB.Error.fromBridge(context, operation: "smb2_cmd_close_async")
-                }
-                smb2_add_compound_pdu(context.raw, pdu, close_pdu)
-
-                smb2_queue_pdu(context.raw, pdu)
-                isQueued = true
-
-                try serviceUntilFinished(context: context, state: state)
-
-                if state.status != SMB2_STATUS_SUCCESS {
-                    throw SMB.Error.fromBridge(context, operation: "setStats", status: state.status)
-                }
-            }
-        }
-    }
-
-    /// Sets basic file information (timestamps and attributes) for a path.
-    static func setStats(
-        context: Context,
-        path: String,
-        creationTime: Date? = nil,
-        lastAccessTime: Date? = nil,
-        lastWriteTime: Date? = nil,
-        changeTime: Date? = nil,
-        fileAttributes: FileAttributes? = nil
-    ) async throws {
-        try await perform(context: context) {
-            try _setStats(
-                context: context,
-                path: path,
-                creationTime: creationTime,
-                lastAccessTime: lastAccessTime,
-                lastWriteTime: lastWriteTime,
-                changeTime: changeTime,
-                fileAttributes: fileAttributes
-            )
-        }
-    }
-
-    private static func _fileAttributes(context: Context, path: String) throws -> UInt32 {
-        let state = QueryAttributesState()
-        let callbackData = Unmanaged.passRetained(state).toOpaque()
-        var isQueued = false
-        defer {
-            if !isQueued {
-                state.isFinished = true
-            }
-            releaseWhenFinished(state, callbackData)
-        }
-
-        return try path.withCString { pathPointer in
-            var cr_req = smb2_create_request(
-                security_flags: 0,
-                requested_oplock_level: 0,
-                impersonation_level: UInt32(SMB2_IMPERSONATION_IMPERSONATION),
-                smb_create_flags: 0,
-                desired_access: UInt32(SMB2_FILE_READ_ATTRIBUTES),
-                file_attributes: 0,
-                share_access: UInt32(SMB2_FILE_SHARE_READ | SMB2_FILE_SHARE_WRITE),
-                create_disposition: UInt32(SMB2_FILE_OPEN),
-                create_options: 0,
-                name_offset: 0,
-                name_length: 0,
-                name: pathPointer,
-                create_context_offset: 0,
-                create_context_length: 0,
-                create_context: nil
-            )
-
-            guard let pdu = smb2_cmd_create_async(context.raw, &cr_req, queryAttributesCreateCallback, callbackData) else {
-                throw SMB.Error.fromBridge(context, operation: "smb2_cmd_create_async")
-            }
-
-            var qi_req = smb2_query_info_request(
-                info_type: 1,
-                file_info_class: 4,
-                output_buffer_length: 4096,
-                input_buffer_offset: 0,
-                input_buffer_length: 0,
-                input_buffer: nil,
-                additional_information: 0,
-                flags: 0,
-                file_id: FileID.allOnes.raw,
-                input: nil
-            )
-
-            guard let next_pdu = smb2_cmd_query_info_async(
-                context.raw,
-                &qi_req,
-                queryAttributesQueryCallback,
-                callbackData
-            ) else {
-                smb2_free_pdu(context.raw, pdu)
-                throw SMB.Error.fromBridge(context, operation: "smb2_cmd_query_info_async")
-            }
-            smb2_add_compound_pdu(context.raw, pdu, next_pdu)
-
-            var cl_req = smb2_close_request(
-                flags: 0,
-                file_id: FileID.allOnes.raw
-            )
-
-            guard let close_pdu = smb2_cmd_close_async(
-                context.raw,
-                &cl_req,
-                queryAttributesCloseCallback,
-                callbackData
-            ) else {
-                smb2_free_pdu(context.raw, pdu)
-                throw SMB.Error.fromBridge(context, operation: "smb2_cmd_close_async")
-            }
-            smb2_add_compound_pdu(context.raw, pdu, close_pdu)
-
-            smb2_queue_pdu(context.raw, pdu)
-            isQueued = true
-
-            try serviceUntilFinished(context: context, state: state)
-
-            if state.status != SMB2_STATUS_SUCCESS {
-                throw SMB.Error.fromBridge(context, operation: "getFileAttributes", status: state.status)
-            }
-            guard state.hasAttributes else {
-                throw SMB.Error.ntStatus(
-                    .invalidNetworkResponse,
-                    posixCode: nil,
-                    operation: "getFileAttributes",
-                    message: "Server returned no complete file basic information"
-                )
-            }
-
-            return state.fileAttributes
-        }
-    }
-
-    /// Returns the file attributes for a path.
-    static func fileAttributes(context: Context, path: String) async throws -> FileAttributes {
-        try await perform(context: context) {
-            try FileAttributes(rawValue: _fileAttributes(context: context, path: path))
-        }
-    }
-
     // MARK: - Server-Side Copy Helpers
 
     /// Per-request limits for FSCTL_SRV_COPYCHUNK, as advertised by the server in a SRV_COPYCHUNK_RESPONSE (MS-SMB2
@@ -1665,8 +1010,8 @@ class Bridge {
 
     /// A single chunk in a server-side copy request.
     private struct CopyChunk {
-        let sourceOffset: UInt64
-        let targetOffset: UInt64
+        let sourceOffset: FileOffset
+        let targetOffset: FileOffset
         let length: UInt32
     }
 
@@ -1714,12 +1059,12 @@ class Bridge {
         let status = smb2_request_resume_key_async(context.raw, sourceHandle, resumeKeyCallback, callbackData)
         guard status == 0 else {
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: "smb2_request_resume_key", status: status)
+            throw SMBError.fromBridge(context, operation: "smb2_request_resume_key", status: status)
         }
         try serviceUntilFinished(context: context, state: state)
         try check(state.status, context: context, operation: "smb2_request_resume_key")
         guard let resumeKey = state.resumeKey else {
-            throw SMB.Error.unknown(operation: "smb2_request_resume_key", message: "Server returned no resume key")
+            throw SMBError.unknown(operation: "smb2_request_resume_key", message: "Server returned no resume key")
         }
         return resumeKey
     }
@@ -1762,13 +1107,13 @@ class Bridge {
 
         guard status == 0 else {
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: "smb2_copychunk", status: status)
+            throw SMBError.fromBridge(context, operation: "smb2_copychunk", status: status)
         }
         try serviceUntilFinished(context: context, state: state)
         let reply = state.reply ?? smb2_srv_copychunk_reply()
 
         if state.status < 0,
-           UInt32(bitPattern: smb2_get_nterror(context.raw)) == SMB.SMBStatus.invalidParameter.rawValue,
+           UInt32(bitPattern: smb2_get_nterror(context.raw)) == SMBStatus.invalidParameter.rawValue,
            reply.chunks_written > 0,
            reply.chunk_bytes_written > 0,
            reply.total_bytes_written > 0 {
@@ -1783,7 +1128,7 @@ class Bridge {
         let expectedLength = chunks.reduce(UInt64(0)) { $0 + UInt64($1.length) }
         guard UInt64(reply.total_bytes_written) == expectedLength,
               reply.chunks_written == UInt32(chunks.count) else {
-            throw SMB.Error.unknown(
+            throw SMBError.unknown(
                 operation: "smb2_copychunk",
                 message: "Server returned an incomplete copy response"
             )
@@ -1793,8 +1138,8 @@ class Bridge {
 
     /// Splits the region starting at `offset` into as many chunks as one COPYCHUNK request allows under `limits`.
     private static func planCopyChunks(
-        from offset: UInt64,
-        fileSize: UInt64,
+        from offset: FileOffset,
+        fileSize: FileSize,
         limits: CopyChunkLimits
     ) -> [CopyChunk] {
         var chunks: [CopyChunk] = []
@@ -1819,9 +1164,9 @@ class Bridge {
     /// Mutated only on the context's queue, through the `Bridge` functions that take it.
     final class ServerSideCopy: @unchecked Sendable {
         /// The size of the source file when the copy began.
-        let fileSize: UInt64
+        let fileSize: FileSize
         /// The bytes the server has copied so far.
-        fileprivate(set) var copiedBytes: UInt64 = 0
+        fileprivate(set) var copiedBytes: FileSize = 0
         fileprivate let destinationPath: String
         fileprivate let exclusiveDestination: Bool
         fileprivate var source: FileHandle?
@@ -1831,7 +1176,7 @@ class Bridge {
         fileprivate var didAdoptServerLimits = false
 
         fileprivate init(
-            fileSize: UInt64,
+            fileSize: FileSize,
             destinationPath: String,
             exclusiveDestination: Bool,
             limits: CopyChunkLimits
@@ -1853,7 +1198,7 @@ class Bridge {
         let stat = try _fileStatistics(context: context, path: sourcePath)
         // A directory reports size 0, which the empty-file shortcut below would silently "copy" to an empty file.
         guard stat.type != .directory else {
-            throw SMB.Error.invalidArgument(cause: .remotePathIsNotAFile, onOperation: .smbConnectionCopyFile)
+            throw SMBFileTransferErrors.remotePathIsADirectory(path: sourcePath)
         }
         let fileSize = stat.size
         let destinationOptions = destination.openOptions
@@ -1880,7 +1225,7 @@ class Bridge {
         do {
             copy.resumeKey = try _requestResumeKey(
                 context: context,
-                sourceHandle: source.requireRaw(operation: .smb2Read)
+                sourceHandle: source.requireRaw()
             )
             // Until this open succeeds the destination is not ours: a failure here must not remove it.
             copy.destination = try _open(
@@ -1908,7 +1253,7 @@ class Bridge {
             let chunks = planCopyChunks(from: copy.copiedBytes, fileSize: copy.fileSize, limits: copy.limits)
             if let serverLimits = try _copyChunks(
                 context: context,
-                destinationHandle: destination.requireRaw(operation: .smb2Write),
+                destinationHandle: destination.requireRaw(),
                 resumeKey: resumeKey,
                 chunks: chunks
             ) {
@@ -1916,7 +1261,7 @@ class Bridge {
                       serverLimits.maxChunkCount > 0,
                       serverLimits.maxChunkLength > 0,
                       serverLimits.maxTotalLength > 0 else {
-                    throw SMB.Error.unknown(
+                    throw SMBError.unknown(
                         operation: "FSCTL_SRV_COPYCHUNK",
                         message: "Server rejected a copy request that honors its advertised limits"
                     )

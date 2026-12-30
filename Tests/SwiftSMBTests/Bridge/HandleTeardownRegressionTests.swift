@@ -4,23 +4,23 @@ import Testing
 
 @Suite(.tags(.integration), .serverConcurrencyLimit)
 struct HandleTeardownRegressionTests {
-    @Test("shutdown releases retained file and directory storage before late close")
+    @Test("shutdown releases retained file storage before late close")
     func shutdownInvalidatesRetainedHandles() async throws {
         try await withPublicShare { context in
             let (files, directories) = try await openTeardownRegressionHandles(on: context)
 
             try await Bridge.shutdown(context: context)
-            try await assertTeardownRegressionHandlesClosed(files, directories: directories, on: context)
+            try await assertTeardownRegressionHandlesClosed(files, on: context)
 
             // Late explicit closes must remain safe even though shutdown already freed the C allocations.
-            for file in files {
-                await #expect(throws: SMB.Error.operationRequestedAfterConnectionClosed) {
-                    try await Bridge.close(context: context, file: file)
+            await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+                for file in files {
+                    await #expect(throws: SMBMisuseError.clientUsedAfterClosing) {
+                        try await Bridge.close(context: context, file: file)
+                    }
                 }
-            }
-            for directory in directories {
-                await #expect(throws: SMB.Error.operationRequestedAfterConnectionClosed) {
-                    try await Bridge.closeDir(context: context, directory: directory)
+                for directory in directories {
+                    await Bridge.closeDir(context: context, directory: directory)
                 }
             }
         }
@@ -32,7 +32,7 @@ struct HandleTeardownRegressionTests {
             let (files, directories) = try await openTeardownRegressionHandles(on: context)
 
             await Bridge.destroyContext(context: context)
-            try await assertTeardownRegressionHandlesClosed(files, directories: directories, on: context)
+            try await assertTeardownRegressionHandlesClosed(files, on: context)
 
             // Destroying twice and enqueuing deinit-style cleanup after destruction must not double-free storage.
             await Bridge.destroyContext(context: context)
@@ -49,27 +49,27 @@ struct HandleTeardownRegressionTests {
     @Test("background connection teardown invalidates retained child handles")
     func backgroundTeardownInvalidatesRetainedHandles() async throws {
         try await withPublicShare { context in
-            let (files, directories) = try await openTeardownRegressionHandles(on: context)
+            let (files, _) = try await openTeardownRegressionHandles(on: context)
 
             Bridge.teardownInBackground(context: context)
             await Bridge.waitForPendingOperations(context: context)
-            try await assertTeardownRegressionHandlesClosed(files, directories: directories, on: context)
+            try await assertTeardownRegressionHandlesClosed(files, on: context)
         }
     }
 
     @Test("closing a socket invalidates child handles while preserving context configuration")
     func closeContextPreservesConfigurationWhileInvalidatingHandles() async throws {
         try await withPublicShare { context in
-            let (files, directories) = try await openTeardownRegressionHandles(on: context)
+            let (files, _) = try await openTeardownRegressionHandles(on: context)
 
             await Bridge.closeContext(context: context)
-            try await assertTeardownRegressionHandlesClosed(files, directories: directories, on: context)
+            try await assertTeardownRegressionHandlesClosed(files, on: context)
 
             // closeContext preserves configuration and allocation; it does not promise reuse for a new connection.
             #expect(try await Bridge.perform(context: context) { context.isAlive })
             try await Bridge.setUser(context: context, user: "")
             #expect(try await Bridge.user(context: context) == "")
-            try await assertTeardownRegressionHandlesClosed(files, directories: directories, on: context)
+            try await assertTeardownRegressionHandlesClosed(files, on: context)
         }
     }
 }
@@ -90,23 +90,15 @@ private func openTeardownRegressionHandles(
 /// Checks Swift liveness on the owning queue after destruction without reading the freed C context or handles.
 private func assertTeardownRegressionHandlesClosed(
     _ files: [Bridge.FileHandle],
-    directories: [Bridge.DirectoryHandle],
     on context: Bridge.Context
 ) async throws {
     for file in files {
-        await #expect(throws: SMB.Error.invalidArgument(cause: .fileAlreadyClosed, onOperation: .smb2Read)) {
+        await #expect(throws: SMBMisuseError.fileUsedAfterClosing) {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Swift.Error>) in
                 context.queue.async {
-                    continuation.resume(with: Result { _ = try file.requireRaw(operation: .smb2Read) })
-                }
-            }
-        }
-    }
-    for directory in directories {
-        await #expect(throws: SMB.Error.invalidArgument(cause: .directoryAlreadyClosed, onOperation: .smb2Readdir)) {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Swift.Error>) in
-                context.queue.async {
-                    continuation.resume(with: Result { _ = try directory.requireRaw(operation: .smb2Readdir) })
+                    SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+                        continuation.resume(with: Result { _ = try file.requireRaw() })
+                    }
                 }
             }
         }

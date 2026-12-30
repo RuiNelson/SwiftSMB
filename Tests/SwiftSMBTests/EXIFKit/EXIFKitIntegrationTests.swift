@@ -1,7 +1,7 @@
 #if canImport(EXIFKit)
+    @testable import SwiftSMB
     @testable import SwiftSMBEXIFKit
     import Foundation
-    import SwiftSMB
     import Testing
 
     @Suite(.tags(.integration), .serverConcurrencyLimit)
@@ -13,7 +13,7 @@
                 let edited = "\(directory)/edited.jpg"
                 let stripped = "\(directory)/stripped.jpg"
                 let jpeg = makeJPEG(make: "SwiftSMB")
-                try await connection.dumpToFile(jpeg, to: original)
+                try await connection.dumpToFile(jpeg, path: original)
 
                 try await withFile(connection, at: original) { sourceFile in
                     let source = SMBFileHandleForEXIFKit(sourceFile)
@@ -21,22 +21,41 @@
                     #expect(metadata.make == "SwiftSMB")
                     metadata.ifd0.set(tagID: Tag.artist, value: .ascii("Photographer"))
 
-                    try await withFile(connection, at: edited, accessMode: .readWrite, options: [.create]) { file in
+                    try await withFile(connection, at: edited, flags: [.read, .write, .create]) { file in
                         try await EXIFKit.write(metadata, from: source, to: SMBFileHandleForEXIFKit(file))
                     }
-                    try await withFile(connection, at: stripped, accessMode: .readWrite, options: [.create]) { file in
+                    try await withFile(connection, at: stripped, flags: [.read, .write, .create]) { file in
                         try await EXIFKit.strip(from: source, to: SMBFileHandleForEXIFKit(file))
                     }
                 }
 
-                let metadata = try await connection.imageMetadata(at: edited)
+                let metadata = try await connection.imageMetadata(path: edited)
                 #expect(metadata.make == "SwiftSMB")
                 #expect(metadata.artist == "Photographer")
 
-                let contents = try await connection.loadFile(at: stripped)
+                let contents = try await connection.loadFile(path: stripped)
                 #expect(contents.count < jpeg.count)
                 #expect(contents.range(of: Data("SwiftSMB".utf8)) == nil)
                 #expect(contents.suffix(2) == Data([0xFF, 0xD9]))
+            }
+        }
+
+        @Test("a snapshot refuses edits, whether or not it has the image", arguments: ["report.txt", "missing.jpg"])
+        func refusesEditsOfSnapshot(path: String) async throws {
+            let client = try await windowsShareConnection()
+            defer { try? await client.close() }
+            let past = try await client.fork(at: #require(client.snapshots().last))
+            defer { try? await past.close() }
+
+            for edit in [
+                { try await past.removeImageMetadata(path: path) },
+                { try await past.writeImageMetadata(TIFFStructure(byteOrder: .littleEndian), path: path) },
+            ] as [() async throws -> Void] {
+                let error = await #expect(throws: SMBError.self) { try await edit() }
+                guard case .invalidArgument(.snapshotCannotChange, _) = error else {
+                    Issue.record("threw \(String(describing: error))")
+                    continue
+                }
             }
         }
 
@@ -45,7 +64,7 @@
             try await withTestDirectory { connection, directory in
                 let path = "\(directory)/ranges.bin"
                 let content = Data((0 ..< 64 * 1024).map { UInt8(truncatingIfNeeded: $0 &* 31) })
-                try await connection.dumpToFile(content, to: path)
+                try await connection.dumpToFile(content, path: path)
 
                 try await withFile(connection, at: path) { file in
                     try await file.seek(offset: 5, from: .start)
@@ -73,14 +92,14 @@
             try await withTestDirectory { connection, directory in
                 let path = "\(directory)/thumbnail.jpg"
                 let thumbnail = Data([0xFF, 0xD8, 0xFF, 0xD9, 1, 2, 3, 4])
-                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB", thumbnail: thumbnail), to: path)
+                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB", thumbnail: thumbnail), path: path)
 
-                var metadata = try await connection.imageMetadata(at: path)
+                var metadata = try await connection.imageMetadata(path: path)
                 #expect(try await metadata.readThumbnail() == thumbnail)
 
                 metadata.ifd0.set(tagID: Tag.artist, value: .ascii("Photographer"))
-                try await connection.writeImageMetadata(metadata, at: path)
-                let edited = try await connection.imageMetadata(at: path)
+                try await connection.writeImageMetadata(metadata, path: path)
+                let edited = try await connection.imageMetadata(path: path)
                 #expect(edited.artist == "Photographer")
                 #expect(try await edited.readThumbnail() == thumbnail)
             }
@@ -90,9 +109,9 @@
         func imageMetadataAtPath() async throws {
             try await withTestDirectory { connection, directory in
                 let path = "\(directory)/photo.jpg"
-                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB"), to: path)
+                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB"), path: path)
 
-                let metadata = try await connection.imageMetadata(at: path)
+                let metadata = try await connection.imageMetadata(path: path)
                 #expect(metadata.make == "SwiftSMB")
                 #expect(try await metadata.readThumbnail() == nil)
             }
@@ -102,16 +121,16 @@
         func imageMetadataFailure() async throws {
             try await withTestDirectory { connection, directory in
                 let path = "\(directory)/not-an-image.bin"
-                try await connection.dumpToFile(Data(repeating: 0x42, count: 4096), to: path)
+                try await connection.dumpToFile(Data(repeating: 0x42, count: 4096), path: path)
 
                 await #expect(throws: (any Error).self) {
-                    try await connection.imageMetadata(at: path)
+                    try await connection.imageMetadata(path: path)
                 }
-                await #expect(throws: SMB.Error.self) {
-                    try await connection.imageMetadata(at: "\(directory)/missing.jpg")
+                await #expect(throws: SMBError.self) {
+                    try await connection.imageMetadata(path: "\(directory)/missing.jpg")
                 }
                 // Both files were closed: the server deletes only files that nobody holds open.
-                try await connection.removeFile(at: path)
+                try await connection.deleteFile(path: path)
             }
         }
 
@@ -119,13 +138,13 @@
         func writeImageMetadataInPlace() async throws {
             try await withTestDirectory { connection, directory in
                 let path = "\(directory)/in-place.jpg"
-                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB"), to: path)
+                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB"), path: path)
 
-                var metadata = try await connection.imageMetadata(at: path)
+                var metadata = try await connection.imageMetadata(path: path)
                 metadata.ifd0.set(tagID: Tag.artist, value: .ascii("Photographer"))
-                try await connection.writeImageMetadata(metadata, at: path)
+                try await connection.writeImageMetadata(metadata, path: path)
 
-                let edited = try await connection.imageMetadata(at: path)
+                let edited = try await connection.imageMetadata(path: path)
                 #expect(edited.make == "SwiftSMB")
                 #expect(edited.artist == "Photographer")
                 #expect(try await names(in: directory, on: connection) == ["in-place.jpg"])
@@ -138,16 +157,38 @@
                 let path = "\(directory)/original.jpg"
                 let copy = "\(directory)/stripped.jpg"
                 let jpeg = makeJPEG(make: "SwiftSMB")
-                try await connection.dumpToFile(jpeg, to: path)
-                try await connection.dumpToFile(Data("previous".utf8), to: copy)
+                try await connection.dumpToFile(jpeg, path: path)
+                try await connection.dumpToFile(Data("previous".utf8), path: copy)
 
-                try await connection.removeImageMetadata(at: path, to: copy)
+                try await connection.removeImageMetadata(path: path, to: copy)
 
-                let contents = try await connection.loadFile(at: copy)
+                let contents = try await connection.loadFile(path: copy)
                 #expect(contents.range(of: Data("SwiftSMB".utf8)) == nil)
                 #expect(contents.suffix(2) == Data([0xFF, 0xD9]))
-                #expect(try await connection.loadFile(at: path) == jpeg)
+                #expect(try await connection.loadFile(path: path) == jpeg)
                 #expect(try await names(in: directory, on: connection) == ["original.jpg", "stripped.jpg"])
+            }
+        }
+
+        @Test("an edit moves its destination to a backup when the server refuses to replace it")
+        func editReplacesFileHeldOpen() async throws {
+            try await withTestDirectory { connection, directory in
+                let path = "\(directory)/open.jpg"
+                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB"), path: path)
+
+                try await withFileHeldOpen(at: path) {
+                    await #expect(throws: SMBError.self) {
+                        let other = "\(directory)/other.jpg"
+                        try await connection.dumpToFile(Data(), path: other)
+                        defer { try? await connection.deleteFile(path: other) }
+                        try await connection.rename(from: other, to: path, overwrite: true)
+                    }
+                    try await connection.removeImageMetadata(path: path)
+                }
+
+                let contents = try await connection.loadFile(path: path)
+                #expect(contents.range(of: Data("SwiftSMB".utf8)) == nil)
+                #expect(try await names(in: directory, on: connection) == ["open.jpg"])
             }
         }
 
@@ -156,13 +197,79 @@
             try await withTestDirectory { connection, directory in
                 let path = "\(directory)/not-an-image.bin"
                 let bytes = Data(repeating: 0x42, count: 4096)
-                try await connection.dumpToFile(bytes, to: path)
+                try await connection.dumpToFile(bytes, path: path)
 
                 await #expect(throws: (any Error).self) {
-                    try await connection.removeImageMetadata(at: path)
+                    try await connection.removeImageMetadata(path: path)
                 }
-                #expect(try await connection.loadFile(at: path) == bytes)
+                #expect(try await connection.loadFile(path: path) == bytes)
                 #expect(try await names(in: directory, on: connection) == ["not-an-image.bin"])
+            }
+        }
+
+        @Test("a graceful close waits for an edit by path to finish", .timeLimit(.minutes(1)))
+        func gracefulCloseWaitsForEdit() async throws {
+            try await withTestDirectory { connection, directory in
+                let path = "\(directory)/photo.jpg"
+                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB"), path: path)
+
+                let editing = try await connection.fork()
+                var closing: Task<Void, any Error>?
+                try await editing.replaceImage(at: path, with: path) { source, temporary in
+                    closing = Task { try await editing.closeGracefully() }
+                    while editing.protectedOperations.withLock({ $0.phase }) == .accepting {
+                        try await Task.sleep(nanoseconds: 1_000_000)
+                    }
+                    try await source.removeImageMetadata(to: temporary)
+                }
+                try await closing?.value
+
+                #expect(editing.closed)
+                let contents = try await connection.loadFile(path: path)
+                #expect(contents.range(of: Data("SwiftSMB".utf8)) == nil)
+                #expect(contents.suffix(2) == Data([0xFF, 0xD9]))
+                #expect(try await names(in: directory, on: connection) == ["photo.jpg"])
+            }
+        }
+
+        @Test("a graceful close waits for metadata to be read by path", .timeLimit(.minutes(1)))
+        func gracefulCloseWaitsForMetadata() async throws {
+            try await withTestDirectory { connection, directory in
+                let path = "\(directory)/photo.jpg"
+                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB"), path: path)
+
+                let reading = try await connection.fork()
+                let metadata = Task { try await reading.imageMetadata(path: path) }
+                // The close begins while the file is being opened, before anything is read.
+                while reading.protectedOperations.withLock({ $0.activeCount }) == 0 {
+                    await Task.yield()
+                }
+                try await reading.closeGracefully()
+
+                #expect(try await metadata.value.make == "SwiftSMB")
+            }
+        }
+
+        @Test("an edit by path cut off by a close throws what the close caused, and leaves the image as it was")
+        func closeDuringEdit() async throws {
+            try await withTestDirectory { connection, directory in
+                let path = "\(directory)/photo.jpg"
+                let jpeg = makeJPEG(make: "SwiftSMB")
+                try await connection.dumpToFile(jpeg, path: path)
+
+                let editing = try await connection.fork()
+                let error = await #expect(throws: SMBError.self) {
+                    try await editing.replaceImage(at: path, with: path) { _, _ in
+                        try await editing.close()
+                        // What an operation running on the connection at that moment throws.
+                        throw SMBError.connectionClosed
+                    }
+                }
+                guard case .connectionClosed = error else {
+                    Issue.record("threw \(String(describing: error))")
+                    return
+                }
+                #expect(try await connection.loadFile(path: path) == jpeg)
             }
         }
 
@@ -171,14 +278,25 @@
             try await withTestDirectory { connection, directory in
                 let path = "\(directory)/photo.jpg"
                 let target = "\(directory)/folder"
-                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB"), to: path)
-                try await connection.makeDirectory(at: target)
+                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB"), path: path)
+                try await connection.createDirectory(path: target)
 
-                await #expect(throws: SMB.Error.self) {
-                    try await connection.removeImageMetadata(at: path, to: target)
+                await #expect(throws: SMBError.self) {
+                    try await connection.removeImageMetadata(path: path, to: target)
                 }
-                #expect(try await connection.itemExists(at: target) == .directory)
+                #expect(try await connection.statDirectory(path: target) != nil)
                 #expect(try await names(in: directory, on: connection) == ["folder", "photo.jpg"])
+            }
+        }
+
+        @Test("an image with the longest name is edited", arguments: ["a", "\u{E9}"])
+        func longestName(character: String) async throws {
+            try await withTestDirectory { connection, directory in
+                let name = String(repeating: character, count: 251 / character.utf8.count) + ".jpg"
+                let path = "\(directory)/\(name)"
+                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB"), path: path)
+                try await connection.removeImageMetadata(path: path)
+                #expect(try await connection.listDirectory(path: directory).map(\.name) == [name])
             }
         }
 
@@ -187,9 +305,9 @@
             try await withTestDirectory { connection, directory in
                 let path = "\(directory)/photo.jpg"
                 let jpeg = makeJPEG(make: "SwiftSMB")
-                try await connection.dumpToFile(jpeg, to: path)
+                try await connection.dumpToFile(jpeg, path: path)
 
-                try await withFile(connection, at: path, accessMode: .readWrite) { file in
+                try await withFile(connection, at: path, flags: [.read, .write]) { file in
                     let metadata = try await file.imageMetadata()
                     await #expect(throws: SMBFileHandleForEXIFKitError.sameSourceAndDestination) {
                         try await file.writeImageMetadata(metadata, to: file)
@@ -198,7 +316,7 @@
                         try await file.removeImageMetadata(to: file)
                     }
                 }
-                #expect(try await connection.loadFile(at: path) == jpeg)
+                #expect(try await connection.loadFile(path: path) == jpeg)
             }
         }
 
@@ -206,7 +324,7 @@
         func sparseWritesAndTruncation() async throws {
             try await withTestDirectory { connection, directory in
                 let path = "\(directory)/sparse.bin"
-                try await withFile(connection, at: path, accessMode: .readWrite, options: [.create]) { file in
+                try await withFile(connection, at: path, flags: [.read, .write, .create]) { file in
                     let handle = SMBFileHandleForEXIFKit(file)
                     #expect(try await handle.size == 0)
                     try await handle.write(Data([1, 2, 3]), at: 0)
@@ -234,31 +352,30 @@
     }
 
     /// Runs `body` with a connection to the public share and a new directory in it, then removes the directory.
-    private func withTestDirectory(_ body: (SMB.Connection, String) async throws -> Void) async throws {
-        let connection = try await SMB.connect(server: SMB.Server(host: testServerHost), share: TestShare.public)
-        defer { try? await connection.disconnect() }
+    private func withTestDirectory(_ body: (SMBClient, String) async throws -> Void) async throws {
+        let connection = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
+        defer { try? await connection.close() }
 
         let directory = uniquePath("exifkit")
-        try await connection.makeDirectory(at: directory)
+        try await connection.createDirectory(path: directory)
         do {
             try await body(connection, directory)
         }
         catch {
-            try? await connection.removeItem(at: directory)
+            try? await connection.delete(path: directory)
             throw error
         }
-        try await connection.removeItem(at: directory)
+        try await connection.delete(path: directory)
     }
 
     /// Opens `path`, runs `body` with the handle, and closes the handle whether or not `body` throws.
     private func withFile(
-        _ connection: SMB.Connection,
+        _ connection: SMBClient,
         at path: String,
-        accessMode: SMB.File.AccessMode = .readOnly,
-        options: SMB.File.OpenOptions = [],
-        _ body: (SMB.File) async throws -> Void
+        flags: SMBFile.OpenFlags = [.read],
+        _ body: (SMBFile) async throws -> Void
     ) async throws {
-        let file = try await connection.openFile(at: path, accessMode: accessMode, options: options)
+        let file = try await connection.openFile(flags, path: path)
         do {
             try await body(file)
         }
@@ -269,9 +386,9 @@
         try await file.close()
     }
 
-    /// The sorted names of the entries in `directory`, without `.` and `..`.
-    private func names(in directory: String, on connection: SMB.Connection) async throws -> [String] {
-        try await connection.listDirectory(at: directory).map(\.name).filter { $0 != "." && $0 != ".." }.sorted()
+    /// The sorted names of the entries in `directory`.
+    private func names(in directory: String, on connection: SMBClient) async throws -> [String] {
+        try await connection.listDirectory(path: directory).map(\.name).sorted()
     }
 
     /// A minimal JPEG that EXIFKit reads and edits: SOI, an APP1 segment whose IFD0 holds only `Make`, optionally an

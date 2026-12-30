@@ -29,7 +29,7 @@ struct StatTests {
 
     @Test("stat non existent path throws") func statNonExistentPathThrows() async throws {
         try await withPublicShare { ctx in
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.fileStatistics(context: ctx, path: "nonexistent_\(uniquePath())")
             }
         }
@@ -61,11 +61,10 @@ struct StatTests {
         }
     }
 
-    @Test("stat VFS returns struct") func statVfsReturnsStruct() async throws {
-        // Samba may return f_namemax = 0; just verify the call succeeds
+    @Test("stat VFS reports the maximum name length") func statVfsReportsMaximumNameLength() async throws {
         try await withPublicShare { ctx in
             let vfs = try await Bridge.statVFS(context: ctx, path: "")
-            _ = vfs.maximumNameLength
+            #expect(vfs.maximumNameLength == 255)
         }
     }
 
@@ -166,7 +165,7 @@ struct FileReadTests {
 
     @Test("open non existent file throws") func openNonExistentFileThrows() async throws {
         try await withPublicShare { ctx in
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.open(context: ctx, path: "nonexistent_\(uniquePath()).txt")
             }
         }
@@ -294,7 +293,7 @@ struct FileWriteTests {
 
             try await Bridge.rename(context: ctx, oldPath: oldPath, newPath: newPath)
 
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.fileStatistics(context: ctx, path: oldPath)
             }
 
@@ -332,7 +331,7 @@ struct FileWriteTests {
 
             try await Bridge.unlink(context: ctx, path: path)
 
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.fileStatistics(context: ctx, path: path)
             }
         }
@@ -340,7 +339,7 @@ struct FileWriteTests {
 
     @Test("unlink non existent file throws") func unlinkNonExistentFileThrows() async throws {
         try await withPublicShare { ctx in
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.unlink(context: ctx, path: "nonexistent_\(uniquePath()).txt")
             }
         }
@@ -348,7 +347,7 @@ struct FileWriteTests {
 
     @Test("write to readonly share throws") func writeToReadonlyShareThrows() async throws {
         try await withReadonlyShare { ctx in
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.open(
                     context: ctx,
                     path: uniquePath("file") + ".txt",
@@ -379,7 +378,7 @@ struct SymlinkTests {
 
     @Test("read link on regular file throws") func readLinkOnRegularFileThrows() async throws {
         try await withPublicShare { ctx in
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.readLink(context: ctx, path: TestContent.helloPath)
             }
         }
@@ -490,14 +489,14 @@ struct StatDetailTests {
     @Test("stat has positive access time") func statHasPositiveAccessTime() async throws {
         try await withPublicShare { ctx in
             let stat = try await Bridge.fileStatistics(context: ctx, path: TestContent.helloPath)
-            #expect(stat.accessTime > 0)
+            #expect(stat.accessTime.seconds > 0)
         }
     }
 
     @Test("stat has positive modification time") func statHasPositiveModificationTime() async throws {
         try await withPublicShare { ctx in
             let stat = try await Bridge.fileStatistics(context: ctx, path: TestContent.helloPath)
-            #expect(stat.modificationTime > 0)
+            #expect(stat.modificationTime.seconds > 0)
         }
     }
 
@@ -536,10 +535,12 @@ struct StatDetailTests {
         }
     }
 
-    @Test("stat VFS file count is accessible") func statVfsFileCountIsAccessible() async throws {
+    @Test("stat VFS reports the volume and the filesystem") func statVfsReportsVolumeAndFilesystem() async throws {
         try await withPublicShare { ctx in
             let vfs = try await Bridge.statVFS(context: ctx, path: "")
-            _ = vfs.fileCount
+            #expect(vfs.filesystemID != 0)
+            #expect(vfs.volumeName == TestShare.public)
+            #expect(vfs.filesystemName != nil)
         }
     }
 }
@@ -652,7 +653,7 @@ struct SetBasicInfoTests {
             try await Bridge.setStats(context: ctx, path: path, lastWriteTime: newTime)
 
             let stat = try await Bridge.fileStatistics(context: ctx, path: path)
-            #expect(stat.modificationTime == UInt64(newTime.timeIntervalSince1970))
+            #expect(stat.modificationTime == Bridge.FileTime(newTime))
         }
     }
 
@@ -672,7 +673,7 @@ struct SetBasicInfoTests {
             try await Bridge.setStats(context: ctx, path: path, lastAccessTime: newTime)
 
             let stat = try await Bridge.fileStatistics(context: ctx, path: path)
-            #expect(stat.accessTime == UInt64(newTime.timeIntervalSince1970))
+            #expect(stat.accessTime == Bridge.FileTime(newTime))
         }
     }
 
@@ -692,7 +693,7 @@ struct SetBasicInfoTests {
             try await Bridge.setStats(context: ctx, path: path, creationTime: newTime)
 
             let stat = try await Bridge.fileStatistics(context: ctx, path: path)
-            #expect(stat.birthTime == UInt64(newTime.timeIntervalSince1970))
+            #expect(stat.creationTime == Bridge.FileTime(newTime))
         }
     }
 
@@ -723,10 +724,10 @@ struct SetBasicInfoTests {
             )
 
             let stat = try await Bridge.fileStatistics(context: ctx, path: path)
-            #expect(stat.accessTime == UInt64(access.timeIntervalSince1970))
-            #expect(stat.modificationTime == UInt64(write.timeIntervalSince1970))
+            #expect(stat.accessTime == Bridge.FileTime(access))
+            #expect(stat.modificationTime == Bridge.FileTime(write))
             // Samba reports change time as server-maintained metadata ctime.
-            #expect(stat.birthTime == UInt64(creation.timeIntervalSince1970))
+            #expect(stat.creationTime == Bridge.FileTime(creation))
         }
     }
 
@@ -754,7 +755,7 @@ struct SetBasicInfoTests {
 
     @Test("set basic info on nonexistent file throws") func setBasicInfoOnNonexistentFileThrows() async throws {
         try await withPublicShare { ctx in
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await Bridge.setStats(
                     context: ctx,
                     path: "nonexistent_\(uniquePath()).txt",
@@ -834,7 +835,7 @@ struct ServerSideCopyTests {
             let destPath = uniquePath("copy") + ".txt"
             defer { try? await Bridge.unlink(context: ctx, path: destPath) }
 
-            await #expect(throws: SMB.Error.self) {
+            await #expect(throws: SMBError.self) {
                 try await copyOnServer(
                     ctx,
                     from: "nonexistent_\(uniquePath()).txt",

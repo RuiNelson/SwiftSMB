@@ -5,7 +5,6 @@ import Synchronization
 private protocol ProtectedBox<Value>: AnyObject, Sendable {
     associatedtype Value
 
-    var debugValue: Value { get }
     func get() -> sending Value
     func set(_ newValue: Value)
     func take(replacingWith replacement: sending Value) -> sending Value
@@ -19,12 +18,6 @@ private final class LockBox<Value>: ProtectedBox, @unchecked Sendable {
 
     init(_ value: sending Value) {
         self.value = value
-    }
-
-    var debugValue: Value {
-        lock.lock()
-        defer { lock.unlock() }
-        return value
     }
 
     func get() -> sending Value {
@@ -69,10 +62,6 @@ private final class MutexBox<Value>: ProtectedBox, @unchecked Sendable {
         mutex = Mutex(ValueBox(value: value))
     }
 
-    var debugValue: Value {
-        mutex.withLock { $0.value }
-    }
-
     func get() -> sending Value {
         mutex.withLock { $0.value }
     }
@@ -96,7 +85,7 @@ private final class MutexBox<Value>: ProtectedBox, @unchecked Sendable {
     }
 }
 
-final class Protected<Value>: CustomDebugStringConvertible, @unchecked Sendable {
+final class Protected<Value>: @unchecked Sendable {
     private let label: String
     private let box: any ProtectedBox<Value>
 
@@ -108,10 +97,6 @@ final class Protected<Value>: CustomDebugStringConvertible, @unchecked Sendable 
         else {
             box = LockBox(value)
         }
-    }
-
-    var debugDescription: String {
-        "Protected<\(Value.self)>(\(label), \(box.debugValue))"
     }
 
     var current: Value {

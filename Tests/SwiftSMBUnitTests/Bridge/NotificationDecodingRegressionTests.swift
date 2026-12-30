@@ -17,6 +17,12 @@ struct NotificationDecodingRegressionTests {
         #expect(changes[1].name == "folder/file.txt")
     }
 
+    @Test("notify decoding tells a separator from the combining mark after it")
+    func separatorBeforeCombiningMark() throws {
+        let changes = try decode(entry(nextOffset: 0, action: 1, name: "folder\\\u{301}x")).get()
+        #expect(changes.map { Array($0.name.utf8) } == [Array("folder/\u{301}x".utf8)])
+    }
+
     @Test("notify decoding rejects entries overlapping the previous filename")
     func rejectsOverlappingEntries() {
         // The first entry claims a 16-byte name, but its next offset points to the beginning of that name. Both headers
@@ -38,11 +44,11 @@ struct NotificationDecodingRegressionTests {
         expectMalformed(decode(bytes))
     }
 
-    private func decode(_ bytes: [UInt8]) -> Result<[Bridge.NotifyChange], SMB.Error> {
+    private func decode(_ bytes: [UInt8]) -> Result<[Bridge.NotifyChange], SMBError> {
         bytes.withUnsafeBytes { Bridge.decodeNotifyChanges($0) }
     }
 
-    private func expectMalformed(_ result: Result<[Bridge.NotifyChange], SMB.Error>) {
+    private func expectMalformed(_ result: Result<[Bridge.NotifyChange], SMBError>) {
         guard case .failure = result else {
             Issue.record("Expected malformed notify response to fail decoding")
             return

@@ -168,11 +168,13 @@ struct ReferenceCacheBlockStorageTests {
         #expect(await cache.storedByteCount == 0)
     }
 
-    @Test("caches sharing a storage keep their files apart, share its budget, and close without touching each other")
+    @Test(
+        "caches sharing a storage keep their files apart, share its budget, and drop everything without touching each other"
+    )
     func sharedStorage() async {
-        let storage = SMB.InMemoryCacheStorage(byteBudget: 100)
-        let first = SMB.ReferenceCache(storage: storage, configuration: .init())
-        let second = SMB.ReferenceCache(storage: storage, configuration: .init())
+        let storage = SMBCache.InMemoryStorage(byteBudget: 100)
+        let first = SMBReferenceCache(storage: storage, configuration: .init())
+        let second = SMBReferenceCache(storage: storage, configuration: .init())
 
         // The same path on two shares: two files.
         await Fuzz.cacheFile(first, path: "f", contents: bytes(40))
@@ -192,11 +194,29 @@ struct ReferenceCacheBlockStorageTests {
         #expect(await first.cachedRanges(path: "f") == [0 ..< 40])
         #expect(await second.cachedRanges(path: "f") == [])
 
-        // Closing drops only the closed cache's bytes.
-        await first.close()
+        // Dropping everything drops only that cache's bytes.
+        await first.removeAll()
         #expect(await second.cachedRanges(path: "g") == [0 ..< 40])
         #expect(await second.invariantViolations() == [])
         #expect(storage.byteCount == 40)
+    }
+
+    @Test("a released cache leaves its bytes in the storage, which evicts them as any others")
+    func releasedCache() async {
+        let storage = SMBCache.InMemoryStorage(byteBudget: 100)
+        weak var released: SMBReferenceCache?
+        do {
+            let cache = SMBReferenceCache(storage: storage, configuration: .init())
+            released = cache
+            await Fuzz.cacheFile(cache, path: "f", contents: bytes(80))
+        }
+        #expect(released == nil)
+        #expect(storage.byteCount == 80)
+
+        let next = SMBReferenceCache(storage: storage, configuration: .init())
+        await Fuzz.cacheFile(next, path: "f", contents: bytes(40, from: 100))
+        #expect(storage.byteCount == 40)
+        #expect(await Fuzz.retrieve(next, path: "f", upTo: 40) == bytes(40, from: 100))
     }
 }
 
@@ -248,13 +268,13 @@ struct ReferenceCacheVersionTests {
         // The access and creation times say nothing about the contents.
         let cache = Fuzz.makeCache()
         await Fuzz.cacheFile(cache, path: "f", contents: bytes(100))
-        await Fuzz.stat(cache, Fuzz.file(size: 100, accessTime: 5000, birthTime: 7), path: "f")
+        await Fuzz.stat(cache, Fuzz.file(size: 100, accessTime: 5000, creationTime: 7), path: "f")
         #expect(await cache.cachedRanges(path: "f") == [0 ..< 100])
     }
 
-    @Test("a stat that finds nothing, a directory, or a link drops the file")
+    @Test("a stat that finds nothing or a directory drops the file")
     func statsOfOtherEntries() async {
-        for result in [nil, Fuzz.directory(), Fuzz.link()] as [SMB.Stat?] {
+        for result in [nil, Fuzz.directory()] as [SMBStat?] {
             let cache = Fuzz.makeCache()
             let path = "data/file"
             await Fuzz.cacheFile(cache, path: path, contents: bytes(100))
@@ -263,6 +283,143 @@ struct ReferenceCacheVersionTests {
             #expect(await cache.cachedRanges(path: path) == [])
             #expect(await cache.files.isEmpty)
         }
+    }
+
+    @Test("another inode is another file: nothing cached of the old one stays, not even what was written")
+    func anotherInode() async {
+        // Alike in size and times, as a copy that keeps them.
+        let old = Fuzz.file(size: 100, inode: 1)
+        let new = Fuzz.file(size: 100, inode: 2)
+        let unknown = Fuzz.file(size: 100)
+
+        let cache = Fuzz.makeCache()
+        await Fuzz.stat(cache, old, path: "f")
+        await Fuzz.download(cache, bytes(100), path: "f")
+        await Fuzz.stat(cache, new, path: "f")
+        #expect(await cache.cachedRanges(path: "f") == [])
+
+        // Written bytes belong to the next version of the same file, and not to another file.
+        await Fuzz.upload(cache, bytes(10), path: "f")
+        await Fuzz.stat(cache, Fuzz.file(size: 100, modificationTime: 2000, inode: 2), path: "f")
+        #expect(await cache.cachedRanges(path: "f") == [0 ..< 10])
+        await Fuzz.upload(cache, bytes(10), path: "f")
+        await Fuzz.stat(cache, Fuzz.file(size: 100, modificationTime: 3000, inode: 1), path: "f")
+        #expect(await cache.cachedRanges(path: "f") == [])
+
+        // A server that reports no inode leaves it to the size and the times.
+        await Fuzz.stat(cache, unknown, path: "g")
+        await Fuzz.download(cache, bytes(100), path: "g")
+        await Fuzz.stat(cache, unknown, path: "g")
+        #expect(await cache.cachedRanges(path: "g") == [0 ..< 100])
+    }
+
+    @Test("a stat of a link leaves the blocks of the file it leads to, until it is another link or another file")
+    func statsOfLinks() async {
+        for matching in [SMBReferenceCache.PathMatching.exact, .caseInsensitive] {
+            let cache = Fuzz.makeCache(pathMatching: matching)
+            let target = Fuzz.file(size: 100, inode: 1)
+            let link = Fuzz.link(inode: 2)
+
+            /// The stat made on opening the link, and a read through it.
+            func read(_ target: SMBStat) async {
+                await Fuzz.linkTargetStat(cache, target, path: "d/link")
+                await Fuzz.download(cache, bytes(100), path: "d/link")
+                #expect(await cache.cachedRanges(path: "d/link") == [0 ..< 100])
+            }
+
+            await read(target)
+            for _ in 0 ..< 2 {
+                await Fuzz.stat(cache, link, path: "d/link")
+                #expect(await Fuzz.retrieve(cache, path: "d/link", upTo: 100) == bytes(100))
+                await Fuzz.linkTargetStat(cache, target, path: "d/link")
+                #expect(await cache.cachedRanges(path: "d/link") == [0 ..< 100])
+            }
+
+            // The same link leads to a file that took the place of the target.
+            await Fuzz.linkTargetStat(cache, Fuzz.file(size: 100, inode: 3), path: "d/link")
+            #expect(await cache.cachedRanges(path: "d/link") == [])
+
+            // Another link took its place, or it was changed.
+            for other in [Fuzz.link(inode: 4), Fuzz.link(modificationTime: 2000, inode: 2)] {
+                await read(target)
+                await Fuzz.stat(cache, link, path: "d/link")
+                #expect(await cache.cachedRanges(path: "d/link") == [0 ..< 100])
+                await Fuzz.stat(cache, other, path: "d/link")
+                #expect(await cache.cachedRanges(path: "d/link") == [])
+            }
+        }
+    }
+
+    @Test("blocks of a file that a link replaced do not outlive the opening of the link")
+    func fileReplacedByLink() async {
+        let cache = Fuzz.makeCache()
+        await Fuzz.stat(cache, Fuzz.file(size: 100, inode: 1), path: "f")
+        await Fuzz.download(cache, bytes(100), path: "f")
+        await Fuzz.stat(cache, Fuzz.link(inode: 2), path: "f")
+        // Opening the link stats the file it leads to, here alike in all but the inode.
+        await Fuzz.linkTargetStat(cache, Fuzz.file(size: 100, inode: 3), path: "f")
+        #expect(await cache.cachedRanges(path: "f") == [])
+    }
+
+    @Test("a stat of a link's target versions its blocks, and answers no stat of the path")
+    func linkTargetStats() async {
+        for matching in [SMBReferenceCache.PathMatching.exact, .caseInsensitive] {
+            let cache = Fuzz.makeCache(metadata: .answer(for: 3600, includingMissing: true), pathMatching: matching)
+            let target = Fuzz.file(size: 100, inode: 1)
+
+            // Nothing is known of the path but its target.
+            await Fuzz.linkTargetStat(cache, target, path: "d/link")
+            await Fuzz.download(cache, bytes(100), path: "d/link")
+            #expect(await cache.cachedRanges(path: "d/link") == [0 ..< 100])
+            #expect(await Fuzz.cachedStat(cache, path: "d/link") == nil)
+
+            // What a stat and a listing showed of the link stays.
+            await Fuzz.list(cache, [Fuzz.entry("link", Fuzz.link(inode: 2))], path: "d")
+            await Fuzz.stat(cache, Fuzz.link(inode: 2), path: "d/link")
+            await Fuzz.linkTargetStat(cache, target, path: "d/link")
+            #expect(await Fuzz.cachedStat(cache, path: "d/link") == .exists(Fuzz.link(inode: 2)))
+            #expect(await Fuzz.cachedListing(cache, path: "d")?.count == 1)
+            #expect(await cache.cachedRanges(path: "d/link") == [0 ..< 100])
+
+            // What they showed before a link took the place of a file goes.
+            let file = Fuzz.file(size: 5, inode: 3)
+            await Fuzz.list(cache, [Fuzz.entry("other", file)], path: "e")
+            await Fuzz.stat(cache, file, path: "e/other")
+            await Fuzz.linkTargetStat(cache, target, path: "e/other")
+            #expect(await Fuzz.cachedStat(cache, path: "e/other") == nil)
+            #expect(await Fuzz.cachedListing(cache, path: "e") == nil)
+        }
+    }
+
+    @Test("a stat of a link's target is refused when its path changed since the request began")
+    func staleLinkTargetStat() async {
+        let cache = Fuzz.makeCache()
+        let request = SMBCache.RequestID()
+        await cache.beginRequest(request)
+        await cache.invalidate(path: "link")
+        await cache.storeLinkTargetStat(Fuzz.file(size: 100), path: "link", request: request)
+        #expect(await cache.trackedPaths == [])
+    }
+
+    @Test("a stat of a file that is a reparse point, but not a link, versions it")
+    func statsOfReparsePoints() async {
+        func file(modificationTime: UInt64) -> SMBStat {
+            Fuzz.stat(
+                type: .file,
+                size: 100,
+                modificationTime: modificationTime,
+                changeTime: nil,
+                attributes: .reparsePoint
+            )
+        }
+
+        let cache = Fuzz.makeCache()
+        await Fuzz.stat(cache, file(modificationTime: 1000), path: "f")
+        await Fuzz.download(cache, bytes(100), path: "f")
+        await Fuzz.stat(cache, file(modificationTime: 1000), path: "f")
+        #expect(await cache.cachedRanges(path: "f") == [0 ..< 100])
+        await Fuzz.stat(cache, file(modificationTime: 2000), path: "f")
+        #expect(await cache.cachedRanges(path: "f") == [])
     }
 
     @Test("a listing versions the files it lists, and drops the ones it no longer lists")
@@ -371,7 +528,7 @@ struct ReferenceCacheOrderingTests {
         await Fuzz.stat(cache, Fuzz.file(size: 100), path: path)
 
         // A read misses; before its bytes arrive, the file changes and is opened again.
-        let stale = SMB.CacheRequestID()
+        let stale = SMBCache.RequestID()
         #expect(await cache.retrieveBlock(path: path, offset: 0, upTo: 50, request: stale) == nil)
         await cache.invalidate(path: path)
         await Fuzz.stat(cache, Fuzz.file(size: 100, modificationTime: 2000), path: path)
@@ -390,7 +547,7 @@ struct ReferenceCacheOrderingTests {
         let path = "data/file"
         await Fuzz.stat(cache, Fuzz.file(size: 100), path: path)
 
-        let beforeRename = SMB.CacheRequestID()
+        let beforeRename = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: path, offset: 0, upTo: 50, request: beforeRename)
         await cache.didRename(from: "data/other", to: path)
         await Fuzz.stat(cache, Fuzz.file(size: 100), path: path)
@@ -400,7 +557,7 @@ struct ReferenceCacheOrderingTests {
 
         // The stat of a newer version arrives between the server read and the store: the bytes may be of the older
         // version.
-        let beforeVersion = SMB.CacheRequestID()
+        let beforeVersion = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: path, offset: 0, upTo: 50, request: beforeVersion)
         await Fuzz.stat(cache, Fuzz.file(size: 100, modificationTime: 2000), path: path)
         await cache.storeBlock(bytes(50, from: 2), path: path, offset: 0, source: .download, request: beforeVersion)
@@ -415,7 +572,7 @@ struct ReferenceCacheOrderingTests {
 
         // The lookup finds nothing tracked. A stat of a newer version, made by another task, starts tracking the file
         // before the bytes, which may be of the older version, arrive.
-        let untracked = SMB.CacheRequestID()
+        let untracked = SMBCache.RequestID()
         #expect(await cache.retrieveBlock(path: path, offset: 0, upTo: 50, request: untracked) == nil)
         await cache.storeStat(Fuzz.file(size: 100, modificationTime: 2000), path: path, request: nil)
         await cache.storeBlock(bytes(50, from: 1), path: path, offset: 0, source: .download, request: untracked)
@@ -434,9 +591,9 @@ struct ReferenceCacheOrderingTests {
         await Fuzz.stat(cache, Fuzz.file(size: 100), path: path)
 
         await cache.storeBlock(bytes(10), path: path, offset: 0, source: .download, request: nil)
-        await cache.storeBlock(bytes(10), path: path, offset: 0, source: .download, request: SMB.CacheRequestID())
+        await cache.storeBlock(bytes(10), path: path, offset: 0, source: .download, request: SMBCache.RequestID())
 
-        let ended = SMB.CacheRequestID()
+        let ended = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: path, offset: 0, upTo: 10, request: ended)
         await cache.requestEnded(ended)
         await cache.storeBlock(bytes(10), path: path, offset: 0, source: .download, request: ended)
@@ -454,7 +611,7 @@ struct ReferenceCacheOrderingTests {
         await Fuzz.stat(cache, Fuzz.file(size: 100), path: path)
 
         // A read that fails, then a change, then the file is read again from the same position.
-        let failed = SMB.CacheRequestID()
+        let failed = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: path, offset: 0, upTo: 50, request: failed)
         await cache.requestEnded(failed)
         await Fuzz.upload(cache, bytes(10, from: 90), path: path, offset: 90)
@@ -470,7 +627,7 @@ struct ReferenceCacheOrderingTests {
         let file = "d/file"
 
         // Stat'ed before a delete through the connection, stored after it: the cache must not answer that it exists.
-        let statBeforeDelete = SMB.CacheRequestID()
+        let statBeforeDelete = SMBCache.RequestID()
         #expect(await cache.retrieveStat(path: file, request: statBeforeDelete) == nil)
         await cache.invalidate(path: file)
         await cache.storeStat(Fuzz.file(size: 10), path: file, request: statBeforeDelete)
@@ -478,7 +635,7 @@ struct ReferenceCacheOrderingTests {
         #expect(await Fuzz.cachedStat(cache, path: file) == nil)
 
         // Listed before a rename of an entry in it, stored after it.
-        let listingBeforeRename = SMB.CacheRequestID()
+        let listingBeforeRename = SMBCache.RequestID()
         _ = await cache.retrieveDirectoryListing(path: "d", request: listingBeforeRename)
         await cache.didRename(from: file, to: "elsewhere")
         await cache.storeDirectoryListing(
@@ -491,7 +648,7 @@ struct ReferenceCacheOrderingTests {
         #expect(await Fuzz.cachedStat(cache, path: file) == nil)
 
         // A listing covers changes deep under its directory too.
-        let rootListing = SMB.CacheRequestID()
+        let rootListing = SMBCache.RequestID()
         _ = await cache.retrieveDirectoryListing(path: "", request: rootListing)
         await Fuzz.upload(cache, bytes(10), path: "d/sub/deep")
         await cache.storeDirectoryListing([], path: "", request: rootListing)
@@ -511,7 +668,7 @@ struct ReferenceCacheOrderingTests {
         await cache.storeStat(Fuzz.file(size: 10), path: file, request: nil)
         #expect(await Fuzz.cachedStat(cache, path: file) == .exists(Fuzz.file(size: 10)))
 
-        let overlapped = SMB.CacheRequestID()
+        let overlapped = SMBCache.RequestID()
         await cache.beginRequest(overlapped)
         await Fuzz.upload(cache, bytes(5), path: file)
         await cache.storeStat(Fuzz.file(size: 99), path: file, request: overlapped)
@@ -555,7 +712,7 @@ struct ReferenceCacheMetadataTests {
             // From the listing: a link is described as itself, while a stat of its path may follow it.
             #expect(await Fuzz.cachedStat(cache, path: "d/link") == nil)
 
-            let missing: SMB.CachedStat? = includingMissing ? .doesNotExist : nil
+            let missing: SMBCache.CachedStat? = includingMissing ? .doesNotExist : nil
             #expect(await Fuzz.cachedStat(cache, path: "gone") == missing)
             #expect(await Fuzz.cachedStat(cache, path: "d/missing") == missing)
             #expect(await Fuzz.cachedStat(cache, path: "elsewhere") == nil)
@@ -736,7 +893,7 @@ struct ReferenceCacheBookkeepingTests {
     @Test("a request keeps the clock of its first lookup until it ends")
     func requestLogLifecycle() {
         var requests = RequestLog()
-        let request = SMB.CacheRequestID()
+        let request = SMBCache.RequestID()
         requests.begin(request, at: 3)
         requests.begin(request, at: 5)
 
@@ -744,13 +901,13 @@ struct ReferenceCacheBookkeepingTests {
         requests.end(request)
         #expect(requests.clock(of: request) == nil)
         #expect(requests.count == 0)
-        #expect(requests.clock(of: SMB.CacheRequestID()) == nil)
+        #expect(requests.clock(of: SMBCache.RequestID()) == nil)
     }
 
     @Test("past the limit the oldest requests are forgotten, so a connection that never ends them cannot grow the log")
     func requestLogBound() {
         var requests = RequestLog()
-        let ids = (0 ... RequestLog.limit).map { _ in SMB.CacheRequestID() }
+        let ids = (0 ... RequestLog.limit).map { _ in SMBCache.RequestID() }
         for (index, id) in ids.enumerated() {
             requests.begin(id, at: UInt64(index))
         }
@@ -760,14 +917,14 @@ struct ReferenceCacheBookkeepingTests {
         #expect(requests.clock(of: ids[1]) == 1)
 
         for _ in 0 ..< 4 * RequestLog.limit {
-            requests.begin(SMB.CacheRequestID(), at: 0)
+            requests.begin(SMBCache.RequestID(), at: 0)
         }
         #expect(requests.count == RequestLog.limit)
 
         // Requests that end leave nothing behind.
         var prompt = RequestLog()
         for _ in 0 ..< 4 * RequestLog.limit {
-            let id = SMB.CacheRequestID()
+            let id = SMBCache.RequestID()
             prompt.begin(id, at: 1)
             prompt.end(id)
         }

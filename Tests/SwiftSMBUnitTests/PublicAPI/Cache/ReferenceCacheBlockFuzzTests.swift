@@ -54,14 +54,14 @@ private struct ModelBlocks {
         Self.ranges(of: uploaded)
     }
 
-    func run(at offset: UInt64, upTo: Int, end: UInt64?) -> Data? {
+    func run(at offset: UInt64, upTo: FileSize, end: UInt64?) -> Data? {
         guard upTo > 0, bytes[offset] != nil, offset < end ?? .max else {
             return nil
         }
 
         var result = Data()
         var position = offset
-        while result.count < upTo, position < end ?? .max, let byte = bytes[position] {
+        while FileSize(result.count) < upTo, position < end ?? .max, let byte = bytes[position] {
             result.append(byte)
             position += 1
         }
@@ -71,7 +71,7 @@ private struct ModelBlocks {
 
 // MARK: Harness
 
-/// A file's stored bytes and the ranges written to them, kept the way ``SMB/ReferenceCache`` keeps them: the bytes in
+/// A file's stored bytes and the ranges written to them, kept the way ``SMBReferenceCache`` keeps them: the bytes in
 /// ``FileBlocks``, the written ranges beside them.
 private struct CachedFile {
     var blocks = FileBlocks()
@@ -81,7 +81,7 @@ private struct CachedFile {
         blocks.ranges
     }
 
-    var byteCount: Int {
+    var byteCount: FileSize {
         blocks.byteCount
     }
 
@@ -123,13 +123,13 @@ private struct CachedFile {
     }
 
     /// The run at `offset`, cut at `end` the way the cache cuts it at the file's known size.
-    func run(at offset: UInt64, upTo: Int, end: UInt64?) -> Data? {
+    func run(at offset: UInt64, upTo: FileSize, end: UInt64?) -> Data? {
         var limit = upTo
         if let end {
             guard offset < end, upTo > 0 else {
                 return nil
             }
-            limit = Int(min(UInt64(upTo), end - offset))
+            limit = min(upTo, end - offset)
         }
         return blocks.run(at: offset, upTo: limit)
     }
@@ -228,7 +228,7 @@ struct ReferenceCacheBlockFuzzTests {
 
             default:
                 let offset = position(&generator)
-                let upTo = generator.int(1 ... 120)
+                let upTo = FileSize(generator.int(1 ... 120))
                 let end: UInt64? = generator.chance(0.5) ? nil : position(&generator)
                 let run = blocks.run(at: offset, upTo: upTo, end: end)
                 description = "run(at: +\(offset - base), upTo: \(upTo), end: \(end.map { "+\($0 - base)" } ?? "nil"))"
@@ -251,7 +251,7 @@ struct ReferenceCacheBlockFuzzTests {
                 Issue.record("seed \(seed), step \(step), after \(description): \(violations)")
                 return
             }
-            guard blocks.ranges == model.ranges, blocks.byteCount == model.bytes.count,
+            guard blocks.ranges == model.ranges, blocks.byteCount == FileSize(model.bytes.count),
                   blocks.uploaded == model.uploadedRanges, blocks.isEmpty == model.bytes.isEmpty else {
                 Issue.record(
                     """
@@ -263,8 +263,8 @@ struct ReferenceCacheBlockFuzzTests {
             }
 
             for range in blocks.ranges {
-                let held = blocks.run(at: range.lowerBound, upTo: Int(range.count), end: nil)
-                let expected = model.run(at: range.lowerBound, upTo: Int(range.count), end: nil)
+                let held = blocks.run(at: range.lowerBound, upTo: FileSize(range.count), end: nil)
+                let expected = model.run(at: range.lowerBound, upTo: FileSize(range.count), end: nil)
                 guard held == expected else {
                     Issue.record("seed \(seed), step \(step), after \(description): wrong bytes in \(range)")
                     return
@@ -282,8 +282,8 @@ struct ReferenceCacheBlockFuzzTests {
             #expect(saved.blocks.ranges == saved.model.ranges, "seed \(seed): a copy from step \(saved.step) changed")
             for range in saved.blocks.ranges {
                 #expect(
-                    saved.blocks.run(at: range.lowerBound, upTo: Int(range.count), end: nil)
-                        == saved.model.run(at: range.lowerBound, upTo: Int(range.count), end: nil),
+                    saved.blocks.run(at: range.lowerBound, upTo: FileSize(range.count), end: nil)
+                        == saved.model.run(at: range.lowerBound, upTo: FileSize(range.count), end: nil),
                     "seed \(seed): the bytes of a copy from step \(saved.step) changed"
                 )
             }
@@ -368,7 +368,6 @@ struct ReferenceCacheBlockFuzzTests {
         #expect(blocks.run(at: 20, upTo: 100, end: 12) == nil)
         #expect(blocks.run(at: 10, upTo: 100, end: 0) == nil)
         #expect(blocks.run(at: 10, upTo: 0, end: nil) == nil)
-        #expect(blocks.run(at: 10, upTo: -1, end: nil) == nil)
         #expect(blocks.run(at: 9, upTo: 100, end: nil) == nil)
         #expect(blocks.run(at: 30, upTo: 100, end: nil) == nil)
         #expect(blocks.run(at: 29, upTo: .max, end: .max) == CacheFuzz.bytes(1, from: 29))
@@ -443,7 +442,7 @@ struct ReferenceCacheSampleFuzzTests {
     func bisectionPositions() {
         for blockCount in Array(UInt64(1) ... 300) + [511, 512, 513, 1000, 4097] {
             for (position, index) in FileCompareBlockOrder(blockCount: blockCount, scan: .bisection).enumerated() {
-                let found = SMB.ReferenceCache.bisectionPosition(of: index, blockCount: blockCount)
+                let found = SMBReferenceCache.bisectionPosition(of: index, blockCount: blockCount)
                 guard found == UInt64(position) else {
                     Issue.record("block \(index) of \(blockCount): position \(found), emitted at \(position)")
                     return
@@ -455,12 +454,12 @@ struct ReferenceCacheSampleFuzzTests {
     @Test("the block holding a byte is the one whose range holds it")
     func blockIndices() {
         for size: UInt64 in [1, 2, 16383, 16384, 16385, 100_000, 1 << 20, 5_000_001] {
-            let grid = FileCompareGrid(size: size, maximumBlockSize: SMB.ReferenceCache.sampleLength)
+            let grid = FileCompareGrid(size: size, maximumBlockSize: SMBReferenceCache.sampleLength)
             for index in [0, grid.blockCount / 2, grid.blockCount - 1] {
                 let start = grid.offset(index)
                 let end = start + grid.length(index)
                 for offset in [start, end - 1, start + (end - start) / 2] {
-                    #expect(SMB.ReferenceCache.blockIndex(containing: offset, of: grid) == index, "\(size) \(offset)")
+                    #expect(SMBReferenceCache.blockIndex(containing: offset, of: grid) == index, "\(size) \(offset)")
                 }
             }
         }
@@ -474,8 +473,8 @@ struct ReferenceCacheSampleFuzzTests {
     func samplePlanMatchesModel(seed: UInt64) {
         var generator = SeededGenerator(seed: seed)
         let size = UInt64(generator.pick([1, 100, 16384, 16385, 50000, 200_000, 1_000_003]))
-        let scan = generator.pick([SMB.FileCompareScan.startToEnd, .endToStart, .bisection])
-        let grid = FileCompareGrid(size: size, maximumBlockSize: SMB.ReferenceCache.sampleLength)
+        let scan = generator.pick([SMBClient.FileCompareScan.startToEnd, .endToStart, .bisection])
+        let grid = FileCompareGrid(size: size, maximumBlockSize: SMBReferenceCache.sampleLength)
 
         var cached: [Range<UInt64>] = []
         for _ in 0 ..< generator.int(0 ... 8) {
@@ -502,7 +501,7 @@ struct ReferenceCacheSampleFuzzTests {
                 ? (UInt64(expected.last!.offset) + 1) % grid.blockCount
                 : start
 
-            let plan = SMB.ReferenceCache.samplePlan(
+            let plan = SMBReferenceCache.samplePlan(
                 size: size,
                 cached: cached,
                 cursor: cursor,
@@ -532,15 +531,15 @@ struct ReferenceCacheSampleFuzzTests {
 
     @Test("nothing to sample in an empty file, an empty storage, or for no blocks")
     func nothingToSample() {
-        #expect(SMB.ReferenceCache.samplePlan(size: 0, cached: [], cursor: 5, count: 3, scan: .bisection).blocks
+        #expect(SMBReferenceCache.samplePlan(size: 0, cached: [], cursor: 5, count: 3, scan: .bisection).blocks
             .isEmpty)
-        let none = SMB.ReferenceCache.samplePlan(size: 100_000, cached: [], cursor: 5, count: 3, scan: .bisection)
+        let none = SMBReferenceCache.samplePlan(size: 100_000, cached: [], cursor: 5, count: 3, scan: .bisection)
         #expect(none.blocks.isEmpty && none.cursor == 5)
-        #expect(SMB.ReferenceCache.samplePlan(size: 100, cached: [0 ..< 100], cursor: 0, count: 0, scan: .bisection)
+        #expect(SMBReferenceCache.samplePlan(size: 100, cached: [0 ..< 100], cursor: 0, count: 0, scan: .bisection)
             .blocks.isEmpty)
 
         // A partial block is never compared: the server would hold more bytes of it than the cache.
-        let partial = SMB.ReferenceCache.samplePlan(
+        let partial = SMBReferenceCache.samplePlan(
             size: 40000,
             cached: [0 ..< 13333, 13334 ..< 40000],
             cursor: 0,

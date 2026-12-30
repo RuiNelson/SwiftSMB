@@ -1,6 +1,5 @@
 @testable import SwiftSMB
 import Foundation
-import SMB2
 import Testing
 
 // MARK: Paths
@@ -76,18 +75,18 @@ struct ReferenceCachePathTests {
         @Test("the last positions a file can have are stored, handed out, and sized")
         func largestValidValues() async {
             await #expect(processExitsWith: .success) {
-                let cache = SMB.ReferenceCache(configuration: .init())
+                let cache = SMBReferenceCache(configuration: .init())
                 let path = "far"
                 let last = Data(repeating: 7, count: 8)
 
                 // The last eight bytes a file can hold.
                 await cache.storeBlock(last, path: path, offset: .max - 8, source: .upload, request: nil)
-                let request = SMB.CacheRequestID()
+                let request = SMBCache.RequestID()
                 let answer = await cache.retrieveBlock(path: path, offset: .max - 8, upTo: .max, request: request)
                 await cache.requestEnded(request)
                 precondition(answer == last, "the bytes at the far end were not handed back")
 
-                let pastTheEnd = SMB.CacheRequestID()
+                let pastTheEnd = SMBCache.RequestID()
                 let nothing = await cache.retrieveBlock(path: path, offset: .max, upTo: .max, request: pastTheEnd)
                 await cache.requestEnded(pastTheEnd)
                 precondition(nothing == nil)
@@ -103,7 +102,7 @@ struct ReferenceCachePathTests {
         @Test("appending to a file whose server reports a size at the top of the range does not trap")
         func appendToFileOfLargestSize() async {
             await #expect(processExitsWith: .success) {
-                let cache = SMB.ReferenceCache(configuration: .init())
+                let cache = SMBReferenceCache(configuration: .init())
                 let path = "huge"
 
                 // A size only a hostile or broken server reports, but one it can report.
@@ -116,7 +115,7 @@ struct ReferenceCachePathTests {
         @Test("appends that add up past the top of the range do not trap")
         func appendsPastTheLargestCount() async {
             await #expect(processExitsWith: .success) {
-                let cache = SMB.ReferenceCache(configuration: .init())
+                let cache = SMBReferenceCache(configuration: .init())
                 let path = "appended"
 
                 // Tracked from a write, so of unknown size.
@@ -135,7 +134,7 @@ struct ReferenceCachePathTests {
         @Test("bytes that would run past the last position a file can have are cut, not fatal")
         func bytesPastTheLastPosition() async {
             await #expect(processExitsWith: .success) {
-                let cache = SMB.ReferenceCache(configuration: .init())
+                let cache = SMBReferenceCache(configuration: .init())
                 await cache.storeBlock(
                     Data(repeating: 1, count: 16),
                     path: "far",
@@ -149,7 +148,7 @@ struct ReferenceCachePathTests {
                 // Downloaded into a file whose size the server reports at the top of the range.
                 let path = "sized"
                 await cache.storeStat(CacheFuzz.file(size: .max), path: path, request: nil)
-                let request = SMB.CacheRequestID()
+                let request = SMBCache.RequestID()
                 _ = await cache.retrieveBlock(path: path, offset: .max - 8, upTo: 16, request: request)
                 await cache.storeBlock(
                     Data(repeating: 1, count: 16),
@@ -165,7 +164,7 @@ struct ReferenceCachePathTests {
         @Test("checks of a file whose size is at the top of the range do not trap")
         func samplingTheLargestFile() async {
             await #expect(processExitsWith: .success) {
-                let plan = SMB.ReferenceCache.samplePlan(
+                let plan = SMBReferenceCache.samplePlan(
                     size: .max,
                     cached: [.max - 40000 ..< .max],
                     cursor: .max,
@@ -208,7 +207,7 @@ struct ReferenceCacheByteEdgeTests {
         #expect(await cache.invariantViolations() == [])
     }
 
-    @Test("empty stores, and lookups for nothing or less, change nothing and open no request")
+    @Test("empty stores, and lookups for nothing, change nothing and open no request")
     func emptyCalls() async {
         let cache = CacheFuzz.makeCache()
         let path = "f"
@@ -218,15 +217,13 @@ struct ReferenceCacheByteEdgeTests {
         #expect(await cache.trackedPaths == [path])
         #expect(await cache.storedByteCount == 0)
 
-        for upTo in [0, -1, .min] {
-            let request = SMB.CacheRequestID()
-            #expect(await cache.retrieveBlock(path: path, offset: 0, upTo: upTo, request: request) == nil)
-            #expect(await cache.requests.count == 0)
+        let request = SMBCache.RequestID()
+        #expect(await cache.retrieveBlock(path: path, offset: 0, upTo: 0, request: request) == nil)
+        #expect(await cache.requests.count == 0)
 
-            // No lookup was made, so there is no request to store for.
-            await cache.storeBlock(CacheFuzz.bytes(10), path: path, offset: 0, source: .download, request: request)
-            await cache.requestEnded(request)
-        }
+        // No lookup was made, so there is no request to store for.
+        await cache.storeBlock(CacheFuzz.bytes(10), path: path, offset: 0, source: .download, request: request)
+        await cache.requestEnded(request)
         #expect(await cache.cachedRanges(path: path) == [])
     }
 
@@ -353,7 +350,7 @@ struct ReferenceCacheBudgetTests {
         #expect(await cache.cachedRanges(path: "c") == [0 ..< 30])
         #expect(await CacheFuzz.cachedStat(cache, path: "a") != nil)
 
-        let inFlight = SMB.CacheRequestID()
+        let inFlight = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: "c", offset: 30, upTo: 10, request: inFlight)
         await cache.relieveMemoryPressure(critical: true)
         #expect(await cache.storedByteCount == 0)
@@ -369,17 +366,17 @@ struct ReferenceCacheBudgetTests {
         #expect(await cache.invariantViolations() == [])
     }
 
-    @Test("closing drops everything, refuses what was in flight, can be repeated, and leaves a working cache")
-    func close() async {
+    @Test("dropping everything refuses what was in flight, can be repeated, and leaves a working cache")
+    func removeAll() async {
         let cache = CacheFuzz.makeCache(metadata: .answer(for: 60, includingMissing: true))
         await CacheFuzz.cacheFile(cache, path: "f", contents: CacheFuzz.bytes(40))
         await cache.storeStat(CacheFuzz.file(size: 100), path: "f", request: nil)
 
-        let inFlight = SMB.CacheRequestID()
+        let inFlight = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: "f", offset: 50, upTo: 10, request: inFlight)
 
-        await cache.close()
-        await cache.close()
+        await cache.removeAll()
+        await cache.removeAll()
         #expect(await cache.files.isEmpty)
         #expect(await cache.stats.isEmpty)
         #expect(await cache.storedByteCount == 0)
@@ -400,15 +397,15 @@ struct ReferenceCacheBudgetTests {
 @Suite("ReferenceCache: more stores out of order")
 struct ReferenceCacheLateStoreTests {
     @Test(
-        "bytes read before a write, an append, or a close are refused when they arrive after it",
-        arguments: ["write", "append", "close"]
+        "bytes read before a write, an append, or dropping everything are refused when they arrive after it",
+        arguments: ["write", "append", "removeAll"]
     )
     func storeAfterChange(change: String) async {
         let cache = CacheFuzz.makeCache()
         let path = "f"
         await CacheFuzz.stat(cache, CacheFuzz.file(size: 100), path: path)
 
-        let stale = SMB.CacheRequestID()
+        let stale = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: path, offset: 0, upTo: 50, request: stale)
 
         switch change {
@@ -419,7 +416,7 @@ struct ReferenceCacheLateStoreTests {
             await cache.didAppend(path: path, byteCount: 5)
 
         default:
-            await cache.close()
+            await cache.removeAll()
             await CacheFuzz.stat(cache, CacheFuzz.file(size: 100), path: path)
         }
 
@@ -437,7 +434,7 @@ struct ReferenceCacheLateStoreTests {
         await CacheFuzz.stat(cache, CacheFuzz.file(size: 100), path: "a")
         await CacheFuzz.download(cache, CacheFuzz.bytes(60), path: "a")
 
-        let request = SMB.CacheRequestID()
+        let request = SMBCache.RequestID()
         #expect(await cache.retrieveBlock(path: "a", offset: 60, upTo: 20, request: request) == nil)
         await CacheFuzz.cacheFile(cache, path: "b", contents: CacheFuzz.bytes(60))
         #expect(await cache.cachedRanges(path: "a") == [])
@@ -460,10 +457,10 @@ struct ReferenceCacheLateStoreTests {
         let path = "f"
         await CacheFuzz.stat(cache, CacheFuzz.file(size: 100), path: path)
 
-        let before = SMB.CacheRequestID()
+        let before = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: path, offset: 0, upTo: 10, request: before)
         await CacheFuzz.upload(cache, CacheFuzz.bytes(5, from: 200), path: path, offset: 50)
-        let after = SMB.CacheRequestID()
+        let after = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: path, offset: 10, upTo: 10, request: after)
 
         // The later read's bytes arrive first.
@@ -482,7 +479,7 @@ struct ReferenceCacheLateStoreTests {
         await CacheFuzz.stat(cache, CacheFuzz.file(size: 100), path: path)
         await CacheFuzz.download(cache, CacheFuzz.bytes(30), path: path)
 
-        let request = SMB.CacheRequestID()
+        let request = SMBCache.RequestID()
         let answer = await cache.retrieveBlock(path: path, offset: 10, upTo: 60, request: request)
         #expect(answer == CacheFuzz.bytes(20, from: 10))
         await cache.storeBlock(
@@ -502,7 +499,7 @@ struct ReferenceCacheLateStoreTests {
     func statsAroundChangesNearby() async {
         let cache = CacheFuzz.makeCache(metadata: .answer(for: 60, includingMissing: false))
 
-        let besideChange = SMB.CacheRequestID()
+        let besideChange = SMBCache.RequestID()
         _ = await cache.retrieveStat(path: "d/file", request: besideChange)
         await cache.invalidate(path: "d/other")
         await cache.storeStat(CacheFuzz.file(size: 1), path: "d/file", request: besideChange)
@@ -510,7 +507,7 @@ struct ReferenceCacheLateStoreTests {
         #expect(await CacheFuzz.cachedStat(cache, path: "d/file") != nil)
 
         // A directory's own times change with what is created or removed in it.
-        let aboveChange = SMB.CacheRequestID()
+        let aboveChange = SMBCache.RequestID()
         _ = await cache.retrieveStat(path: "e", request: aboveChange)
         await cache.invalidate(path: "e/sub/deep")
         await cache.storeStat(CacheFuzz.directory(), path: "e", request: aboveChange)
@@ -518,7 +515,7 @@ struct ReferenceCacheLateStoreTests {
         #expect(await CacheFuzz.cachedStat(cache, path: "e") == nil)
 
         // And a change to a directory reaches everything under it.
-        let belowChange = SMB.CacheRequestID()
+        let belowChange = SMBCache.RequestID()
         _ = await cache.retrieveStat(path: "g/sub/file", request: belowChange)
         await cache.didRename(from: "g", to: "h")
         await cache.storeStat(CacheFuzz.file(size: 1), path: "g/sub/file", request: belowChange)
@@ -526,7 +523,7 @@ struct ReferenceCacheLateStoreTests {
         #expect(await CacheFuzz.cachedStat(cache, path: "g/sub/file") == nil)
 
         // A change under another spelling of the path counts too.
-        let otherSpelling = SMB.CacheRequestID()
+        let otherSpelling = SMBCache.RequestID()
         _ = await cache.retrieveStat(path: "k/File", request: otherSpelling)
         await cache.invalidate(path: "K/FILE")
         await cache.storeStat(CacheFuzz.file(size: 1), path: "k/File", request: otherSpelling)
@@ -571,7 +568,7 @@ struct ReferenceCacheVersionEdgeTests {
                 CacheFuzz.entry(
                     "reparse",
                     CacheFuzz.stat(
-                        type: SMB2_TYPE_FILE,
+                        type: .file,
                         size: 1,
                         modificationTime: 5,
                         changeTime: nil,
@@ -626,7 +623,7 @@ struct ReferenceCacheVersionEdgeTests {
         await CacheFuzz.upload(cache, Data(repeating: 0xEE, count: 10), path: "x", offset: 40)
         await cache.didAppend(path: "x", byteCount: 25)
 
-        let inFlight = SMB.CacheRequestID()
+        let inFlight = SMBCache.RequestID()
         _ = await cache.retrieveBlock(path: "x", offset: 100, upTo: 25, request: inFlight)
         await cache.didRename(from: "x", to: "y")
 
@@ -753,7 +750,7 @@ struct ReferenceCacheMetadataEdgeTests {
 
     @Test("two stats of one path disagree the same way whichever comes first, and a stat never with itself")
     func disagreementIsSymmetric() {
-        let answers: [SMB.Stat?] = [
+        let answers: [SMBStat?] = [
             nil,
             CacheFuzz.file(size: 1),
             CacheFuzz.file(size: 2),
@@ -765,9 +762,9 @@ struct ReferenceCacheMetadataEdgeTests {
 
         for first in answers {
             for second in answers {
-                #expect(SMB.ReferenceCache.disagree(first, second) == SMB.ReferenceCache.disagree(second, first))
+                #expect(SMBReferenceCache.disagree(first, second) == SMBReferenceCache.disagree(second, first))
             }
-            #expect(!SMB.ReferenceCache.disagree(first, first))
+            #expect(!SMBReferenceCache.disagree(first, first))
         }
     }
 }

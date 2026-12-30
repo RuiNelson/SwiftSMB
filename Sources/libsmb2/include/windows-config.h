@@ -23,9 +23,8 @@
 #define _WINSOCK_DEPRECATED_NO_WARNINGS 1
 #endif
 
-/* The CRT has no O_SYNC or O_DIRECTORY. libsmb2 tests for both (lib/libsmb2.c), and SwiftSMB passes them to smb2_open
- * (Bridge.OpenFlagValues), so both sides read these. The values avoid every flag of the CRT's <fcntl.h>
- * (0x0 to 0x40000). Without O_DIRECTORY, smb2_notify_change_async would open its directory as a file. */
+/* The CRT has no O_SYNC or O_DIRECTORY, and libsmb2 tests for both (lib/libsmb2.c). The values avoid every flag of the
+ * CRT's <fcntl.h> (0x0 to 0x40000). Without O_DIRECTORY, smb2_notify_change_async would open its directory as a file. */
 #ifndef O_SYNC
 #define O_SYNC 0x100000
 #endif

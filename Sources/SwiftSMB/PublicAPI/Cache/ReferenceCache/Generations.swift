@@ -2,7 +2,7 @@
 ///
 /// One clock counts every change. A path's generation is the clock value of the last change at the path or at a
 /// directory above it, so changing a directory changes everything under it. Generations only grow. The
-/// ``SMB/ReferenceCache`` records changes under equivalence keys (``CachePath/equivalenceKey(_:)``), so a change
+/// ``SMBReferenceCache`` records changes under equivalence keys (``CachePath/equivalenceKey(_:)``), so a change
 /// reaches every spelling of a path that may name the same file.
 struct ChangeLog {
     /// Most paths whose last change is remembered, and most directories whose last change below them is. Past either,
@@ -65,7 +65,7 @@ struct ChangeLog {
     }
 }
 
-/// The requests whose lookup the cache did not answer in full, or that ``SMB/BlockLevelReadCache/beginRequest(_:)``
+/// The requests whose lookup the cache did not answer in full, or that ``SMBBlockLevelReadCache/beginRequest(_:)``
 /// started, and that have not ended yet, with the clock value at each start, so a store is kept only if nothing changed
 /// at its path since, and for a read the file the cache tracked then, so its bytes go to no other.
 struct RequestLog {
@@ -77,8 +77,8 @@ struct RequestLog {
     struct Start {
         /// ``ChangeLog/clock`` when the request started.
         let clock: UInt64
-        /// ``SMB/ReferenceCache/FileEntry/id`` of the file a read's lookup found, or `nil`.
-        let entry: SMB.CacheFileID?
+        /// ``SMBReferenceCache/FileEntry/id`` of the file a read's lookup found, or `nil`.
+        let entry: SMBCache.FileID?
     }
 
     private struct Record {
@@ -87,8 +87,8 @@ struct RequestLog {
         let sequence: UInt64
     }
 
-    private var records: [SMB.CacheRequestID: Record] = [:]
-    private var order: [(request: SMB.CacheRequestID, sequence: UInt64)] = []
+    private var records: [SMBCache.RequestID: Record] = [:]
+    private var order: [(request: SMBCache.RequestID, sequence: UInt64)] = []
     private var orderStart = 0
     private var nextSequence: UInt64 = 0
 
@@ -99,7 +99,7 @@ struct RequestLog {
 
     /// Remembers that `request` started at `clock`, its lookup finding the tracked file `entry`. A request started
     /// again keeps its first start, so its store is checked against everything since.
-    mutating func begin(_ request: SMB.CacheRequestID, at clock: UInt64, entry: SMB.CacheFileID? = nil) {
+    mutating func begin(_ request: SMBCache.RequestID, at clock: UInt64, entry: SMBCache.FileID? = nil) {
         guard records[request] == nil else {
             return
         }
@@ -125,17 +125,17 @@ struct RequestLog {
     }
 
     /// The clock value when `request` started, or `nil` when the request ended, was forgotten, or never started.
-    func clock(of request: SMB.CacheRequestID) -> UInt64? {
+    func clock(of request: SMBCache.RequestID) -> UInt64? {
         records[request]?.start.clock
     }
 
     /// What `request` started from, or `nil` when the request ended, was forgotten, or never started.
-    func start(of request: SMB.CacheRequestID) -> Start? {
+    func start(of request: SMBCache.RequestID) -> Start? {
         records[request]?.start
     }
 
     /// Forgets `request`.
-    mutating func end(_ request: SMB.CacheRequestID) {
+    mutating func end(_ request: SMBCache.RequestID) {
         records[request] = nil
     }
 }
@@ -143,9 +143,9 @@ struct RequestLog {
 /// Items filed by path, with the paths below each directory, so the items at or under a path are found without visiting
 /// every item.
 ///
-/// The ``SMB/ReferenceCache`` files its tracked files by key, and again by equivalence key, so that a change reaches
+/// The ``SMBReferenceCache`` files its tracked files by key, and again by equivalence key, so that a change reaches
 /// every file whose path may name the changed one at the cost of the files there.
-struct PathIndex {
+struct PathIndex: Equatable {
     /// Items filed at each path.
     private var items: [String: Set<String>] = [:]
 

@@ -166,9 +166,9 @@ struct KeepAliveEngineTests {
     func raceFailed() async {
         let outcome = await SMBKeepAliveEchoRace.run(timeout: 5) { started, _ in
             started()
-            throw SMB.Error.posix(code: ECONNRESET, operation: "echo", message: "failed")
+            throw SMBError.posix(code: ECONNRESET, operation: "echo", message: "failed")
         }
-        guard case let .failed(error) = outcome, let smbError = error as? SMB.Error else {
+        guard case let .failed(error) = outcome, let smbError = error as? SMBError else {
             Issue.record("expected a failure, got \(outcome)")
             return
         }
@@ -178,7 +178,7 @@ struct KeepAliveEngineTests {
     @Test("an echo on a closed connection stops the keep-alive quietly")
     func raceClosed() async {
         let outcome = await SMBKeepAliveEchoRace.run(timeout: 5) { _, _ in
-            throw SMB.Error.operationRequestedAfterConnectionClosed
+            throw SMBMisuseError.clientUsedAfterClosing
         }
         guard case .stopped = outcome else {
             Issue.record("expected stopped, got \(outcome)")
@@ -266,7 +266,7 @@ struct KeepAliveEngineTests {
         let outcome = await race.run { started, _ in
             started()
             if !answers {
-                throw SMB.Error.posix(code: POSIXErrorCode.EPIPE.rawValue, operation: "echo", message: "failed")
+                throw SMBError.posix(code: POSIXErrorCode.EPIPE.rawValue, operation: "echo", message: "failed")
             }
         }
         if answers {
@@ -417,13 +417,13 @@ struct KeepAliveEngineTests {
         let release = Flag()
         let outcome = await SMBKeepAliveEchoRace.run(timeout: 30) { started, finished in
             started()
-            finished(SMB.Error.posix(code: ECONNRESET, operation: "echo", message: "failed"))
+            finished(SMBError.posix(code: ECONNRESET, operation: "echo", message: "failed"))
             while !release.isSet {
                 try? await Task.sleep(nanoseconds: 10_000_000)
             }
         }
         release.set()
-        guard case let .failed(error) = outcome, let smbError = error as? SMB.Error else {
+        guard case let .failed(error) = outcome, let smbError = error as? SMBError else {
             Issue.record("expected a failure, got \(outcome)")
             return
         }
@@ -431,10 +431,10 @@ struct KeepAliveEngineTests {
     }
 
     @Test("libsmb2's own command timeout is reported as no response", arguments: [
-        SMB.Error.ntStatus(.ioTimeout, posixCode: nil, operation: "smb2_echo", message: ""),
-        SMB.Error.posix(code: ETIMEDOUT, operation: "smb2_echo", message: ""),
+        SMBError.ntStatus(.ioTimeout, posixCode: nil, operation: "smb2_echo", message: ""),
+        SMBError.posix(code: ETIMEDOUT, operation: "smb2_echo", message: ""),
     ])
-    func raceLibraryTimeoutIsNoResponse(error: SMB.Error) async {
+    func raceLibraryTimeoutIsNoResponse(error: SMBError) async {
         let outcome = await SMBKeepAliveEchoRace.run(timeout: 3) { started, _ in
             started()
             throw error
@@ -491,10 +491,20 @@ struct KeepAliveEngineTests {
         #expect(harness.problems == ["noResponse(1.0)"])
     }
 
+    @Test("no answer is reported also when the late echo has closed the broken connection meanwhile")
+    func noResponseOnBrokenConnection() async {
+        let harness = Harness(interval: 0.02)
+        harness.outcome = .noResponse(timeout: 1)
+        harness.onEcho = { _ in harness.gone = true }
+        await harness.start().value
+        #expect(harness.echoCount == 1)
+        #expect(harness.problems == ["noResponse(1.0)"])
+    }
+
     @Test("a failed echo is reported once and stops the keep-alive")
     func failureStops() async {
         let harness = Harness(interval: 0.05)
-        harness.outcome = .failed(SMB.Error.posix(
+        harness.outcome = .failed(SMBError.posix(
             code: POSIXErrorCode.EPIPE.rawValue,
             operation: "echo",
             message: "failed"
@@ -530,7 +540,7 @@ struct KeepAliveEngineTests {
 
     @Test("no callback starts once the run is no longer current", arguments: [
         SMBKeepAliveEchoOutcome.noResponse(timeout: 1),
-        .failed(SMB.Error.posix(code: POSIXErrorCode.EPIPE.rawValue, operation: "echo", message: "failed")),
+        .failed(SMBError.posix(code: POSIXErrorCode.EPIPE.rawValue, operation: "echo", message: "failed")),
         .answered(roundTrip: 0.8),
     ])
     func staleRunStaysSilent(outcome: SMBKeepAliveEchoOutcome) async {
@@ -548,7 +558,7 @@ struct KeepAliveEngineTests {
         let runTask = Locked<Task<Void, Never>?>(nil)
         let observed = Locked<(cancelled: Bool, slept: Bool)?>(nil)
         let calls = Locked(0)
-        let configuration = SMB.KeepAliveConfiguration(interval: 0.05, timeout: 1, slowRoundTrip: 0.5) { _ in
+        let configuration = SMBKeepAlive.Configuration(interval: 0.05, timeout: 1, slowRoundTrip: 0.5) { _ in
             calls.update { $0 += 1 }
             while runTask.value == nil {
                 try? await Task.sleep(nanoseconds: 1_000_000)
@@ -775,7 +785,7 @@ private final class Harness: @unchecked Sendable {
     }
 
     func start() -> Task<Void, Never> {
-        let configuration = SMB.KeepAliveConfiguration(
+        let configuration = SMBKeepAlive.Configuration(
             interval: interval,
             timeout: 1,
             slowRoundTrip: slowRoundTrip,
@@ -819,7 +829,7 @@ private final class Harness: @unchecked Sendable {
         return body()
     }
 
-    private static func describe(_ problem: SMB.KeepAliveProblem) -> String {
+    private static func describe(_ problem: SMBKeepAlive.Problem) -> String {
         switch problem {
         case let .slow(roundTrip): "slow(\(roundTrip))"
         case let .noResponse(timeout): "noResponse(\(timeout))"

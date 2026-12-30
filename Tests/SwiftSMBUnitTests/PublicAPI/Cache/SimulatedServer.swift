@@ -21,11 +21,14 @@ struct SimulatedServerRules: Equatable, CustomStringConvertible, Sendable {
     /// opens files without delete sharing.
     var refusesChangesToOpenFiles: Bool
 
+    /// Whether stats and listings tell which file an entry is, by its inode.
+    var reportsInodes = true
+
     /// Samba on Linux, as the test server runs it.
     static let samba = SimulatedServerRules(folding: .caseInsensitive, refusesChangesToOpenFiles: true)
 
     var description: String {
-        "folding \(folding), refusesChangesToOpenFiles \(refusesChangesToOpenFiles)"
+        "folding \(folding), refusesChangesToOpenFiles \(refusesChangesToOpenFiles), reportsInodes \(reportsInodes)"
     }
 }
 
@@ -83,10 +86,15 @@ struct ServerKey: Hashable, Comparable, CustomStringConvertible {
 /// It compares names as its ``SimulatedServerRules`` say and keeps the spelling each entry was created or last renamed
 /// with, as case-preserving shares do. Like SMB, it never renames over an existing entry, except one that a rename only
 /// respells.
+///
+/// Symbolic links are left to the client, as Windows leaves them: a stat by path and a listing show the link
+/// itself. Each link leads to a file of its own that no path of the simulation names, since a cache hears of a
+/// change to a file only under the path it was made through.
 struct SimulatedServer {
     enum Kind: Equatable {
         case file
         case directory
+        case link
     }
 
     /// What a stat of an entry reports.
@@ -95,6 +103,8 @@ struct SimulatedServer {
         var size: UInt64
         var modificationTime: UInt64
         var changeTime: UInt64
+        /// The inode value reported: `0` from a server that reports none.
+        var reportedInode: UInt64 = 0
     }
 
     /// The namespace at one moment: the inode each key led to, and the name each entry had.
@@ -108,6 +118,8 @@ struct SimulatedServer {
         var content = Data()
         var modificationTime: UInt64
         var changeTime: UInt64
+        /// For a link, the file it leads to.
+        var target: Int?
     }
 
     let rules: SimulatedServerRules
@@ -136,12 +148,11 @@ struct SimulatedServer {
     ]
 
     /// What a stat of each inode reported after each change to it.
-    private var statHistory: [Int: [(mutation: Int, stat: Stat)]] = [
-        0: [(0, Stat(kind: .directory, size: 0, modificationTime: 1000, changeTime: 1000))],
-    ]
+    private var statHistory: [Int: [(mutation: Int, stat: Stat)]] = [:]
 
     init(rules: SimulatedServerRules) {
         self.rules = rules
+        statHistory[0] = [(0, stat(inode: 0))]
     }
 
     // MARK: Paths
@@ -199,7 +210,8 @@ struct SimulatedServer {
             kind: node.kind,
             size: node.kind == .file ? UInt64(node.content.count) : 0,
             modificationTime: node.modificationTime,
-            changeTime: node.changeTime
+            changeTime: node.changeTime,
+            reportedInode: rules.reportsInodes ? UInt64(inode) + 1 : 0
         )
     }
 
@@ -207,9 +219,14 @@ struct SimulatedServer {
         inodes[inode]?.kind
     }
 
-    /// The inode `path` leads to now.
+    /// The inode at `path` now: that of a link itself.
     func inode(at path: String) -> Int? {
         links[key(path)]
+    }
+
+    /// What `inode` leads to if it is a link, and `inode` otherwise.
+    func followingLink(_ inode: Int) -> Int {
+        inodes[inode]?.target ?? inode
     }
 
     /// The entries of the directory at `path`, by name, or `nil` when there is no directory there.
@@ -228,23 +245,29 @@ struct SimulatedServer {
         inodes[inode]?.content ?? Data()
     }
 
-    func read(_ inode: Int, at offset: UInt64, upTo: Int) -> Data? {
+    func read(_ inode: Int, at offset: UInt64, upTo: FileSize) -> Data? {
         let content = content(of: inode)
         guard upTo > 0, offset < UInt64(content.count) else {
             return nil
         }
         let start = Int(offset)
-        return Data(content[start ..< min(start + upTo, content.count)])
+        return Data(content[start ..< min(start + Int(upTo), content.count)])
     }
 
-    /// Whether a path still leads to `inode`.
+    /// Whether a path still leads to `inode`, directly or through a link.
     func isLinked(_ inode: Int) -> Bool {
-        links.values.contains(inode)
+        links.values.contains { $0 == inode || followingLink($0) == inode }
     }
 
-    /// The paths of the files that exist, spelled as the server lists them.
+    /// Whether `inode`, or the file it leads to, is open. A server would let a link go while the file it leads to is
+    /// open; this one does not, since the registry finds open files only by the spelling they were opened with.
+    private func isOpen(_ inode: Int) -> Bool {
+        openCounts[followingLink(inode)] != nil
+    }
+
+    /// The paths of the files that exist, and of the links to files, spelled as the server lists them.
     var existingFiles: [String] {
-        links.filter { inodes[$0.value]?.kind == .file }.keys.sorted().map(spelling(of:))
+        links.filter { inodes[$0.value]?.kind != .directory }.keys.sorted().map(spelling(of:))
     }
 
     /// The paths of the directories that exist, other than the root, spelled as the server lists them.
@@ -298,12 +321,12 @@ struct SimulatedServer {
         clock += 1
     }
 
-    /// Opens the file at `path`, as SMB2 CREATE does.
+    /// Opens the file at `path`, as SMB2 CREATE does, following a link as the client does.
     ///
     /// - Returns: The file's inode, or `nil` when the open fails.
     mutating func open(_ path: String, create: Bool, truncate: Bool) -> Int? {
         let key = key(path)
-        if let inode = links[key] {
+        if let inode = links[key].map(followingLink) {
             guard inodes[inode]?.kind == .file else {
                 return nil
             }
@@ -381,7 +404,7 @@ struct SimulatedServer {
 
     /// - Returns: Whether a file is at `path`.
     mutating func setSize(path: String, to size: UInt64) -> Bool {
-        guard let inode = links[key(path)], inodes[inode]?.kind == .file else {
+        guard let inode = links[key(path)].map(followingLink), inodes[inode]?.kind == .file else {
             return false
         }
         setSize(inode: inode, to: size)
@@ -393,7 +416,7 @@ struct SimulatedServer {
     ///
     /// - Returns: Whether an entry is at `path`.
     mutating func setModificationTime(path: String, to time: UInt64) -> Bool {
-        guard let inode = links[key(path)] else {
+        guard let inode = links[key(path)].map(followingLink) else {
             return false
         }
         inodes[inode]?.modificationTime = time
@@ -402,13 +425,13 @@ struct SimulatedServer {
         return true
     }
 
-    /// - Returns: Whether a file was at `path`, and was removed.
+    /// - Returns: Whether a file or a link was at `path`, and was removed.
     mutating func unlink(_ path: String) -> Bool {
         let key = key(path)
-        guard let inode = links[key], inodes[inode]?.kind == .file else {
+        guard let inode = links[key], inodes[inode]?.kind != .directory else {
             return false
         }
-        if rules.refusesChangesToOpenFiles, openCounts[inode] != nil {
+        if rules.refusesChangesToOpenFiles, isOpen(inode) {
             return false
         }
         links[key] = nil
@@ -447,11 +470,39 @@ struct SimulatedServer {
         return true
     }
 
-    /// Renames as SMB2 SET_INFO with `ReplaceIfExists = 0` does: never over an existing entry, unless the two paths
-    /// name the same entry, which the rename only respells.
+    /// Puts a link at `path`, where nothing or a file is, to a new file that holds `content`. The client deletes
+    /// what is there first; here both happen at once.
     ///
+    /// - Returns: Whether the link was created.
+    mutating func makeLink(_ path: String, to content: Data) -> Bool {
+        let key = key(path)
+        guard let parent = links[key.parent], inodes[parent]?.kind == .directory else {
+            return false
+        }
+        if let replaced = links[key] {
+            guard inodes[replaced]?.kind != .directory, !isOpen(replaced) else {
+                return false
+            }
+        }
+
+        let target = nextInode
+        inodes[target] = Inode(kind: .file, content: content, modificationTime: clock, changeTime: clock)
+        commit(file: target)
+        links[key] = target + 1
+        names[key] = Self.name(path)
+        inodes[target + 1] = Inode(kind: .link, modificationTime: clock, changeTime: clock, target: target)
+        nextInode += 2
+        touch(parent)
+        commit(file: nil)
+        return true
+    }
+
+    /// Renames as SMB2 SET_INFO does: over an existing file only with `ReplaceIfExists`, and never over a directory,
+    /// or a directory over a file. When the two paths name the same entry, the rename only respells it.
+    ///
+    /// - Parameter replacing: `ReplaceIfExists`.
     /// - Returns: Whether the rename happened.
-    mutating func rename(_ from: String, to: String) -> Bool {
+    mutating func rename(_ from: String, to: String, replacing: Bool = false) -> Bool {
         let source = key(from)
         let destination = key(to)
         guard source != .root, destination != .root, let moving = links[source] else {
@@ -459,7 +510,7 @@ struct SimulatedServer {
         }
 
         if rules.refusesChangesToOpenFiles,
-           links.contains(where: { $0.key.isAtOrUnder(source) && openCounts[$0.value] != nil }) {
+           links.contains(where: { $0.key.isAtOrUnder(source) && isOpen($0.value) }) {
             return false
         }
 
@@ -475,7 +526,14 @@ struct SimulatedServer {
             return true
         }
 
-        guard !destination.isAtOrUnder(source), links[destination] == nil, let newParent = links[destination.parent],
+        if let replaced = links[destination] {
+            guard replacing, inodes[replaced]?.kind == .file, inodes[moving]?.kind == .file,
+                  !rules.refusesChangesToOpenFiles || openCounts[replaced] == nil else {
+                return false
+            }
+        }
+
+        guard !destination.isAtOrUnder(source), let newParent = links[destination.parent],
               inodes[newParent]?.kind == .directory else {
             return false
         }

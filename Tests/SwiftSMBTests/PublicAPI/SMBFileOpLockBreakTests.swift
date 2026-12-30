@@ -7,24 +7,24 @@ import Testing
 /// expires, so every conflicting open here runs under a timeout well below it.
 @Suite(.tags(.integration), .serverConcurrencyLimit)
 struct SMBFileOpLockBreakTests {
-    private static let fullLease: SMB.File.LeaseState = [.readCaching, .writeCaching, .handleCaching]
+    private static let fullLease: SMBFile.OpLock.LeaseState = [.readCaching, .writeCaching, .handleCaching]
 
     @Test("a lease break is delivered and waits for the acknowledgement")
     func leaseBreakIsAcknowledged() async throws {
         try await withConflictingConnections(prefix: "lease-break-ack") { owner, other, path in
-            let file = try await owner.openFile(at: path, accessMode: .readWrite, opLock: .lease(Self.fullLease))
+            let file = try await owner.openFile([.read, .write], path: path, opLock: .lease(Self.fullLease))
             defer { try? await file.close() }
             let listener = try await listen(to: file, acknowledgingAfter: 0)
 
             let conflicting = try await withTimeout(seconds: 20) {
-                try await other.openFile(at: path, accessMode: .readWrite)
+                try await other.openFile([.read, .write], path: path)
             }
             try await conflicting.close()
 
             let opLockBreak = try #require(try await withTimeout(seconds: 10) { try await listener.value })
             #expect(opLockBreak.requiresAcknowledgement)
             guard case let .lease(from, to) = opLockBreak.change else {
-                Issue.record("Expected a lease break, got \(opLockBreak.debugDescription)")
+                Issue.record("Expected a lease break, got \(opLockBreak)")
                 return
             }
             #expect(from == Self.fullLease)
@@ -35,14 +35,14 @@ struct SMBFileOpLockBreakTests {
     @Test("the conflicting open waits until the lease break is acknowledged")
     func conflictingOpenWaitsForAcknowledgement() async throws {
         try await withConflictingConnections(prefix: "lease-break-wait") { owner, other, path in
-            let file = try await owner.openFile(at: path, accessMode: .readWrite, opLock: .lease(Self.fullLease))
+            let file = try await owner.openFile([.read, .write], path: path, opLock: .lease(Self.fullLease))
             defer { try? await file.close() }
             let delay = 2.0
             let listener = try await listen(to: file, acknowledgingAfter: delay)
 
             let start = ContinuousClock.now
             let conflicting = try await withTimeout(seconds: 20) {
-                try await other.openFile(at: path, accessMode: .readWrite)
+                try await other.openFile([.read, .write], path: path)
             }
             let waited = ContinuousClock.now - start
             try await conflicting.close()
@@ -56,20 +56,20 @@ struct SMBFileOpLockBreakTests {
     @Test("a lease break nobody listens to is acknowledged while the connection is in use")
     func unheardLeaseBreakIsAcknowledged() async throws {
         try await withConflictingConnections(prefix: "lease-break-unheard") { owner, other, path in
-            let file = try await owner.openFile(at: path, accessMode: .readWrite, opLock: .lease(Self.fullLease))
+            let file = try await owner.openFile([.read, .write], path: path, opLock: .lease(Self.fullLease))
             defer { try? await file.close() }
 
             // Nobody iterates the breaks, so nothing services the owner in the background. Its own requests service it,
             // and the break they come across is acknowledged right away.
             let requests = Task {
                 while !Task.isCancelled {
-                    _ = try? await file.stat()
+                    _ = try? await file.stat
                     try? await Task.sleep(nanoseconds: 50_000_000)
                 }
             }
             let start = ContinuousClock.now
             let conflicting = try await withTimeout(seconds: 20) {
-                try await other.openFile(at: path, accessMode: .readWrite)
+                try await other.openFile([.read, .write], path: path)
             }
             requests.cancel()
             await requests.value
@@ -86,19 +86,19 @@ struct SMBFileOpLockBreakTests {
     @Test("a batch oplock break is delivered and acknowledged by SwiftSMB")
     func batchOpLockBreak() async throws {
         try await withConflictingConnections(prefix: "oplock-break-batch") { owner, other, path in
-            let file = try await owner.openFile(at: path, accessMode: .readWrite, opLock: .batch)
+            let file = try await owner.openFile([.read, .write], path: path, opLock: .batch)
             defer { try? await file.close() }
             let listener = try await listen(to: file, acknowledgingAfter: 0)
 
             let conflicting = try await withTimeout(seconds: 20) {
-                try await other.openFile(at: path, accessMode: .readOnly)
+                try await other.openFile([.read], path: path)
             }
             try await conflicting.close()
 
             let opLockBreak = try #require(try await withTimeout(seconds: 10) { try await listener.value })
             #expect(!opLockBreak.requiresAcknowledgement)
             guard case let .opLock(to) = opLockBreak.change else {
-                Issue.record("Expected an oplock break, got \(opLockBreak.debugDescription)")
+                Issue.record("Expected an oplock break, got \(opLockBreak)")
                 return
             }
             #expect(to == .levelII || to == .none)
@@ -108,10 +108,10 @@ struct SMBFileOpLockBreakTests {
     @Test("a file opened without an oplock has no breaks")
     func noOpLockHasNoBreaks() async throws {
         try await withConflictingConnections(prefix: "oplock-break-none") { owner, _, path in
-            let file = try await owner.openFile(at: path)
+            let file = try await owner.openFile([.read], path: path)
             defer { try? await file.close() }
             let breaks = try await withTimeout(seconds: 5) {
-                var breaks: [SMB.File.OpLockBreak] = []
+                var breaks: [SMBFile.OpLock.Break] = []
                 for try await opLockBreak in file.opLockBreaks {
                     breaks.append(opLockBreak)
                 }
@@ -124,7 +124,7 @@ struct SMBFileOpLockBreakTests {
     @Test("closing the file ends the iteration of its breaks")
     func closingEndsIteration() async throws {
         try await withConflictingConnections(prefix: "oplock-break-close") { owner, _, path in
-            let file = try await owner.openFile(at: path, accessMode: .readWrite, opLock: .lease(Self.fullLease))
+            let file = try await owner.openFile([.read, .write], path: path, opLock: .lease(Self.fullLease))
             let (started, startedContinuation) = AsyncStream<Void>.makeStream()
             let iteration = Task {
                 var count = 0
@@ -150,14 +150,14 @@ struct SMBFileOpLockBreakTests {
 /// Starts iterating a file's breaks, and returns once the iteration listens. The task acknowledges the first break
 /// after `delay` seconds when it needs it, and returns it.
 private func listen(
-    to file: SMB.File,
+    to file: SMBFile,
     acknowledgingAfter delay: Double
-) async throws -> Task<SMB.File.OpLockBreak?, any Error> {
+) async throws -> Task<SMBFile.OpLock.Break?, any Error> {
     let (started, startedContinuation) = AsyncStream<Void>.makeStream()
     let task = Task {
         var iterator = file.opLockBreaks.makeAsyncIterator()
         startedContinuation.yield()
-        guard let opLockBreak = try await iterator.next() else { return SMB.File.OpLockBreak?.none }
+        guard let opLockBreak = try await iterator.next() else { return SMBFile.OpLock.Break?.none }
         if opLockBreak.requiresAcknowledgement {
             if delay > 0 {
                 try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
@@ -175,15 +175,15 @@ private func listen(
 /// Runs `body` with two connections to the public share and a fixture file the second one will conflict on.
 private func withConflictingConnections(
     prefix: String,
-    body: (SMB.Connection, SMB.Connection, String) async throws -> Void
+    body: (SMBClient, SMBClient, String) async throws -> Void
 ) async throws {
-    let owner = try await SMB.connect(server: SMB.Server(host: testServerHost), share: TestShare.public)
-    defer { try? await owner.disconnect() }
-    let other = try await SMB.connect(server: SMB.Server(host: testServerHost), share: TestShare.public)
-    defer { try? await other.disconnect() }
+    let owner = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
+    defer { try? await owner.close() }
+    let other = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
+    defer { try? await other.close() }
 
     let path = uniquePath("pub-\(prefix)") + ".txt"
-    try await owner.dumpToFile(Data(TestContent.helloBytes), to: path)
-    defer { try? await owner.removeFile(at: path) }
+    try await owner.dumpToFile(Data(TestContent.helloBytes), path: path)
+    defer { try? await owner.deleteFile(path: path) }
     try await body(owner, other, path)
 }

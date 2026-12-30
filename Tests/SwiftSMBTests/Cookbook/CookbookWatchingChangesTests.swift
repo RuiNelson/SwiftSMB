@@ -8,17 +8,17 @@ struct CookbookWatchingChangesTests {
     func watchDirectory() async throws {
         let watcherConnection = try await cookbookConnection()
         let writerConnection = try await cookbookConnection()
-        defer { try? await watcherConnection.disconnect() }
-        defer { try? await writerConnection.disconnect() }
+        defer { try? await watcherConnection.close() }
+        defer { try? await writerConnection.close() }
 
         let root = uniquePath("cookbook-notify")
-        try await writerConnection.makeDirectory(at: root)
-        defer { try? await writerConnection.removeItem(at: root) }
+        try await writerConnection.createDirectory(path: root)
+        defer { try? await writerConnection.delete(path: root) }
 
-        let watcher = try await watcherConnection.watchDirectory(at: root)
+        let watcher = try await watcherConnection.watchDirectory(path: root)
         defer { watcher.cancel() }
 
-        try await writerConnection.dumpToFile(Data("hello".utf8), to: root + "/created.txt")
+        try await writerConnection.dumpToFile(Data("hello".utf8), path: root + "/created.txt")
 
         let received = try await withTimeout(seconds: 5) {
             for try await changes in watcher {
@@ -48,23 +48,23 @@ struct CookbookWatchingChangesTests {
     @Test("notifyEnumDir recovery compiles and runs")
     func notifyEnumDirRecovery() async throws {
         let connection = try await cookbookConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
 
         let root = uniquePath("cookbook-notify-enum")
-        try await connection.makeDirectory(at: root)
-        defer { try? await connection.removeItem(at: root) }
+        try await connection.createDirectory(path: root)
+        defer { try? await connection.delete(path: root) }
 
-        let watcher = try await connection.watchDirectory(at: root)
+        let watcher = try await connection.watchDirectory(path: root)
         watcher.cancel()
 
-        var rescanned: [SMB.DirectoryEntry]?
+        var rescanned: [SMBDirectory.Entry]?
         do {
             for try await changes in watcher {
                 print(changes)
             }
         }
-        catch SMB.Error.ntStatus(.notifyEnumDir, _, _, _) {
-            rescanned = try await connection.listDirectory(at: root)
+        catch SMBError.ntStatus(.notifyEnumDir, _, _, _) {
+            rescanned = try await connection.listDirectory(path: root)
         }
         // A cancelled watcher ends normally, so the recovery branch is not taken here.
         #expect(rescanned == nil)
@@ -73,14 +73,14 @@ struct CookbookWatchingChangesTests {
     @Test("watchDirectory with filter compiles and runs")
     func watchDirectoryWithFilter() async throws {
         let connection = try await cookbookConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
 
         let root = uniquePath("cookbook-notify-filter")
-        try await connection.makeDirectory(at: root)
-        defer { try? await connection.removeItem(at: root) }
+        try await connection.createDirectory(path: root)
+        defer { try? await connection.delete(path: root) }
 
         let watcher = try await connection.watchDirectory(
-            at: root,
+            path: root,
             filter: [.fileName, .directoryName, .size]
         )
         watcher.cancel()
@@ -89,15 +89,15 @@ struct CookbookWatchingChangesTests {
     @Test("watchDirectory recursive compiles and runs")
     func watchDirectoryRecursive() async throws {
         let connection = try await cookbookConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
 
         let root = uniquePath("cookbook-notify-rec")
-        try await connection.makeDirectory(at: root)
-        defer { try? await connection.removeItem(at: root) }
+        try await connection.createDirectory(path: root)
+        defer { try? await connection.delete(path: root) }
 
         let watcher = try await connection.watchDirectory(
-            at: root,
-            options: .recursive
+            path: root,
+            recursive: true
         )
         watcher.cancel()
     }
@@ -105,13 +105,13 @@ struct CookbookWatchingChangesTests {
     @Test("watching in a background task compiles and runs")
     func watchInBackgroundTask() async throws {
         let connection = try await cookbookConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
 
         let root = uniquePath("cookbook-notify-task")
-        try await connection.makeDirectory(at: root)
-        defer { try? await connection.removeItem(at: root) }
+        try await connection.createDirectory(path: root)
+        defer { try? await connection.delete(path: root) }
 
-        let watcher = try await connection.watchDirectory(at: root)
+        let watcher = try await connection.watchDirectory(path: root)
         let watchTask = Task {
             for try await changes in watcher {
                 print("Received \(changes.count) changes")
@@ -125,13 +125,13 @@ struct CookbookWatchingChangesTests {
     @Test("cancel watcher compiles and runs")
     func cancelWatcher() async throws {
         let connection = try await cookbookConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
 
         let root = uniquePath("cookbook-notify-cancel")
-        try await connection.makeDirectory(at: root)
-        defer { try? await connection.removeItem(at: root) }
+        try await connection.createDirectory(path: root)
+        defer { try? await connection.delete(path: root) }
 
-        let watcher = try await connection.watchDirectory(at: root)
+        let watcher = try await connection.watchDirectory(path: root)
         let watchTask = Task {
             for try await _ in watcher {
             }

@@ -15,40 +15,56 @@ struct CacheReportsTests {
             connection.attachCache(cache)
 
             // A stat and a listing missed, then answered, and a listing the server fails.
-            let stat = try await connection.stat(at: file)
-            _ = try await connection.listDirectory(at: directory)
+            let stat = try #require(try await connection.stat(path: file))
+            _ = try await connection.listDirectory(path: directory)
             await cache.answerStat(.doesNotExist, path: file)
-            _ = try await connection.itemExists(at: file)
+            _ = try await connection.statFile(path: file)
             await cache.answerListing([], path: directory)
-            _ = try await connection.listDirectory(at: directory)
+            _ = try await connection.listDirectory(path: directory)
             await #expect(throws: (any Error).self) {
-                _ = try await connection.listDirectory(at: "\(directory)/missing")
+                _ = try await connection.listDirectory(path: "\(directory)/missing")
             }
             await cache.answerStat(.exists(stat), path: file)
 
             // A full hit, a partial hit, a miss, a read at the end of the file, a stat, and a failed read.
             await cache.answerBlock(Self.payload.prefix(10), path: file, offset: 0)
-            let handle = try await connection.openFile(at: file)
+            let handle = try await connection.openFile([.read], path: file)
             _ = try await handle.read(upTo: 5)
             try await handle.seek(offset: 0, from: .start)
             _ = try await handle.read(upTo: 50)
             _ = try await handle.read(upTo: 10)
             try await handle.seek(offset: 100, from: .start)
             let atEnd = try await handle.read(upTo: 10)
-            _ = try await handle.stat()
+            _ = try await handle.stat
             let cancelled = Task {
                 while !Task.isCancelled {
                     await Task.yield()
                 }
-                return try await handle.read(upTo: 10, atOffset: 50)
+                return try await handle.pread(upTo: 10, at: 50)
             }
             cancelled.cancel()
             _ = await Result { try await cancelled.value }
             try await handle.close()
 
-            #expect(atEnd.isEmpty)
+            #expect(atEnd == nil)
             #expect(await cache.requestContractViolations() == [])
             #expect(await cache.requestCalls.count > 20)
+        }
+    }
+
+    @Test("a recursive delete asks the cache nothing, and reports every item it removed")
+    func recursiveDelete() async throws {
+        try await withCacheTestDirectory { connection, directory in
+            let tree = "\(directory)/tree"
+            try await connection.createDirectory(path: tree)
+            try await makeRemoteFile(connection, path: "\(tree)/file", contents: Self.payload.prefix(100))
+            let cache = RecordingCache()
+            connection.attachCache(cache)
+            await cache.answerListing([], path: tree)
+
+            try await connection.delete(path: tree)
+            #expect(await cache.events == [.invalidate(path: "\(tree)/file"), .invalidate(path: tree)])
+            #expect(await cache.requestCalls == [])
         }
     }
 
@@ -61,7 +77,7 @@ struct CacheReportsTests {
             await cache.answerBlock(Self.payload.prefix(10), path: file, offset: 20)
             connection.attachCache(cache)
 
-            let handle = try await connection.openFile(at: file)
+            let handle = try await connection.openFile([.read], path: file)
             try await handle.seek(offset: 20, from: .start)
             let read = Task {
                 while !Task.isCancelled {
@@ -89,14 +105,14 @@ struct CacheReportsTests {
             connection.attachCache(cache)
             let fork = try await connection.fork()
 
-            let handle = try await connection.openFile(at: first, accessMode: .readWrite, options: [.create])
+            let handle = try await connection.openFile([.read, .write, .create], path: first)
             try await handle.write(Self.payload.prefix(100))
             await cache.reset()
-            let renamed = await Result { try await fork.move(from: first, to: second) }
+            let renamed = await Result { try await fork.rename(from: first, to: second) }
             try await handle.write(Self.payload[100 ..< 200])
-            _ = try await handle.stat()
+            _ = try await handle.stat
             try await handle.close()
-            try await fork.disconnect()
+            try await fork.close()
 
             let events = await cache.events
             if renamed.succeeded {
@@ -127,17 +143,13 @@ struct CacheReportsTests {
         try await withCacheTestDirectory { connection, directory in
             let folder = "\(directory)/folder"
             let renamedFolder = "\(directory)/renamed"
-            try await connection.makeDirectory(at: folder)
+            try await connection.createDirectory(path: folder)
             let cache = RecordingCache()
             connection.attachCache(cache)
 
-            let handle = try await connection.openFile(
-                at: "\(folder)/file",
-                accessMode: .writeOnly,
-                options: [.create]
-            )
+            let handle = try await connection.openFile([.write, .create], path: "\(folder)/file")
             await cache.reset()
-            let renamed = await Result { try await connection.move(from: folder, to: renamedFolder) }
+            let renamed = await Result { try await connection.rename(from: folder, to: renamedFolder) }
             try await handle.write(Self.payload.prefix(10))
             try await handle.close()
 
@@ -173,15 +185,15 @@ struct CacheReportsTests {
             connection.attachCache(cache)
             let fork = try await connection.fork()
 
-            let handle = try await connection.openFile(at: path, accessMode: .writeOnly, options: [.create])
+            let handle = try await connection.openFile([.write, .create], path: path)
             try await handle.write(Self.payload.prefix(10))
-            let deleted = await Result { try await fork.removeFile(at: path) }
+            let deleted = await Result { try await fork.deleteFile(path: path) }
             try await handle.write(Self.payload[10 ..< 20])
-            try await handle.truncate(toLength: 5)
+            try await handle.truncate(toSize: 5)
             // Servers refuse to stat a handle opened only for writing; either way, the cache hears nothing of it.
-            _ = try? await handle.stat()
+            _ = try? await handle.stat
             try await handle.close()
-            try await fork.disconnect()
+            try await fork.close()
 
             // Opening with `.create` invalidates the file, then its first write is kept.
             let events = await cache.events
@@ -209,14 +221,14 @@ struct CacheReportsTests {
             let cache = RecordingCache()
             connection.attachCache(cache)
             let fork = try await connection.fork()
-            let handle = try await connection.openFile(at: path, accessMode: .readWrite)
+            let handle = try await connection.openFile([.read, .write], path: path)
 
             // A stat of the open file, still on its way to the cache while a fork changes the file's timestamps.
             await cache.reset()
             await cache.holdNextStore()
-            let stat = Task { try await handle.stat() }
+            let stat = Task { try await handle.stat }
             await cache.waitForHeldStore()
-            try await fork.changeDate(at: path, write: Date(timeIntervalSince1970: 1_000_000))
+            try await fork.changeDate(path: path, modification: Date(timeIntervalSince1970: 1_000_000))
             await cache.releaseHeldStore()
             _ = try await stat.value
             let afterStat = await cache.events
@@ -226,18 +238,18 @@ struct CacheReportsTests {
             await cache.holdNextStore()
             let write = Task { try await handle.write(Self.payload.prefix(50)) }
             await cache.waitForHeldStore()
-            try await connection.truncateFile(at: path, toLength: 0)
+            try await connection.truncateFile(path: path, toSize: 0)
             await cache.releaseHeldStore()
             _ = try await write.value
             let afterWrite = await cache.events
 
             // Without an overlapping change, the stat stands: the truncation came after the write.
             await cache.reset()
-            _ = try await handle.stat()
+            _ = try await handle.stat
             let quiet = await cache.events
 
             try await handle.close()
-            try await fork.disconnect()
+            try await fork.close()
 
             #expect(afterStat == [
                 .invalidate(path: path),
@@ -262,7 +274,7 @@ struct CacheReportsTests {
             try await makeRemoteFile(connection, path: path, contents: Self.payload.prefix(100))
             let cache = RecordingCache()
             connection.attachCache(cache)
-            let handle = try await connection.openFile(at: path)
+            let handle = try await connection.openFile([.read], path: path)
 
             // The download is held on its way to the cache while the file's directory entry moves elsewhere. Samba
             // refuses to rename the open file, so the rename's report is an invalidation of both paths either way.
@@ -270,7 +282,7 @@ struct CacheReportsTests {
             await cache.holdNextStore()
             let read = Task { try await handle.read(upTo: 10) }
             await cache.waitForHeldStore()
-            _ = await Result { try await connection.move(from: path, to: moved) }
+            _ = await Result { try await connection.rename(from: path, to: moved) }
             await cache.releaseHeldStore()
             let data = try await read.value
             let events = await cache.events
@@ -299,15 +311,14 @@ struct CacheReportsTests {
             let cache = RecordingCache()
             writer.attachCache(cache)
 
-            let handle = try await writer.openFile(at: path, accessMode: .writeOnly, options: [.create])
+            let handle = try await writer.openFile([.write, .create], path: path)
             try await handle.write(Self.payload.prefix(100))
-            try await writer.disconnect()
+            try await writer.close()
             #expect(!writer.hasCacheAttached())
             await cache.reset()
-            let closed = await Result { try await handle.close() }
+            try await handle.close()
 
-            #expect(!closed.succeeded)
-            #expect(!handle.isOpen)
+            #expect(handle.closed)
             #expect(await cache.events == [.invalidate(path: path)])
             #expect(await cache.requestContractViolations() == [])
         }
@@ -320,7 +331,7 @@ struct CacheReportsTests {
             let cache = RecordingCache()
             connection.attachCache(cache)
 
-            let handle = try await connection.openFile(at: path, accessMode: .writeOnly, options: [.create])
+            let handle = try await connection.openFile([.write, .create], path: path)
             try await handle.write(Self.payload.prefix(1000))
 
             let close = Task {
@@ -332,7 +343,7 @@ struct CacheReportsTests {
             close.cancel()
             try await close.value
 
-            #expect(!handle.isOpen)
+            #expect(handle.closed)
             #expect(await cache.events.last == .storeStat(path: path, size: 1000))
             #expect(await cache.requestContractViolations() == [])
         }
@@ -348,11 +359,11 @@ struct CacheReportsTests {
             let cache = RecordingCache()
             connection.attachCache(cache)
 
-            let handle = try await connection.openFile(at: path, accessMode: .readWrite)
+            let handle = try await connection.openFile([.read, .write], path: path)
             connection.detachCache()
             await cache.reset()
-            try await connection.removeFile(at: other)
-            try await handle.write(Self.payload.prefix(10), atOffset: 0)
+            try await connection.deleteFile(path: other)
+            try await handle.pwrite(Self.payload.prefix(10), at: 0)
             try await handle.close()
 
             #expect(await cache.events == [

@@ -11,7 +11,7 @@
         @Test("play a file compiles and runs")
         func playFile() async throws {
             try await withCookbookMovie { connection, path in
-                let player = AVPlayer(playerItem: connection.makePlayerItem(at: path))
+                let player = AVPlayer(playerItem: connection.makePlayerItem(path: path))
                 player.play()
                 player.pause()
             }
@@ -21,7 +21,7 @@
         @Test("work with the asset compiles and runs")
         func workWithAsset() async throws {
             try await withCookbookMovie { connection, path in
-                let asset = connection.makeAsset(at: path)
+                let asset = connection.makeAsset(path: path)
                 let duration = try await asset.load(.duration)
                 #expect(duration.seconds > 0)
 
@@ -30,7 +30,7 @@
                 #expect(thumbnail.width > 0)
 
                 let preciseAsset = connection.makeAsset(
-                    at: path,
+                    path: path,
                     options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]
                 )
                 _ = try await preciseAsset.load(.duration)
@@ -41,9 +41,9 @@
         @Test("explicit content type compiles and runs")
         func explicitContentType() async throws {
             try await withCookbookMovie(fileExtension: nil) { connection, path in
-                let item = connection.makePlayerItem(at: path, contentType: .mpeg4Movie)
+                let item = connection.makePlayerItem(path: path, contentType: .mpeg4Movie)
                 _ = item
-                let asset = connection.makeAsset(at: path, contentType: .mpeg4Movie)
+                let asset = connection.makeAsset(path: path, contentType: .mpeg4Movie)
                 let tracks = try await asset.loadTracks(withMediaType: .video)
                 #expect(tracks.count == 1)
             }
@@ -53,9 +53,9 @@
         @Test("observe playback failures compiles and runs")
         func observePlaybackFailures() async throws {
             let connection = try await cookbookConnection()
-            defer { try? await connection.disconnect() }
+            defer { try? await connection.close() }
 
-            let item = connection.makePlayerItem(at: uniquePath("cookbook-missing") + ".mp4")
+            let item = connection.makePlayerItem(path: uniquePath("cookbook-missing") + ".mp4")
             let observation = item.observe(\.status) { item, _ in
                 if item.status == .failed {
                     _ = String(describing: item.error)
@@ -76,14 +76,14 @@
         @available(macOS 13, iOS 16, tvOS 16, macCatalyst 16, visionOS 1, *)
         private func withCookbookMovie(
             fileExtension: String? = "mp4",
-            _ body: (SMB.Connection, String) async throws -> Void
+            _ body: (SMBClient, String) async throws -> Void
         ) async throws {
             let connection = try await cookbookConnection()
-            defer { try? await connection.disconnect() }
+            defer { try? await connection.close() }
 
             let path = uniquePath("cookbook-video") + (fileExtension.map { "." + $0 } ?? "")
             try await TestMovie.upload(to: path, on: connection)
-            defer { try? await connection.removeFile(at: path) }
+            defer { try? await connection.deleteFile(path: path) }
 
             try await body(connection, path)
         }

@@ -10,24 +10,36 @@ extension Bridge {
         server: String,
         user: String? = nil,
         includeHidden: Bool = false,
-        level: ShareEnumerationLevel = .detailed
+        level: ShareEnumerationLevel = .detailed,
+        dialectRequirement: DialectRequirement? = nil,
+        signal: CancellationSignal
     ) throws -> [Share] {
         // SRVSVC enumeration needs signing enabled, but keep any stricter mode (e.g. signingRequired) the caller
         // configured instead of overwriting it.
         let configuredMode = context.configuredSecurityMode
         _setSecurityMode(context: context, mode: configuredMode.union(.signingEnabled))
-        try _connectShare(context: context, server: server, share: "IPC$", user: user)
+        try _connectShare(
+            context: context,
+            server: server,
+            share: "IPC$",
+            user: user,
+            dialectRequirement: dialectRequirement,
+            signal: signal
+        )
 
         do {
             let shares = try filterForUserVisibleDiskShares(
-                _listSharesOnConnectedIPCShare(context: context, level: level),
+                _listSharesOnConnectedIPCShare(context: context, level: level, signal: signal),
                 includeHidden: includeHidden
             )
             try _disconnectShare(context: context)
             return shares
         }
         catch {
-            try? _disconnectShare(context: context)
+            // Giving the enumeration up destroys the context.
+            if context.isAlive {
+                try? _disconnectShare(context: context)
+            }
             throw error
         }
     }
@@ -35,20 +47,24 @@ extension Bridge {
     /// Connects to IPC$, enumerates user-visible disk shares, and disconnects.
     ///
     /// `level` must report the share kind (`.detailed` or `.full`), since disk shares are picked by their kind.
+    /// Cancelling the task ends it as ``performConnecting(context:_:)`` describes.
     static func listShares(
         context: Context,
         server: String,
         user: String? = nil,
         includeHidden: Bool = false,
-        level: ShareEnumerationLevel = .detailed
+        level: ShareEnumerationLevel = .detailed,
+        dialectRequirement: DialectRequirement? = nil
     ) async throws -> [Share] {
-        try await perform(context: context) {
+        try await performConnecting(context: context) { signal in
             try _listShares(
                 context: context,
                 server: server,
                 user: user,
                 includeHidden: includeHidden,
-                level: level
+                level: level,
+                dialectRequirement: dialectRequirement,
+                signal: signal
             )
         }
     }
@@ -86,7 +102,8 @@ extension Bridge {
 
     private static func _listSharesOnConnectedIPCShare(
         context: Context,
-        level: ShareEnumerationLevel = .detailed
+        level: ShareEnumerationLevel = .detailed,
+        signal: CancellationSignal? = nil
     ) throws -> [Share] {
         let operation = "smb2_share_enum_sync"
         let state = ShareEnumState()
@@ -95,18 +112,18 @@ extension Bridge {
         let status = smb2_share_enum_async(context.raw, level.rawValue, shareEnumCallback, callbackData)
         guard status == 0 else {
             state.finish(status)
-            throw SMB.Error.fromBridge(context, operation: operation, status: status)
+            throw SMBError.fromBridge(context, operation: operation, status: status)
         }
-        try serviceUntilFinished(context: context, state: state)
+        try serviceUntilFinished(context: context, state: state, abandonedBy: signal)
         // libsmb2 reports the server's Win32 error as a positive status, where the errors of its own are negative.
         guard state.status <= 0 else {
             throw shareEnumError(werror: state.status, operation: operation)
         }
         try check(state.status, context: context, operation: operation)
         if let unsupportedLevel = state.unsupportedLevel {
-            throw SMB.Error.invalidArgument(
-                cause: .unsupportedShareEnumerationLevel(unsupportedLevel),
-                onOperation: .smb2ShareEnumSync
+            throw SMBError.unknown(
+                operation: operation,
+                message: "Unsupported share enumeration level \(unsupportedLevel)"
             )
         }
         return state.shares
@@ -121,7 +138,7 @@ extension Bridge {
     ///
     /// Windows only returns the `.full` level to administrators and operators, so an access error is reported as the
     /// SMB status callers already handle.
-    static func shareEnumError(werror: Int32, operation: String) -> SMB.Error {
+    static func shareEnumError(werror: Int32, operation: String) -> SMBError {
         let message = String(format: "NetrShareEnum failed with WERROR 0x%08X", UInt32(bitPattern: werror))
         if werror == werrorAccessDenied {
             return .ntStatus(.accessDenied, posixCode: nil, operation: operation, message: message)

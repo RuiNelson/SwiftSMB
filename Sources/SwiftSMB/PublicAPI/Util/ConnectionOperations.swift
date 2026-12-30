@@ -18,14 +18,14 @@ struct SMBConnectionOperations: Sendable {
 
 /// Keeps an operation admitted until its entire async body and cleanup have completed.
 private final class SMBConnectionOperation: Sendable {
-    private let protectedConnection: Protected<SMB.Connection?>
+    private let protectedConnection: Protected<SMBClient?>
     private let tracksActivity: Bool
 
     var isActive: Bool {
         protectedConnection.current != nil
     }
 
-    init(connection: SMB.Connection, tracksActivity: Bool) {
+    init(connection: SMBClient, tracksActivity: Bool) {
         self.tracksActivity = tracksActivity
         protectedConnection = Protected(connection, label: "com.ruinelson.SwiftSMB.operation.connection")
     }
@@ -42,33 +42,37 @@ private final class SMBConnectionOperation: Sendable {
     }
 }
 
-extension SMB.Connection {
+extension SMBClient {
     @TaskLocal private static var operationScopes: [ObjectIdentifier: SMBConnectionOperation] = [:]
 
     /// Admits a complete operation, including calls it makes while graceful disconnection is draining.
     ///
     /// Admission and completion count as connection activity, which postpones the keep-alive. The keep-alive's own echo
     /// passes `trackingActivity: false`, so that it does not postpone itself.
-    nonisolated(nonsending) func withOperation<T: Sendable>(
+    ///
+    /// `package`, not public, for the modules of this package whose operations take several calls.
+    package nonisolated(nonsending) func withOperation<T: Sendable>(
         trackingActivity: Bool = true,
         _ body: () async throws -> T
     ) async throws -> T {
         let identity = ObjectIdentifier(self)
         let inheritedOperation = Self.operationScopes[identity]
-        let admission = protectedOperations.withLock { state -> Result<SMBConnectionOperation, SMB.Error> in
+        let admission = protectedOperations.withLock { state -> SMBConnectionOperation? in
             let isNested = inheritedOperation?.isActive == true
             guard state.phase != .closed,
                   state.phase == .accepting || isNested,
-                  isConnected else {
-                return .failure(SMB.Error.operationRequestedAfterConnectionClosed)
+                  !closed else {
+                return nil
             }
             state.activeCount += 1
             if trackingActivity {
                 state.lastActivity = DispatchTime.now().uptimeNanoseconds
             }
-            return .success(SMBConnectionOperation(connection: self, tracksActivity: trackingActivity))
+            return SMBConnectionOperation(connection: self, tracksActivity: trackingActivity)
         }
-        let operation = try admission.get()
+        guard let operation = admission else {
+            try smbMisuse(.clientUsedAfterClosing)
+        }
         defer { operation.finish() }
 
         var scopes = Self.operationScopes

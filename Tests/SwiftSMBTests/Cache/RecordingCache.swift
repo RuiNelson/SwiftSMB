@@ -3,11 +3,12 @@ import SwiftSMB
 import Testing
 
 /// A cache that records every call, and answers only with what a test gave it.
-actor RecordingCache: SMB.BlockLevelReadCache {
+actor RecordingCache: SMBBlockLevelReadCache {
     enum Event: Equatable, CustomStringConvertible {
-        case storeBlock(path: String, offset: UInt64, data: Data, source: SMB.CacheBlockSource)
-        case retrieveBlock(path: String, offset: UInt64, upTo: Int)
+        case storeBlock(path: String, offset: UInt64, data: Data, source: SMBCache.BlockSource)
+        case retrieveBlock(path: String, offset: FileOffset, upTo: FileSize)
         case storeStat(path: String, size: UInt64?)
+        case storeLinkTargetStat(path: String, size: UInt64)
         case storeDirectoryListing(path: String, names: Set<String>)
         case retrieveStat(path: String)
         case retrieveDirectoryListing(path: String)
@@ -33,7 +34,8 @@ actor RecordingCache: SMB.BlockLevelReadCache {
         var paths: [String] {
             switch self {
             case let .storeBlock(path, _, _, _), let .retrieveBlock(path, _, _), let .storeStat(path, _),
-                 let .storeDirectoryListing(path, _), let .retrieveStat(path), let .retrieveDirectoryListing(path),
+                 let .storeLinkTargetStat(path, _), let .storeDirectoryListing(path, _), let .retrieveStat(path),
+                 let .retrieveDirectoryListing(path),
                  let .didAppend(path, _), let .invalidate(path):
                 [path]
             case let .didRename(from, to):
@@ -49,6 +51,8 @@ actor RecordingCache: SMB.BlockLevelReadCache {
                 "retrieveBlock(\(path), \(offset), upTo: \(upTo))"
             case let .storeStat(path, size):
                 "storeStat(\(path), size: \(size.map(String.init) ?? "nil"))"
+            case let .storeLinkTargetStat(path, size):
+                "storeLinkTargetStat(\(path), size: \(size))"
             case let .storeDirectoryListing(path, names):
                 "storeDirectoryListing(\(path), \(names.sorted()))"
             case let .retrieveStat(path):
@@ -67,17 +71,17 @@ actor RecordingCache: SMB.BlockLevelReadCache {
 
     /// A call that carries a request identifier.
     enum RequestCall: Equatable {
-        case lookup(SMB.CacheRequestID)
-        case begin(SMB.CacheRequestID)
-        case store(SMB.CacheRequestID?)
-        case end(SMB.CacheRequestID)
+        case lookup(SMBCache.RequestID)
+        case begin(SMBCache.RequestID)
+        case store(SMBCache.RequestID?)
+        case end(SMBCache.RequestID)
     }
 
     private(set) var events: [Event] = []
     private(set) var requestCalls: [RequestCall] = []
     private var blocks: [String: (offset: UInt64, data: Data)] = [:]
-    private var stats: [String: SMB.CachedStat] = [:]
-    private var listings: [String: [SMB.DirectoryEntry]] = [:]
+    private var stats: [String: SMBCache.CachedStat] = [:]
+    private var listings: [String: [SMBDirectory.Entry]] = [:]
 
     /// Whether the next store is held on its way in, before it is recorded.
     private var holdsNextStore = false
@@ -91,11 +95,11 @@ actor RecordingCache: SMB.BlockLevelReadCache {
         blocks[path] = (offset, data)
     }
 
-    func answerStat(_ answer: SMB.CachedStat?, path: String) {
+    func answerStat(_ answer: SMBCache.CachedStat?, path: String) {
         stats[path] = answer
     }
 
-    func answerListing(_ entries: [SMB.DirectoryEntry]?, path: String) {
+    func answerListing(_ entries: [SMBDirectory.Entry]?, path: String) {
         listings[path] = entries
     }
 
@@ -142,8 +146,8 @@ actor RecordingCache: SMB.BlockLevelReadCache {
     /// What breaks the request contract in the calls so far: a store for a request without a lookup or after its end, a
     /// request ended twice or without a lookup, and requests never ended.
     func requestContractViolations() -> [String] {
-        var open = Set<SMB.CacheRequestID>()
-        var ended = Set<SMB.CacheRequestID>()
+        var open = Set<SMBCache.RequestID>()
+        var ended = Set<SMBCache.RequestID>()
         var violations: [String] = []
 
         for (index, call) in requestCalls.enumerated() {
@@ -177,21 +181,21 @@ actor RecordingCache: SMB.BlockLevelReadCache {
         return violations
     }
 
-    // MARK: SMB.BlockLevelReadCache
+    // MARK: SMBBlockLevelReadCache
 
     func storeBlock(
         _ data: Data,
         path: String,
         offset: UInt64,
-        source: SMB.CacheBlockSource,
-        request: SMB.CacheRequestID?
+        source: SMBCache.BlockSource,
+        request: SMBCache.RequestID?
     ) async {
         await holdIfAsked()
         events.append(.storeBlock(path: path, offset: offset, data: data, source: source))
         requestCalls.append(.store(request))
     }
 
-    func retrieveBlock(path: String, offset: UInt64, upTo: Int, request: SMB.CacheRequestID) -> Data? {
+    func retrieveBlock(path: String, offset: FileOffset, upTo: FileSize, request: SMBCache.RequestID) -> Data? {
         events.append(.retrieveBlock(path: path, offset: offset, upTo: upTo))
         requestCalls.append(.lookup(request))
         guard let block = blocks[path], block.offset == offset else {
@@ -200,34 +204,40 @@ actor RecordingCache: SMB.BlockLevelReadCache {
         return block.data
     }
 
-    func storeStat(_ result: SMB.Stat?, path: String, request: SMB.CacheRequestID) async {
+    func storeStat(_ result: SMBStat?, path: String, request: SMBCache.RequestID) async {
         await holdIfAsked()
         events.append(.storeStat(path: path, size: result?.size))
         requestCalls.append(.store(request))
     }
 
-    func storeDirectoryListing(_ entries: [SMB.DirectoryEntry], path: String, request: SMB.CacheRequestID) {
+    func storeLinkTargetStat(_ target: SMBStat, path: String, request: SMBCache.RequestID) async {
+        await holdIfAsked()
+        events.append(.storeLinkTargetStat(path: path, size: target.size))
+        requestCalls.append(.store(request))
+    }
+
+    func storeDirectoryListing(_ entries: [SMBDirectory.Entry], path: String, request: SMBCache.RequestID) {
         events.append(.storeDirectoryListing(path: path, names: Set(entries.map(\.name))))
         requestCalls.append(.store(request))
     }
 
-    func retrieveStat(path: String, request: SMB.CacheRequestID) -> SMB.CachedStat? {
+    func retrieveStat(path: String, request: SMBCache.RequestID) -> SMBCache.CachedStat? {
         events.append(.retrieveStat(path: path))
         requestCalls.append(.lookup(request))
         return stats[path]
     }
 
-    func retrieveDirectoryListing(path: String, request: SMB.CacheRequestID) -> [SMB.DirectoryEntry]? {
+    func retrieveDirectoryListing(path: String, request: SMBCache.RequestID) -> [SMBDirectory.Entry]? {
         events.append(.retrieveDirectoryListing(path: path))
         requestCalls.append(.lookup(request))
         return listings[path]
     }
 
-    func beginRequest(_ request: SMB.CacheRequestID) {
+    func beginRequest(_ request: SMBCache.RequestID) {
         requestCalls.append(.begin(request))
     }
 
-    func requestEnded(_ request: SMB.CacheRequestID) {
+    func requestEnded(_ request: SMBCache.RequestID) {
         requestCalls.append(.end(request))
     }
 
@@ -252,16 +262,16 @@ func cachePayload(byteCount: Int) -> Data {
 }
 
 /// Connects to the public test share.
-func connectForCacheTests() async throws -> SMB.Connection {
-    try await SMB.connect(server: SMB.Server(host: testServerHost), share: TestShare.public)
+func connectForCacheTests() async throws -> SMBClient {
+    try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
 }
 
 /// Runs `body` with a connection to the public share and a new directory in it, then removes the directory through a
 /// connection that uses no cache. `body` may disconnect or detach the connection it is given.
-func withCacheTestDirectory(_ body: (SMB.Connection, String) async throws -> Void) async throws {
+func withCacheTestDirectory(_ body: (SMBClient, String) async throws -> Void) async throws {
     let connection = try await connectForCacheTests()
     let directory = uniquePath("cache")
-    try await connection.makeDirectory(at: directory)
+    try await connection.createDirectory(path: directory)
 
     let result: Result<Void, any Error>
     do {
@@ -272,16 +282,16 @@ func withCacheTestDirectory(_ body: (SMB.Connection, String) async throws -> Voi
         result = .failure(error)
     }
 
-    try? await connection.disconnect()
+    try? await connection.close()
     let cleanup = try await connectForCacheTests()
-    try? await cleanup.removeItem(at: directory)
-    try? await cleanup.disconnect()
+    try? await cleanup.delete(path: directory)
+    try? await cleanup.close()
     try result.get()
 }
 
 /// Creates a file holding `contents`. Call it before attaching a cache, or the cache records the write.
-func makeRemoteFile(_ connection: SMB.Connection, path: String, contents: Data) async throws {
-    try await connection.dumpToFile(contents, to: path)
+func makeRemoteFile(_ connection: SMBClient, path: String, contents: Data) async throws {
+    try await connection.dumpToFile(contents, path: path)
 }
 
 /// The events recorded after the first one matching `isMarker`.

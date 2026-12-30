@@ -43,12 +43,12 @@ extension Bridge {
         context: Context,
         file: FileHandle,
         flags: LockFlags,
-        offset: UInt64 = 0,
-        length: UInt64 = UInt64.max,
+        offset: FileOffset = 0,
+        length: FileSize = .max,
         signal: CancellationSignal? = nil
     ) throws {
-        guard let fileIDPtr = try smb2_get_file_id(file.requireRaw(operation: .smb2Flock)) else {
-            throw SMB.Error.fromBridge(context, operation: "smb2_get_file_id")
+        guard let fileIDPtr = try smb2_get_file_id(file.requireRaw()) else {
+            throw SMBError.fromBridge(context, operation: "smb2_get_file_id")
         }
         let fileID = fileIDPtr.pointee
 
@@ -85,7 +85,7 @@ extension Bridge {
                     lockCallback,
                     callbackData
                 ) else {
-                    throw SMB.Error.fromBridge(context, operation: "smb2_cmd_lock_async")
+                    throw SMBError.fromBridge(context, operation: "smb2_cmd_lock_async")
                 }
 
                 guard let signal, flags.waitsForConflicts else {
@@ -99,6 +99,8 @@ extension Bridge {
                 pdu.pointee.timeout = 0
                 smb2_queue_pdu(context.raw, pdu)
                 isQueued = true
+                // libsmb2 frees a request that it could not seal, after calling its callback.
+                guard !state.isFinished else { return nil }
                 return RequestCancellation(
                     operation: "smb2_lock",
                     messageID: smb2_get_pdu_message_id(context.raw, pdu),
@@ -110,11 +112,11 @@ extension Bridge {
             try serviceUntilFinished(context: context, state: state, cancellation: cancellation)
 
             if let cancellation, cancellation.reason != nil,
-               UInt32(bitPattern: state.status) == SMB.SMBStatus.cancelled.rawValue {
+               UInt32(bitPattern: state.status) == SMBStatus.cancelled.rawValue {
                 throw cancellation.error(context: context)
             }
             if state.status != SMB2_STATUS_SUCCESS {
-                throw SMB.Error.fromBridge(context, operation: "smb2_lock", status: state.status)
+                throw SMBError.fromBridge(context, operation: "smb2_lock", status: state.status)
             }
         }
     }
@@ -122,13 +124,13 @@ extension Bridge {
     /// Locks an open file handle.
     ///
     /// Cancelling the task withdraws a blocking lock that is still waiting and throws `CancellationError`. Shutting the
-    /// connection down withdraws it too and throws ``SMB/Error/operationRequestedAfterConnectionClosed``.
+    /// connection down withdraws it too and throws ``SMBError/connectionClosed``.
     static func lock(
         context: Context,
         file: FileHandle,
         flags: LockFlags,
-        offset: UInt64 = 0,
-        length: UInt64 = UInt64.max
+        offset: FileOffset = 0,
+        length: FileSize = .max
     ) async throws {
         try await performCancellable(context: context) { signal in
             try _lock(context: context, file: file, flags: flags, offset: offset, length: length, signal: signal)
@@ -139,8 +141,8 @@ extension Bridge {
     static func unlock(
         context: Context,
         file: FileHandle,
-        offset: UInt64 = 0,
-        length: UInt64 = UInt64.max
+        offset: FileOffset = 0,
+        length: FileSize = .max
     ) async throws {
         try await lock(context: context, file: file, flags: .unlock, offset: offset, length: length)
     }

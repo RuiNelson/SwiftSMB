@@ -8,12 +8,12 @@ struct BridgeHandleRegressionTests {
     func negativeDirectoryPositionsRejected() async throws {
         try await withPublicShare { context in
             let directory = try await Bridge.openDir(context: context, path: "")
-            defer { try? await Bridge.closeDir(context: context, directory: directory) }
-            #expect(try await Bridge.tellDir(context: context, directory: directory) == 0)
-            await #expect(throws: SMB.Error.self) {
+            defer { await Bridge.closeDir(context: context, directory: directory) }
+            #expect(try directory.withState { $0.position } == 0)
+            await #expect(throws: SMBError.self) {
                 try await Bridge.seekDir(context: context, directory: directory, location: -1)
             }
-            #expect(try await Bridge.tellDir(context: context, directory: directory) == 0)
+            #expect(try directory.withState { $0.position } == 0)
         }
     }
 
@@ -71,26 +71,26 @@ struct BridgeHandleRegressionTests {
         }
     }
 
-    @Test("failed relative seek preserves the current offset")
+    @Test("failed seek preserves the current offset")
     func failedSeekPreservesOffset() async throws {
         try await withPublicShare { context in
             let file = try await Bridge.open(context: context, path: TestContent.helloPath)
             defer { try? await Bridge.close(context: context, file: file) }
-            await #expect(throws: SMB.Error.self) {
-                try await Bridge.seek(context: context, file: file, offset: -1, whence: SEEK_CUR)
+            await #expect(throws: SMBError.self) {
+                try await Bridge.seek(context: context, file: file, offset: .max, whence: SEEK_CUR)
             }
             #expect(try await Bridge.seek(context: context, file: file, offset: 0, whence: SEEK_CUR) == 0)
             #expect(try await Bridge.read(context: context, file: file, count: 1) == Data([TestContent.helloBytes[0]]))
-            await #expect(throws: SMB.Error.self) {
-                try await Bridge.seek(context: context, file: file, offset: -100, whence: SEEK_END)
+            await #expect(throws: SMBError.self) {
+                try await Bridge.seek(context: context, file: file, offset: .max, whence: SEEK_END)
             }
             #expect(try await Bridge.seek(context: context, file: file, offset: 0, whence: SEEK_CUR) == 1)
-            _ = try await Bridge.seek(context: context, file: file, offset: Int64.max, whence: SEEK_SET)
-            await #expect(throws: SMB.Error.self) {
+            _ = try await Bridge.seek(context: context, file: file, offset: FileOffset(Int64.max), whence: SEEK_SET)
+            await #expect(throws: SMBError.self) {
                 try await Bridge.seek(context: context, file: file, offset: 1, whence: SEEK_CUR)
             }
             #expect(try await Bridge
-                .seek(context: context, file: file, offset: 0, whence: SEEK_CUR) == UInt64(Int64.max))
+                .seek(context: context, file: file, offset: 0, whence: SEEK_CUR) == FileOffset(Int64.max))
         }
     }
 
@@ -106,7 +106,7 @@ struct BridgeHandleRegressionTests {
             )
             try await Bridge.close(context: context, file: file)
             try await Bridge.setStats(context: context, path: path, lastWriteTime: Date(timeIntervalSince1970: 0))
-            #expect(try await Bridge.fileStatistics(context: context, path: path).modificationTime == 0)
+            #expect(try await Bridge.fileStatistics(context: context, path: path).modificationTime.seconds == 0)
         }
     }
 }

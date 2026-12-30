@@ -38,4 +38,6 @@
     echo "  smb2://localhost/private  - auth required (smbuser:smbpass123)"
     echo "  smb2://localhost/readonly - guest access, read-only"
     echo "  smb2://localhost/hidden\$  - hidden, auth required (smbadmin:smbadmin123)"
+    echo "  smb2://localhost/windows  - auth required (smbuser:smbpass123), with access-control lists, streams, snapshots"
+    echo "  smb2://localhost/links    - auth required (smbuser:smbpass123), leaves symbolic links to the client"
 )

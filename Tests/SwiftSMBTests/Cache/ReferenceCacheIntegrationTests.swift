@@ -2,7 +2,7 @@
 import Foundation
 import Testing
 
-/// The checks ``SMB/ReferenceCache`` makes through its control connection, against the test server.
+/// The checks ``SMBReferenceCache`` makes through its control connection, against the test server.
 ///
 /// The cache is fed directly, the way a connection reports to it, so that these tests depend on nothing but the cache
 /// and the server.
@@ -15,10 +15,10 @@ struct ReferenceCacheIntegrationTests {
     func statOnServerNoticesARewrite() async throws {
         try await withReferenceCacheDirectory { connection, directory in
             let path = "\(directory)/file.bin"
-            try await connection.dumpToFile(Self.payload, to: path)
+            try await connection.dumpToFile(Self.payload, path: path)
 
             let control = try await connection.fork()
-            let cache = SMB.ReferenceCache(
+            let cache = SMBReferenceCache(
                 controlConnection: control,
                 configuration: .init(trustPolicy: .statOnServer, revalidationInterval: 0)
             )
@@ -31,14 +31,13 @@ struct ReferenceCacheIntegrationTests {
             let writer = try await connection.fork()
             var changed = Self.payload
             changed[20000] ^= 0xFF
-            try await writer.dumpToFile(changed, to: path, options: [])
-            try await writer.disconnect()
+            try await writer.dumpToFile(changed, path: path, flags: [.write])
+            try await writer.close()
 
             #expect(await retrieve(cache, path: path) == nil)
             #expect(await cache.cachedRanges(path: path) == [])
 
-            await cache.close()
-            try await control.disconnect()
+            try await control.close()
         }
     }
 
@@ -46,21 +45,20 @@ struct ReferenceCacheIntegrationTests {
     func statOnServerNoticesADelete() async throws {
         try await withReferenceCacheDirectory { connection, directory in
             let path = "\(directory)/file.bin"
-            try await connection.dumpToFile(Self.payload, to: path)
+            try await connection.dumpToFile(Self.payload, path: path)
 
             let control = try await connection.fork()
-            let cache = SMB.ReferenceCache(
+            let cache = SMBReferenceCache(
                 controlConnection: control,
                 configuration: .init(trustPolicy: .statOnServer, revalidationInterval: 0)
             )
             try await feed(cache, from: connection, path: path)
             #expect(await retrieve(cache, path: path) == Self.payload)
 
-            try await connection.removeItem(at: path)
+            try await connection.delete(path: path)
             #expect(await retrieve(cache, path: path) == nil)
 
-            await cache.close()
-            try await control.disconnect()
+            try await control.close()
         }
     }
 
@@ -68,10 +66,10 @@ struct ReferenceCacheIntegrationTests {
     func sampleBlocksNoticesARewrite() async throws {
         try await withReferenceCacheDirectory { connection, directory in
             let path = "\(directory)/file.bin"
-            try await connection.dumpToFile(Self.payload, to: path)
+            try await connection.dumpToFile(Self.payload, path: path)
 
             let control = try await connection.fork()
-            let cache = SMB.ReferenceCache(
+            let cache = SMBReferenceCache(
                 controlConnection: control,
                 configuration: .init(trustPolicy: .sampleBlocks(count: 3), revalidationInterval: 0)
             )
@@ -81,13 +79,12 @@ struct ReferenceCacheIntegrationTests {
             let writer = try await connection.fork()
             var changed = Self.payload
             changed[100] ^= 0xFF
-            try await writer.dumpToFile(changed, to: path, options: [])
-            try await writer.disconnect()
+            try await writer.dumpToFile(changed, path: path, flags: [.write])
+            try await writer.close()
 
             #expect(await retrieve(cache, path: path) == nil)
 
-            await cache.close()
-            try await control.disconnect()
+            try await control.close()
         }
     }
 
@@ -95,10 +92,10 @@ struct ReferenceCacheIntegrationTests {
     func sampleBlocksComparesBytes() async throws {
         try await withReferenceCacheDirectory { connection, directory in
             let path = "\(directory)/file.bin"
-            try await connection.dumpToFile(Self.payload, to: path)
+            try await connection.dumpToFile(Self.payload, path: path)
 
             let control = try await connection.fork()
-            let cache = SMB.ReferenceCache(
+            let cache = SMBReferenceCache(
                 controlConnection: control,
                 configuration: .init(trustPolicy: .sampleBlocks(count: 1), revalidationInterval: 0)
             )
@@ -115,34 +112,56 @@ struct ReferenceCacheIntegrationTests {
             #expect(await retrieve(cache, path: path, upTo: 100) == nil)
             #expect(await cache.cachedRanges(path: path) == [])
 
-            await cache.close()
-            try await control.disconnect()
+            try await control.close()
         }
     }
 
-    @Test("closing the cache leaves the control connection open, and checks fail from then on")
-    func closeLeavesTheControlConnectionOpen() async throws {
+    @Test("checks fail once the control connection closes, and drop the bytes they were about")
+    func checksFailWithoutTheControlConnection() async throws {
         try await withReferenceCacheDirectory { connection, directory in
             let path = "\(directory)/file.bin"
-            try await connection.dumpToFile(Self.payload, to: path)
+            try await connection.dumpToFile(Self.payload, path: path)
 
             let control = try await connection.fork()
-            let cache = SMB.ReferenceCache(
+            let cache = SMBReferenceCache(
                 controlConnection: control,
                 configuration: .init(trustPolicy: .statOnServer, revalidationInterval: 0)
             )
             try await feed(cache, from: connection, path: path)
+
+            // Dropping everything leaves the control connection open, and the cache working.
+            await cache.removeAll()
+            #expect(await retrieve(cache, path: path) == nil)
+            #expect(!control.closed)
+            try await feed(cache, from: connection, path: path)
             #expect(await retrieve(cache, path: path) == Self.payload)
 
-            await cache.close()
-            #expect(control.isConnected)
-            #expect(try await control.stat(at: path).size == UInt64(Self.payload.count))
-
             // Still attached somewhere, the cache stores, but cannot vouch for what it stores.
-            try await feed(cache, from: connection, path: path)
+            try await control.close()
             #expect(await retrieve(cache, path: path) == nil)
+            #expect(await cache.cachedRanges(path: path) == [])
+        }
+    }
 
-            try await control.disconnect()
+    @Test("releasing the cache leaves its control connection open for the caller to close")
+    func releaseLeavesTheControlConnectionOpen() async throws {
+        try await withReferenceCacheDirectory { connection, directory in
+            let path = "\(directory)/file.bin"
+            try await connection.dumpToFile(Self.payload, path: path)
+
+            let control = try await connection.fork()
+            do {
+                let cache = SMBReferenceCache(
+                    controlConnection: control,
+                    configuration: .init(trustPolicy: .statOnServer, revalidationInterval: 0)
+                )
+                try await feed(cache, from: connection, path: path)
+                #expect(await retrieve(cache, path: path) == Self.payload)
+            }
+
+            #expect(!control.closed)
+            #expect(try await control.stat(path: path)?.size == UInt64(Self.payload.count))
+            try await control.close()
         }
     }
 }
@@ -152,14 +171,14 @@ struct ReferenceCacheIntegrationTests {
 /// Hands `cache` a stat of `path` and its contents, the way a connection that opened and read it does. `bytes` stand in
 /// for the contents when given.
 private func feed(
-    _ cache: SMB.ReferenceCache,
-    from connection: SMB.Connection,
+    _ cache: SMBReferenceCache,
+    from connection: SMBClient,
     path: String,
     bytes: Data? = nil
 ) async throws {
-    let statRequest = SMB.CacheRequestID()
+    let statRequest = SMBCache.RequestID()
     _ = await cache.retrieveStat(path: path, request: statRequest)
-    let stat = try await connection.stat(at: path)
+    let stat = try await connection.stat(path: path)
     await cache.storeStat(stat, path: path, request: statRequest)
     await cache.requestEnded(statRequest)
 
@@ -167,27 +186,27 @@ private func feed(
         bytes
     }
     else {
-        try await connection.loadFile(at: path)
+        try await connection.loadFile(path: path)
     }
-    let readRequest = SMB.CacheRequestID()
-    _ = await cache.retrieveBlock(path: path, offset: 0, upTo: contents.count, request: readRequest)
+    let readRequest = SMBCache.RequestID()
+    _ = await cache.retrieveBlock(path: path, offset: 0, upTo: FileSize(contents.count), request: readRequest)
     await cache.storeBlock(contents, path: path, offset: 0, source: .download, request: readRequest)
     await cache.requestEnded(readRequest)
 }
 
 /// Asks `cache` for the bytes of `path` from its start, ending the request at once.
-private func retrieve(_ cache: SMB.ReferenceCache, path: String, upTo: Int = 1 << 20) async -> Data? {
-    let request = SMB.CacheRequestID()
+private func retrieve(_ cache: SMBReferenceCache, path: String, upTo: FileSize = 1 << 20) async -> Data? {
+    let request = SMBCache.RequestID()
     let data = await cache.retrieveBlock(path: path, offset: 0, upTo: upTo, request: request)
     await cache.requestEnded(request)
     return data
 }
 
 /// Runs `body` with a connection to the public share and a new directory in it, then removes the directory.
-private func withReferenceCacheDirectory(_ body: (SMB.Connection, String) async throws -> Void) async throws {
-    let connection = try await SMB.connect(server: SMB.Server(host: testServerHost), share: TestShare.public)
+private func withReferenceCacheDirectory(_ body: (SMBClient, String) async throws -> Void) async throws {
+    let connection = try await SMBClient(SMBLocation(host: testServerHost), share: TestShare.public)
     let directory = uniquePath("reference_cache")
-    try await connection.makeDirectory(at: directory)
+    try await connection.createDirectory(path: directory)
 
     let result: Result<Void, any Error>
     do {
@@ -198,7 +217,7 @@ private func withReferenceCacheDirectory(_ body: (SMB.Connection, String) async 
         result = .failure(error)
     }
 
-    try? await connection.removeItem(at: directory)
-    try? await connection.disconnect()
+    try? await connection.delete(path: directory)
+    try? await connection.close()
     try result.get()
 }

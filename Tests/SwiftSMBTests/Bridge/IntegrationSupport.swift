@@ -1,5 +1,7 @@
 @testable import SwiftSMB
 import Foundation
+import SMB2
+import SMB2.Raw
 import Testing
 
 // MARK: - Server configuration
@@ -11,6 +13,21 @@ enum TestShare {
     static let `private` = "private"
     static let readonly = "readonly"
     static let hidden = "hidden$"
+    /// Keeps Windows access-control lists, named streams, and previous versions.
+    static let windows = "windows"
+    /// Leaves symbolic links to the client, as a Windows server does.
+    static let links = "links"
+}
+
+/// A directory of the `windows` share that takes several requests to list.
+enum ManyEntries {
+    static let path = "Many"
+    static let count = 12000
+
+    /// The name of an entry, from 1 to ``count``.
+    static func name(_ index: Int) -> String {
+        "entry-\(String(repeating: "0", count: 5 - String(index).count))\(index) with a name that takes some room.txt"
+    }
 }
 
 enum TestCredentials {
@@ -64,7 +81,10 @@ private func withShare<T>(
     }
     try await Bridge.connectShare(context: ctx, server: testServerHost, share: shareName)
     defer {
-        try? await Bridge.disconnectShare(context: ctx)
+        // The test may have shut the context down itself.
+        await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+            try? await Bridge.disconnectShare(context: ctx)
+        }
         await Bridge.destroyContext(context: ctx)
     }
     return try await body(ctx)
@@ -85,6 +105,15 @@ func withReadonlyShare<T>(_ body: (Bridge.Context) async throws -> T) async thro
     try await withShare(TestShare.readonly, body: body)
 }
 
+/// Connects to the share that keeps what a Windows server does, or to `share`.
+func windowsShareConnection(share: String = TestShare.windows) async throws -> SMBClient {
+    try await SMBClient(
+        SMBLocation(host: testServerHost),
+        share: share,
+        credentials: SMBCredentials(user: TestCredentials.user, password: TestCredentials.password)
+    )
+}
+
 // MARK: - Directory helpers
 
 func allEntries(context: Bridge.Context, directory: Bridge.DirectoryHandle) async throws -> [Bridge.DirectoryEntry] {
@@ -97,7 +126,7 @@ func allEntries(context: Bridge.Context, directory: Bridge.DirectoryHandle) asyn
 
 func listDirectory(context: Bridge.Context, path: String) async throws -> [Bridge.DirectoryEntry] {
     let dir = try await Bridge.openDir(context: context, path: path)
-    defer { try? await Bridge.closeDir(context: context, directory: dir) }
+    defer { await Bridge.closeDir(context: context, directory: dir) }
     return try await allEntries(context: context, directory: dir)
 }
 
@@ -146,7 +175,7 @@ func writeAllBytesChunked(context: Bridge.Context, file: Bridge.FileHandle, data
         let chunk = Array(data[offset ..< min(offset + chunkSize, data.count)])
         let n = try await writeAllBytesAt(context: context, file: file, data: chunk, offset: UInt64(offset))
         guard n > 0 else {
-            throw SMB.Error.unknown(
+            throw SMBError.unknown(
                 operation: "smb2_write",
                 message: "Write made no progress before all test data was written"
             )
@@ -160,4 +189,40 @@ func writeAllBytesChunked(context: Bridge.Context, file: Bridge.FileHandle, data
 
 func uniquePath(_ prefix: String = "test") -> String {
     "\(prefix)_\(String(UInt64.random(in: .min ... .max), radix: 16, uppercase: true).prefix(8))"
+}
+
+// MARK: - Files held open
+
+private final class HeldOpen: Bridge.PendingOperationState {
+    var status: Int32 = 0
+    var isFinished = false
+}
+
+/// Runs `body` while another connection has `path` open for reading, with every kind of sharing, which SwiftSMB's
+/// own files never allow. Closing the connection closes the file.
+func withFileHeldOpen(at path: String, _ body: () async throws -> Void) async throws {
+    try await withPublicShare { context in
+        try await Bridge.perform(context: context) {
+            let state = HeldOpen()
+            let callbackData = Unmanaged.passRetained(state).toOpaque()
+            defer { Bridge.releaseWhenFinished(state, callbackData) }
+
+            var request = smb2_create_request()
+            request.impersonation_level = UInt32(SMB2_IMPERSONATION_IMPERSONATION)
+            request.desired_access = UInt32(SMB2_FILE_READ_DATA)
+            request.share_access = UInt32(SMB2_FILE_SHARE_READ | SMB2_FILE_SHARE_WRITE | SMB2_FILE_SHARE_DELETE)
+            request.create_disposition = UInt32(SMB2_FILE_OPEN)
+            let pdu = path.withCString { name in
+                request.name = name
+                return smb2_cmd_create_async(context.raw, &request, { _, status, _, callbackData in
+                    guard let callbackData else { return }
+                    Unmanaged<HeldOpen>.fromOpaque(callbackData).takeUnretainedValue().finish(status)
+                }, callbackData)
+            }
+            smb2_queue_pdu(context.raw, pdu)
+            try Bridge.serviceUntilFinished(context: context, state: state)
+            #expect(state.status == 0)
+        }
+        try await body()
+    }
 }

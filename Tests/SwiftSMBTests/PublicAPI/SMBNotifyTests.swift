@@ -3,11 +3,9 @@ import SwiftSMB
 import Testing
 
 struct SMBNotifyPublicAPITests {
-    @Test("notify options and filters compose") func notifyOptionsAndFiltersCompose() {
-        let options: SMB.NotifyOptions = [.recursive]
-        let filter: SMB.NotifyFilter = [.fileName, .directoryName, .lastWrite]
+    @Test("notify filters compose") func notifyFiltersCompose() {
+        let filter: SMBNotifyWatcher.Filter = [.fileName, .directoryName, .lastWrite]
 
-        #expect(options.contains(.recursive))
         #expect(filter.contains(.fileName))
         #expect(filter.contains(.directoryName))
         #expect(filter.contains(.lastWrite))
@@ -15,7 +13,7 @@ struct SMBNotifyPublicAPITests {
     }
 
     @Test("notify change exposes action and name") func notifyChangeExposesActionAndName() {
-        let change = SMB.NotifyChange(action: .added, name: "new.txt")
+        let change = SMBNotifyWatcher.Change(action: .added, name: "new.txt")
 
         #expect(change.action == .added)
         #expect(change.name == "new.txt")
@@ -28,18 +26,18 @@ struct SMBNotifyIntegrationTests {
     func watchDirectoryReportsFileChanges() async throws {
         let watcherConnection = try await publicNotifyConnection()
         let writerConnection = try await publicNotifyConnection()
-        defer { try? await watcherConnection.disconnect() }
-        defer { try? await writerConnection.disconnect() }
+        defer { try? await watcherConnection.close() }
+        defer { try? await writerConnection.close() }
 
         let root = uniquePath("notify")
         let file = root + "/created.txt"
-        try await writerConnection.makeDirectory(at: root)
-        defer { try? await writerConnection.removeItem(at: root) }
+        try await writerConnection.createDirectory(path: root)
+        defer { try? await writerConnection.delete(path: root) }
 
-        let watcher = try await watcherConnection.watchDirectory(at: root, filter: [.fileName, .lastWrite])
+        let watcher = try await watcherConnection.watchDirectory(path: root, filter: [.fileName, .lastWrite])
         defer { watcher.cancel() }
 
-        try await writerConnection.dumpToFile(Data("hello".utf8), to: file)
+        try await writerConnection.dumpToFile(Data("hello".utf8), path: file)
 
         let changes = try await firstBatch(from: watcher)
         #expect(changes?.contains { $0.name.hasSuffix("created.txt") } == true)
@@ -48,13 +46,13 @@ struct SMBNotifyIntegrationTests {
     @Test("watchDirectory cancellation ends iteration normally")
     func watchDirectoryCancellationEndsIterationNormally() async throws {
         let connection = try await publicNotifyConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
 
         let root = uniquePath("notify-cancel")
-        try await connection.makeDirectory(at: root)
-        defer { try? await connection.removeItem(at: root) }
+        try await connection.createDirectory(path: root)
+        defer { try? await connection.delete(path: root) }
 
-        let watcher = try await connection.watchDirectory(at: root)
+        let watcher = try await connection.watchDirectory(path: root)
         let iteration = Task {
             var batches = 0
             for try await _ in watcher {
@@ -70,13 +68,13 @@ struct SMBNotifyIntegrationTests {
     @Test("cancelling the iterating task cancels the watcher")
     func cancellingIteratingTaskCancelsWatcher() async throws {
         let connection = try await publicNotifyConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
 
         let root = uniquePath("notify-task-cancel")
-        try await connection.makeDirectory(at: root)
-        defer { try? await connection.removeItem(at: root) }
+        try await connection.createDirectory(path: root)
+        defer { try? await connection.delete(path: root) }
 
-        let watcher = try await connection.watchDirectory(at: root)
+        let watcher = try await connection.watchDirectory(path: root)
         let iteration = Task {
             for try await _ in watcher {
             }
@@ -89,38 +87,38 @@ struct SMBNotifyIntegrationTests {
     @Test("disconnect ends watcher iteration normally")
     func disconnectEndsWatcherIterationNormally() async throws {
         let setupConnection = try await publicNotifyConnection()
-        defer { try? await setupConnection.disconnect() }
+        defer { try? await setupConnection.close() }
 
         let root = uniquePath("notify-disconnect")
-        try await setupConnection.makeDirectory(at: root)
-        defer { try? await setupConnection.removeItem(at: root) }
+        try await setupConnection.createDirectory(path: root)
+        defer { try? await setupConnection.delete(path: root) }
 
         let connection = try await publicNotifyConnection()
-        let watcher = try await connection.watchDirectory(at: root)
+        let watcher = try await connection.watchDirectory(path: root)
         let iteration = Task {
             for try await _ in watcher {
             }
         }
 
-        try await connection.disconnect()
+        try await connection.close()
         try await withTimeout(seconds: 5) { try await iteration.value }
     }
 
     @Test("an idle watcher does not delay other operations on its connection")
     func idleWatcherDoesNotDelayOtherOperations() async throws {
         let connection = try await publicNotifyConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
 
         let root = uniquePath("notify-idle")
-        try await connection.makeDirectory(at: root)
-        defer { try? await connection.removeItem(at: root) }
+        try await connection.createDirectory(path: root)
+        defer { try? await connection.delete(path: root) }
 
-        let watcher = try await connection.watchDirectory(at: root)
+        let watcher = try await connection.watchDirectory(path: root)
         defer { watcher.cancel() }
 
         let start = Date()
         for _ in 0 ..< 40 {
-            try await connection.echo()
+            _ = try await connection.latency
         }
         // Holding the queue in a 50 ms poll made each request wait behind the watcher (about 2 seconds here).
         #expect(Date().timeIntervalSince(start) < 1.0)
@@ -131,21 +129,21 @@ struct SMBNotifyIntegrationTests {
         // Set the timeout after connecting: libsmb2 checks the connect deadline against whole wall-clock seconds, so a
         // 1-second connection window can expire almost immediately.
         let watcherConnection = try await publicNotifyConnection()
-        try await watcherConnection.setTimeout(1)
+        watcherConnection.timeout = 1
         let writerConnection = try await publicNotifyConnection()
-        defer { try? await watcherConnection.disconnect() }
-        defer { try? await writerConnection.disconnect() }
+        defer { try? await watcherConnection.close() }
+        defer { try? await writerConnection.close() }
 
         let root = uniquePath("notify-timeout")
-        try await writerConnection.makeDirectory(at: root)
-        defer { try? await writerConnection.removeItem(at: root) }
+        try await writerConnection.createDirectory(path: root)
+        defer { try? await writerConnection.delete(path: root) }
 
-        let watcher = try await watcherConnection.watchDirectory(at: root, filter: [.fileName])
+        let watcher = try await watcherConnection.watchDirectory(path: root, filter: [.fileName])
         defer { watcher.cancel() }
 
         // Stay idle past the 1-second command timeout; the pending notify request used to fail with STATUS_IO_TIMEOUT.
         try await Task.sleep(nanoseconds: 2_500_000_000)
-        try await writerConnection.dumpToFile(Data("late".utf8), to: root + "/late.txt")
+        try await writerConnection.dumpToFile(Data("late".utf8), path: root + "/late.txt")
 
         let changes = try await firstBatch(from: watcher)
         #expect(changes?.contains { $0.name.hasSuffix("late.txt") } == true)
@@ -154,40 +152,40 @@ struct SMBNotifyIntegrationTests {
     @Test("a connection keeps working after its watcher is cancelled")
     func connectionKeepsWorkingAfterWatcherCancellation() async throws {
         let connection = try await publicNotifyConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
 
         let root = uniquePath("notify-reuse")
-        try await connection.makeDirectory(at: root)
-        defer { try? await connection.removeItem(at: root) }
+        try await connection.createDirectory(path: root)
+        defer { try? await connection.delete(path: root) }
 
         for index in 0 ..< 5 {
-            let watcher = try await connection.watchDirectory(at: root)
+            let watcher = try await connection.watchDirectory(path: root)
             let iteration = Task {
                 for try await _ in watcher {
                 }
             }
-            try await connection.dumpToFile(Data("\(index)".utf8), to: root + "/file-\(index).txt")
+            try await connection.dumpToFile(Data("\(index)".utf8), path: root + "/file-\(index).txt")
             watcher.cancel()
             try await withTimeout(seconds: 5) { try await iteration.value }
         }
 
         // The cancelled requests complete when their directory handles close; their replies must not disturb later
         // operations.
-        #expect(try await connection.listDirectory(at: root).count(where: { $0.name.hasPrefix("file-") }) == 5)
+        #expect(try await connection.listDirectory(path: root).count(where: { $0.name.hasPrefix("file-") }) == 5)
     }
 
     @Test("an active watcher does not retain its connection after setup completes")
     func releasingConnectionWithActiveWatcherEndsIteration() async throws {
         let setupConnection = try await publicNotifyConnection()
-        defer { try? await setupConnection.disconnect() }
+        defer { try? await setupConnection.close() }
 
         let root = uniquePath("notify-release")
-        try await setupConnection.makeDirectory(at: root)
-        defer { try? await setupConnection.removeItem(at: root) }
+        try await setupConnection.createDirectory(path: root)
+        defer { try? await setupConnection.delete(path: root) }
 
-        var connection: SMB.Connection? = try await publicNotifyConnection()
+        var connection: SMBClient? = try await publicNotifyConnection()
         weak let observedConnection = connection
-        let watcher = try await connection!.watchDirectory(at: root)
+        let watcher = try await connection!.watchDirectory(path: root)
         let iteration = Task {
             for try await _ in watcher {
             }
@@ -202,16 +200,16 @@ struct SMBNotifyIntegrationTests {
 }
 
 /// Returns the first change batch reported by `watcher`, or `nil` if the watcher stops first.
-private func firstBatch(from watcher: SMB.NotifyWatcher) async throws -> [SMB.NotifyChange]? {
+private func firstBatch(from watcher: SMBNotifyWatcher) async throws -> [SMBNotifyWatcher.Change]? {
     try await withTimeout(seconds: 5) {
         var iterator = watcher.makeAsyncIterator()
         return try await iterator.next()
     }
 }
 
-private func publicNotifyConnection() async throws -> SMB.Connection {
-    try await SMB.connect(
-        server: SMB.Server(host: testServerHost),
+private func publicNotifyConnection() async throws -> SMBClient {
+    try await SMBClient(
+        SMBLocation(host: testServerHost),
         share: TestShare.public
     )
 }

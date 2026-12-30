@@ -101,12 +101,12 @@ extension Bridge {
             case .taskCancelled:
                 CancellationError()
             case .connectionClosing:
-                SMB.Error.operationRequestedAfterConnectionClosed
+                SMBError.connectionClosed
             case .timedOut, nil:
-                SMB.Error.fromBridge(
+                SMBError.fromBridge(
                     context,
                     operation: operation,
-                    status: Int32(bitPattern: SMB.SMBStatus.ioTimeout.rawValue)
+                    status: Int32(bitPattern: SMBStatus.ioTimeout.rawValue)
                 )
             }
         }

@@ -7,8 +7,8 @@ struct CookbookFilePropertiesTests {
     @Test("attributes compiles and runs")
     func attributes() async throws {
         let connection = try await cookbookConnection()
-        defer { try? await connection.disconnect() }
-        let attrs = try await connection.attributes(at: "report.pdf")
+        defer { try? await connection.close() }
+        let attrs = try await connection.attributes(path: "report.pdf")
         if attrs.contains(.hidden) {
             _ = "File is hidden"
         }
@@ -23,17 +23,17 @@ struct CookbookFilePropertiesTests {
     @Test("changeAttributes compiles and runs")
     func changeAttributes() async throws {
         let connection = try await cookbookConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
         let remote = uniquePath("cookbook-attrs") + ".pdf"
-        defer { try? await connection.removeFile(at: remote) }
-        try await connection.dumpToFile(Data("x".utf8), to: remote)
-        try await connection.changeAttributes(at: remote) { attrs in
+        defer { try? await connection.deleteFile(path: remote) }
+        try await connection.dumpToFile(Data("x".utf8), path: remote)
+        try await connection.changeAttributes(path: remote) { attrs in
             attrs.union([.hidden, .readOnly])
         }
-        try await connection.changeAttributes(at: remote) { attrs in
+        try await connection.changeAttributes(path: remote) { attrs in
             attrs.subtracting(.hidden)
         }
-        try await connection.changeAttributes(at: remote) { attrs in
+        try await connection.changeAttributes(path: remote) { attrs in
             attrs.symmetricDifference(.archive)
         }
     }
@@ -41,29 +41,22 @@ struct CookbookFilePropertiesTests {
     @Test("changeDate compiles and runs")
     func changeDate() async throws {
         let connection = try await cookbookConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
         let remote = uniquePath("cookbook-dates") + ".pdf"
-        defer { try? await connection.removeFile(at: remote) }
-        try await connection.dumpToFile(Data("x".utf8), to: remote)
+        defer { try? await connection.deleteFile(path: remote) }
+        try await connection.dumpToFile(Data("x".utf8), path: remote)
         let now = Date()
-        try await connection.changeDate(at: remote, write: now)
+        try await connection.changeDate(path: remote, modification: now)
         try await connection.changeDate(
-            at: remote,
+            path: remote,
             creation: now,
             access: now
         )
         try await connection.changeDate(
-            at: remote,
+            path: remote,
             creation: now,
+            modification: now,
             change: now,
-            write: now,
-            access: now
-        )
-        try await connection.changeDate(
-            at: remote,
-            creation: now,
-            change: now,
-            write: now,
             access: now
         )
     }
@@ -71,9 +64,9 @@ struct CookbookFilePropertiesTests {
     @Test("read timestamps via stat compiles and runs")
     func readTimestampsViaStat() async throws {
         let connection = try await cookbookConnection()
-        defer { try? await connection.disconnect() }
-        let info = try await connection.stat(at: "report.pdf")
-        _ = info.birthTime
+        defer { try? await connection.close() }
+        let info = try #require(try await connection.stat(path: "report.pdf"))
+        _ = info.creationTime
         _ = info.modificationTime
         _ = info.accessTime
         _ = info.changeTime
@@ -82,34 +75,34 @@ struct CookbookFilePropertiesTests {
     @Test("statFilesystem properties compiles and runs")
     func statFilesystemProperties() async throws {
         let connection = try await cookbookConnection()
-        defer { try? await connection.disconnect() }
-        let fs = try await connection.statFilesystem()
-        _ = UInt64(fs.blockSize) * fs.blocks
+        defer { try? await connection.close() }
+        let fs = try await connection.filesystemStat()
+        _ = fs.totalBytes
         _ = fs.freeBytes
         _ = fs.availableBytes
-        _ = fs.maximumNameLength
+        #expect(fs.maximumNameLength == 255)
     }
 
     @Test("truncateFile by path compiles and runs")
     func truncateFileByPath() async throws {
         let connection = try await cookbookConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
         let remote = uniquePath("cookbook-truncate-prop") + ".log"
-        defer { try? await connection.removeFile(at: remote) }
-        try await connection.dumpToFile(Data("app log".utf8), to: remote)
-        try await connection.truncateFile(at: remote, toLength: 0)
-        try await connection.truncateFile(at: remote, toLength: 1024)
+        defer { try? await connection.deleteFile(path: remote) }
+        try await connection.dumpToFile(Data("app log".utf8), path: remote)
+        try await connection.truncateFile(path: remote, toSize: 0)
+        try await connection.truncateFile(path: remote, toSize: 1024)
     }
 
     @Test("truncate via handle compiles and runs")
     func truncateViaHandle() async throws {
         let connection = try await cookbookConnection()
-        defer { try? await connection.disconnect() }
+        defer { try? await connection.close() }
         let remote = uniquePath("cookbook-truncate-handle") + ".bin"
-        defer { try? await connection.removeFile(at: remote) }
-        try await connection.dumpToFile(Data("1234567890".utf8), to: remote)
-        let file = try await connection.openFile(at: remote, accessMode: .readWrite)
+        defer { try? await connection.deleteFile(path: remote) }
+        try await connection.dumpToFile(Data("1234567890".utf8), path: remote)
+        let file = try await connection.openFile([.read, .write], path: remote)
         defer { try? await file.close() }
-        try await file.truncate(toLength: 1024)
+        try await file.truncate(toSize: 1024)
     }
 }

@@ -2,12 +2,12 @@
 import Foundation
 import Testing
 
-private let allScans: [SMB.FileCompareScan] = [.startToEnd, .endToStart, .bisection]
+private let allScans: [SMBClient.FileCompareScan] = [.startToEnd, .endToStart, .bisection]
 
 @Suite("CompareFiles: block order")
 struct FileCompareBlockOrderTests {
     @Test("every scan visits each block exactly once", arguments: allScans)
-    func everyScanIsAPermutation(scan: SMB.FileCompareScan) {
+    func everyScanIsAPermutation(scan: SMBClient.FileCompareScan) {
         for count in UInt64(0) ... 300 {
             let order = Array(FileCompareBlockOrder(blockCount: count, scan: scan))
             #expect(order.count == Int(count))
@@ -22,21 +22,12 @@ struct FileCompareBlockOrderTests {
     }
 
     @Test("an exhausted order keeps returning nil", arguments: allScans)
-    func exhaustedOrderStaysExhausted(scan: SMB.FileCompareScan) {
+    func exhaustedOrderStaysExhausted(scan: SMBClient.FileCompareScan) {
         var order = FileCompareBlockOrder(blockCount: 5, scan: scan)
         while order.next() != nil {
         }
         #expect(order.next() == nil)
         #expect(order.next() == nil)
-    }
-
-    @Test("scans describe themselves")
-    func debugDescriptions() {
-        #expect(allScans.map(\.debugDescription) == [
-            "SMB.FileCompareScan.startToEnd",
-            "SMB.FileCompareScan.endToStart",
-            "SMB.FileCompareScan.bisection",
-        ])
     }
 }
 
@@ -199,9 +190,9 @@ struct FileCompareGridTests {
 struct FileBlockComparisonTests {
     /// Records each block the comparison asks for.
     private actor Recorder {
-        var blocks: [(offset: UInt64, length: Int)] = []
+        var blocks: [(offset: UInt64, length: FileSize)] = []
 
-        func record(_ offset: UInt64, _ length: Int) {
+        func record(_ offset: UInt64, _ length: FileSize) {
             blocks.append((offset, length))
         }
     }

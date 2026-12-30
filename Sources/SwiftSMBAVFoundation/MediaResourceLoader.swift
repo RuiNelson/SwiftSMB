@@ -7,7 +7,7 @@
     /// Answers AVFoundation's byte-range requests for one SMB file.
     ///
     /// Each loading request is served by its own task. All tasks share a single read-only file handle and read with
-    /// ``SMB/File/read(upTo:atOffset:transferChunkSize:)``, which never moves the handle's offset.
+    /// ``SMBFile/pread(upTo:at:blockSize:)``, which never moves the handle's offset.
     ///
     /// AVFoundation doesn't cancel the requests of an asset it releases, so the tasks never retain the loader:
     /// releasing the asset releases the loader, and `deinit` cancels the tasks.
@@ -23,7 +23,7 @@
         private let lock = NSLock()
         private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
 
-        init(connection: SMB.Connection, path: String, contentType: UTType) {
+        init(connection: any SMBClientProtocol, path: String, contentType: UTType) {
             let queue = DispatchQueue(label: "com.ruinelson.SwiftSMB.MediaResourceLoader")
             self.queue = queue
             self.contentType = contentType
@@ -57,7 +57,11 @@
             // task captures the server, not the loader, so it never keeps the loader alive.
             lock.withLock {
                 tasks[id] = Task { [weak self] in
-                    await server.serve(request, range: range)
+                    // AVFoundation decides when to ask for data, so a close that lands meanwhile is not the app's
+                    // misuse. The task that opens the file inherits this value from the request that starts it.
+                    await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+                        await server.serve(request, range: range)
+                    }
                     self?.removeTask(id)
                 }
             }
@@ -95,18 +99,23 @@
                 }
 
                 if let range {
-                    let size = Int64(clamping: file.size)
-                    var offset = min(range.start, size)
-                    let end = range.toEnd ? size : min(range.end, size)
+                    // A request at or past the end of the file has nothing to read and succeeds.
+                    let start = min(range.start, file.size)
+                    var offset = start
+                    let end = range.toEnd ? file.size : min(range.end, file.size)
                     while offset < end {
                         try Task.checkCancellation()
-                        let data = try await file.handle.read(
-                            upTo: min(Int64(file.blockSize), end - offset),
-                            atOffset: UInt64(offset)
-                        )
-                        guard !data.isEmpty else { break }
+                        guard let data = try await file.handle.pread(
+                            upTo: min(file.blockSize, end - offset),
+                            at: offset
+                        ), !data.isEmpty else {
+                            // The file was truncated after it was opened. Finishing the request normally would tell
+                            // AVFoundation that it got every byte.
+                            try Task.checkCancellation()
+                            throw SMBFileTransferErrors.shortRead(expected: end - start, actual: offset - start)
+                        }
                         onQueue(request) { $0.dataRequest?.respond(with: data) }
-                        offset += Int64(data.count)
+                        offset += FileOffset(data.count)
                     }
                 }
 
@@ -135,10 +144,30 @@
 
         /// The error to finish a failed request with.
         ///
-        /// AVFoundation keeps only the code of that error and reads it as a POSIX code, so an ``SMB/Error`` becomes the
+        /// AVFoundation keeps only the code of that error and reads it as a POSIX code, so an ``SMBError`` becomes the
         /// POSIX error that matches it.
         private static func loadingError(for error: any Error) -> any Error {
-            guard let error = error as? SMB.Error else {
+            if error is SMBMisuseError {
+                return NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTCONN))
+            }
+            if let transferError = error as? SMBFileTransferErrors {
+                let code: Int32 = switch transferError {
+                case .remoteFileNotFound, .remoteDirectoryNotFound, .localFileNotFound:
+                    ENOENT
+                case .remotePathIsADirectory:
+                    EISDIR
+                case .remotePathIsAFile:
+                    ENOTDIR
+                case .remoteFileAlreadyExists, .localFileAlreadyExists:
+                    EEXIST
+                case .transferCancelled:
+                    ECANCELED
+                case .shortRead, .shortWrite:
+                    EIO
+                }
+                return NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+            }
+            guard let error = error as? SMBError else {
                 return error
             }
             return NSError(domain: NSPOSIXErrorDomain, code: Int(error.posixCode ?? EIO))
@@ -148,26 +177,31 @@
     /// Opens the SMB file once and shares the handle between all loading requests.
     private actor MediaSource {
         struct Prepared: Sendable {
-            let handle: SMB.File
-            let size: UInt64
-            let blockSize: Int
+            let handle: any SMBFileProtocol
+            let size: FileSize
+            let blockSize: FileSize
         }
 
-        private let connection: SMB.Connection
+        private let connection: any SMBClientProtocol
         private let path: String
         private var opening: Task<Prepared, any Error>?
 
-        init(connection: SMB.Connection, path: String) {
+        init(connection: any SMBClientProtocol, path: String) {
             self.connection = connection
             self.path = path
         }
 
         func prepared() async throws -> Prepared {
+            // A request that reads nothing would otherwise succeed with what an earlier one learned.
+            guard !connection.closed else {
+                throw SMBError.connectionClosed
+            }
             let task = opening ?? Task { [connection, path] in
-                let handle = try await connection.openFile(at: path)
-                return try await Prepared(
+                let handle = try await connection.openFile([.read], path: path)
+                let size = try await handle.stat.size
+                return Prepared(
                     handle: handle,
-                    size: handle.stat().size,
+                    size: size,
                     blockSize: connection.acceptedReadBlockSize
                 )
             }
@@ -187,15 +221,15 @@
 
     /// The part of a data request read on the delegate queue, so the serving task never touches it elsewhere.
     private struct RequestedRange: Sendable {
-        let start: Int64
-        let end: Int64
+        let start: FileOffset
+        let end: FileOffset
         let toEnd: Bool
 
         init(_ dataRequest: AVAssetResourceLoadingDataRequest) {
-            start = dataRequest.currentOffset
+            start = FileOffset(clamping: dataRequest.currentOffset)
             let (end, overflow) = dataRequest.requestedOffset
                 .addingReportingOverflow(Int64(dataRequest.requestedLength))
-            self.end = overflow ? .max : end
+            self.end = overflow ? .max : FileOffset(clamping: end)
             toEnd = dataRequest.requestsAllDataToEndOfResource
         }
     }
