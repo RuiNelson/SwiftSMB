@@ -415,19 +415,34 @@
             return true
         }
 
+        /// What a listener answers to a request, besides the header.
+        struct Reply {
+            var status: SMBStatus = .success
+            var credits: UInt16 = 1
+            var body: [UInt8]
+        }
+
         /// Accepts a connection and answers its next `count` requests, each on its own also when they come in a
-        /// compound: with success the commands whose reply has a structure of 4 bytes (echo, tree disconnect and
-        /// logoff), and with `STATUS_OBJECT_NAME_NOT_FOUND` the others. Then closes it. Returns the commands it
-        /// answered.
-        func answerNextConnection(requests count: Int) async -> [UInt16] {
+        /// compound. Then closes it. Returns the commands it answered.
+        ///
+        /// - Parameter reply: Answers a request, given its command and its body. By default, and where it returns
+        /// `nil`, the commands whose reply has a structure of 4 bytes (echo, tree disconnect and logoff) succeed, and
+        /// the others fail with `STATUS_OBJECT_NAME_NOT_FOUND`.
+        func answerNextConnection(
+            requests count: Int,
+            reply: @escaping @Sendable (_ command: UInt16, _ body: [UInt8]) -> Reply? = { _, _ in nil }
+        ) async -> [UInt16] {
             // Blocks, so it must not take a thread of the cooperative pool.
             await withCheckedContinuation { continuation in
                 DispatchQueue.global()
-                    .async { continuation.resume(returning: self.serveNextConnection(requests: count)) }
+                    .async { continuation.resume(returning: self.serveNextConnection(requests: count, reply: reply)) }
             }
         }
 
-        private func serveNextConnection(requests count: Int) -> [UInt16] {
+        private func serveNextConnection(
+            requests count: Int,
+            reply: (_ command: UInt16, _ body: [UInt8]) -> Reply?
+        ) -> [UInt16] {
             let connection = accept(socket, nil, nil)
             guard connection >= 0 else { return [] }
             defer { Self.closeSocket(connection) }
@@ -444,14 +459,23 @@
                     let isSuccess = [SMB2_ECHO, SMB2_TREE_DISCONNECT, SMB2_LOGOFF]
                         .contains { UInt16($0.rawValue) == command }
                     commands.append(command)
-                    // Status
-                    header.replaceSubrange(8 ..< 12, with: isSuccess ? [0, 0, 0, 0] : [0x34, 0, 0, 0xC0])
-                    header.replaceSubrange(14 ..< 16, with: [1, 0]) // Credits granted
+                    let end = nextCommand > 0 ? min(start + nextCommand, frame.count) : frame.count
+                    let answer = reply(command, Array(frame[(start + 64) ..< max(end, start + 64)])) ?? (isSuccess
+                        ? Reply(body: [4, 0, 0, 0])
+                        : Reply(status: .objectNameNotFound, body: [9, 0, 0, 0, 0, 0, 0, 0, 0]))
+                    header.replaceSubrange(8 ..< 12, with: withUnsafeBytes(
+                        of: answer.status.rawValue.littleEndian,
+                        Array.init
+                    ))
+                    header.replaceSubrange(14 ..< 16, with: withUnsafeBytes(
+                        of: answer.credits.littleEndian,
+                        Array.init
+                    ))
                     header.replaceSubrange(16 ..< 20, with: [1, 0, 0, 0]) // SMB2_FLAGS_SERVER_TO_REDIR
                     header.replaceSubrange(20 ..< 24, with: [0, 0, 0, 0]) // Next command
-                    let body: [UInt8] = isSuccess ? [4, 0, 0, 0] : [9, 0, 0, 0, 0, 0, 0, 0, 0]
-                    let reply = [0, 0, 0, UInt8(header.count + body.count)] + header + body
-                    guard send(connection, reply, reply.count, 0) == reply.count else { return commands }
+                    let length = UInt32(header.count + answer.body.count)
+                    let message = withUnsafeBytes(of: length.bigEndian, Array.init) + header + answer.body
+                    guard send(connection, message, message.count, 0) == message.count else { return commands }
                     guard nextCommand > 0 else { break }
                     start += nextCommand
                 }

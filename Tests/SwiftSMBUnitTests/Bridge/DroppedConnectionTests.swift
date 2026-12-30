@@ -13,7 +13,7 @@
     @Suite("Dropped connections", .serialized, .timeLimit(.minutes(1)))
     struct DroppedConnectionTests {
         /// A client with a TCP connection to `listener`, over which nothing was negotiated.
-        private static func makeClient(connectedTo listener: LocalListener, timeout: Int32 = 0) throws -> SMBClient {
+        static func makeClient(connectedTo listener: LocalListener, timeout: Int32 = 0) throws -> SMBClient {
             let context = try Bridge.createContext()
             #expect(smb2_connect_async(context.raw, listener.location.address, { _, _, _, _ in }, nil) == 0)
             for _ in 0 ..< 100 where !context.hasConnectedSocket {

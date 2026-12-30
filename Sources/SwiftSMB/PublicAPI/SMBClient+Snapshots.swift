@@ -4,7 +4,8 @@ public extension SMBClient {
     /// Returns the snapshots that the server keeps of the share.
     ///
     /// - Returns: The snapshots, the newest first. None if the server keeps none, or can't tell.
-    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError``.
+    /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` if the connection is closed, or ``SMBError``,
+    /// also when the list is too long for the connection.
     func snapshots() async throws -> [SMBSnapshot] {
         try await self.withOperation {
             let names = try await Bridge.snapshotNames(context: requireContext())

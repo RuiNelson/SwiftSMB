@@ -147,6 +147,7 @@ struct SnapshotCodingTests {
         let list = try Self.decode(Self.reply(count: 2, returned: 2, names: names))
         #expect(list.names == names)
         #expect(list.count == 2)
+        #expect(list.isComplete)
         #expect(try Self.decode(Self.reply(count: 0, returned: 0, names: [])).names.isEmpty)
     }
 
@@ -156,6 +157,19 @@ struct SnapshotCodingTests {
         #expect(list.names.isEmpty)
         #expect(list.count == 1)
         #expect(list.namesLength == 52)
+        #expect(!list.isComplete)
+    }
+
+    @Test("a reply with some of the names says how long all of them are") func someNames() throws {
+        let names = ["@GMT-2026.06.07-08.09.10", "@GMT-2026.01.02-03.04.05"]
+        for cut in [0, 2, 52, 102] {
+            let list = try Self.decode(Self.reply(count: 2, returned: 1, names: names, cut: cut))
+            #expect(!list.isComplete)
+            #expect(list.names.isEmpty)
+            #expect(list.namesLength == 102)
+        }
+        // One that says it has them all, and does not.
+        #expect(try !Self.decode(Self.reply(count: 3, returned: 3, names: names)).isComplete)
     }
 
     @Test("a reply that was cut is an error") func incomplete() {
