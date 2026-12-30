@@ -669,11 +669,12 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     /// ``SMBStatus/objectNameCollision``.
     ///
     /// With `overwrite` set to `true`, the server replaces a file at `newPath` in one step, so other clients find
-    /// either the old file or the new one there, never a missing or partial one. The replaced file is gone, with its
-    /// attributes and security descriptor. The server refuses, and both items stay as they were, when `newPath` is a
-    /// directory, or a file that is open, in this client or in any other: Windows and Samba answer
-    /// ``SMBStatus/accessDenied``. This method then throws, and tries nothing else: any other way to replace the file
-    /// would leave `newPath` missing for a moment.
+    /// either the old file or the new one there, and never a partial one. Samba can still, rarely, answer a client that
+    /// opens the file at that very moment with ``SMBStatus/objectNameNotFound``; trying again finds the new file. The
+    /// replaced file is gone, with its attributes and security descriptor. The server refuses, and both items stay as
+    /// they were, when `newPath` is a directory, or a file that is open, in this client or in any other: Windows and
+    /// Samba answer ``SMBStatus/accessDenied``. This method then throws, and tries nothing else: any other way to
+    /// replace the file would leave nothing at `newPath` for a moment.
     ///
     /// - Parameters:
     ///   - oldPath: The current path, relative to the share root.

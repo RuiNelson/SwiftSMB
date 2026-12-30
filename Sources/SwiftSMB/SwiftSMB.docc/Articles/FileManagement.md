@@ -94,9 +94,11 @@ An item that already exists at the new path makes the call throw ``SMBStatus/obj
 try await connection.rename(from: "settings.new.json", to: "settings.json", overwrite: true)
 ```
 
-The server replaces the file in one step, so other clients find either the old file or the new one, never a missing or
-partial one. It refuses to replace a directory, or a file that is open in any client; the call then throws, usually
-``SMBStatus/accessDenied``, and leaves both files as they were.
+The server replaces the file in one step, so other clients find either the old file or the new one, and never a partial
+one. Samba can still, rarely, answer a client that opens the file at that very moment with
+``SMBStatus/objectNameNotFound``; trying again finds the new file. The server refuses to replace a directory, or a file
+that is open in any client; the call then throws, usually ``SMBStatus/accessDenied``, and leaves both files as they
+were.
 
 ## Copying files on the server
 

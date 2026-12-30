@@ -88,9 +88,10 @@ try await connection.upload(
 ```
 
 An atomic transfer replaces the old file only once the new one is complete. An upload has the server do it in one step,
-so other clients always find a file at the destination. When the server refuses, usually because a client has the old
-file open, the upload moves the old file out of the way first, and other clients may find it missing for a moment. If
-that fails too, the upload throws and leaves the old file in place.
+so there is always a file at the destination, although Samba can, rarely, tell a client that opens it at that very
+moment that it is missing. When the server refuses, usually because a client has the old file open, the upload moves the
+old file out of the way first, and other clients may find it missing for a moment. If that fails too, the upload throws
+and leaves the old file in place.
 
 A local symbolic link at the destination of a download counts as an existing file, even if it leads nowhere. With
 `overwrite: true`, an atomic download replaces the link itself, and one with `atomic: false` writes to the link's target,

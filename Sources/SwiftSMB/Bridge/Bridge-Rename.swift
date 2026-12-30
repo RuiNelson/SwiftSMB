@@ -6,8 +6,9 @@ extension Bridge {
     /// Renames or moves an entry. A link is renamed itself, and not what it leads to.
     ///
     /// With `replacesExisting`, the server replaces a file that exists at `newPath`, in one step: other clients find
-    /// either file there. It refuses to replace a directory or a file that is open, usually with
-    /// `STATUS_ACCESS_DENIED`. Both entries then stay as they were.
+    /// either file there, though Samba now and then answers one that opens it just then that there is none. It refuses
+    /// to replace a directory or a file that is open, usually with `STATUS_ACCESS_DENIED`. Both entries then stay as
+    /// they were.
     static func rename(
         context: Context,
         oldPath: String,

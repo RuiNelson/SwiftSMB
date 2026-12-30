@@ -93,10 +93,11 @@ try await connection.removeImageMetadata(path: "2026/IMG_0001.JPG", to: "Shared/
 ## How edits replace files
 
 An edit by path reads the whole image once, writes the new image to a temporary file next to the destination (named
-`.<name>.<random>.exifkit.tmp`), and then renames it over the destination. The server replaces an existing destination in
-one step, so other clients always find an image there. Only when the server refuses, usually because the destination is
-open, is the destination first renamed to a backup next to it (`.<name>.<random>.exifkit.bak`), renamed back if the
-final rename fails, and removed once it succeeds.
+`.<name>.<random>.exifkit.tmp`), and then renames it over the destination. The server replaces an existing destination
+in one step, so there is always an image there, although Samba can, rarely, tell a client that opens it at that very
+moment that it is missing. Only when the server refuses, usually because the destination is open, is the destination
+first renamed to a backup next to it (`.<name>.<random>.exifkit.bak`), renamed back if the final rename fails, and
+removed once it succeeds.
 
 - A failure or cancellation leaves the image and any existing destination as they were, and removes the temporary file.
   When the connection is lost, or closed with `close()` meanwhile, the temporary file can stay behind;

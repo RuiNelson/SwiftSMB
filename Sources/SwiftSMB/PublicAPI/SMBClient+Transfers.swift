@@ -158,12 +158,12 @@ public extension SMBClient {
     /// When `atomic` is `true` (the default), the upload is written to a temporary file in the destination's directory,
     /// renamed to `remotePath` once complete. An upload that fails or is stopped leaves an existing remote file
     /// untouched and removes the temporary file, unless the connection was lost or closed with ``close()``, so there is
-    /// nothing to resume afterwards. The rename replaces an existing
-    /// file in one step, so other clients always find one there; only when the server refuses that, usually because the
-    /// file is open, is it moved out of the way first, and missing for a moment. When `atomic` is `false`, bytes are
-    /// written directly to `remotePath`, and an upload that fails or is stopped can leave a partial file there, for a
-    /// later call with `resume` to continue. Local disk reads happen on a background queue one block ahead, so they
-    /// overlap the network writes.
+    /// nothing to resume afterwards. The rename replaces an existing file in one step, as
+    /// ``rename(from:to:overwrite:)`` describes; only when the server refuses that, usually because the file is open,
+    /// is it moved out of the way first, and missing for a moment. When `atomic` is `false`, bytes are written directly
+    /// to `remotePath`, and an upload that fails or is stopped can leave a partial file there, for a later call with
+    /// `resume` to continue. Local disk reads happen on a background queue one block ahead, so they overlap the network
+    /// writes.
     ///
     /// An atomic upload has several blocks on their way at a time. One with `atomic` set to `false` sends each block
     /// only after the server acknowledged the previous one, which is slower over a distant connection: that way the
@@ -1258,8 +1258,8 @@ private func copyRemotePrefix(
 
 /// Renames the temporary upload file into place, replacing the file there.
 ///
-/// The server replaces it in one step, so other clients never find the destination missing. When it refuses to, the
-/// old file moves to a backup first, and back if the upload cannot take its place.
+/// The server replaces it in one step, so there is always a file at the destination. When it refuses to, the old file
+/// moves to a backup first, and back if the upload cannot take its place.
 private func commitAtomicUpload(
     from target: String,
     to remote: String,
