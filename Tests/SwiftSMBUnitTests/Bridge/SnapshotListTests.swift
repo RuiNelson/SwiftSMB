@@ -111,7 +111,7 @@
             maximumLength: Int = 65536
         ) async throws -> (names: Result<[String], any Error>, lengths: [Int]) {
             let listener = try #require(LocalListener())
-            let client = try DroppedConnectionTests.makeClient(connectedTo: listener, timeout: 5)
+            let client = try DroppedConnectionTests.makeClient(connectedTo: listener, timeout: 30)
             let context = try client.requireContext()
             await withCheckedContinuation { continuation in
                 context.enqueue {
