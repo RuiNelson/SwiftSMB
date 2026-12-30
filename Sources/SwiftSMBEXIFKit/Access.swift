@@ -300,7 +300,7 @@
                 try? await temporary?.close()
                 try? await openSource?.close()
                 if createdTemporary {
-                    await cleanUp { try await deleteFile(path: temporaryPath) }
+                    await SMBMisuseScope.cleanUp { try await deleteFile(path: temporaryPath) }
                 }
                 throw error
             }
@@ -354,21 +354,12 @@
             }
             catch {
                 if let backup {
-                    await cleanUp { try await rename(from: backup, to: destinationPath) }
+                    await SMBMisuseScope.cleanUp { try await rename(from: backup, to: destinationPath) }
                 }
                 throw error
             }
             if let backup {
-                await cleanUp { try await deleteFile(path: backup) }
-            }
-        }
-
-        /// Runs a last step of an edit whose outcome is already settled, and ignores its failure.
-        ///
-        /// A close may be what ended the edit. The app did not ask for this step, so it must not count as its misuse.
-        private func cleanUp(_ step: () async throws -> Void) async {
-            await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
-                try? await step()
+                await SMBMisuseScope.cleanUp { try await deleteFile(path: backup) }
             }
         }
 

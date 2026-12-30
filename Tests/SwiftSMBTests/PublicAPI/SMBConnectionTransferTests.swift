@@ -504,6 +504,36 @@ struct SMBConnectionTransferTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == ["partial.bin"])
     }
 
+    @Test("an atomic upload cut off by a close throws what stopped it, and leaves the remote file as it was")
+    func closeDuringAtomicUpload() async throws {
+        let connection = try await publicConnection()
+        defer { try? await connection.close() }
+
+        let directory = uniquePath("upload-close")
+        try await connection.createDirectory(path: directory)
+        // The temporary file stays there: the connection that would remove it is closed.
+        defer { try? await connection.delete(path: directory) }
+        let remote = "\(directory)/file.bin"
+        try await connection.dumpToFile(Data([0xAA, 0xBB, 0xCC]), path: remote)
+
+        let local = try localTemporaryFileURL()
+        defer { try? FileManager.default.removeItem(at: local) }
+        try Data(0 ..< 11).write(to: local)
+
+        let uploading = try await connection.fork()
+        let error = await #expect(throws: SMBFileTransferErrors.self) {
+            try await uploading.upload(from: local, to: remote, overwrite: true, bufferSize: 4) { _, _, _, _ in
+                try? await uploading.close()
+                return false
+            }
+        }
+        guard case .transferCancelled = error else {
+            Issue.record("threw \(String(describing: error))")
+            return
+        }
+        await #expect(try connection.loadFile(path: remote) == Data([0xAA, 0xBB, 0xCC]))
+    }
+
     @Test("cancelled atomic upload resume leaves no remote temporary file")
     func cancelledAtomicUploadResumeLeavesNoRemoteTemporaryFile() async throws {
         let connection = try await publicConnection()

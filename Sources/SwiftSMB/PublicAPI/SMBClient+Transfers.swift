@@ -156,8 +156,9 @@ public extension SMBClient {
     /// The remote file must not exist yet, unless `resume` or `overwrite` is `true`.
     ///
     /// When `atomic` is `true` (the default), the upload is written to a temporary file in the destination's directory,
-    /// renamed to `remotePath` once complete. An upload that fails or is stopped removes the temporary file and leaves
-    /// an existing remote file untouched, so there is nothing to resume afterwards. The rename replaces an existing
+    /// renamed to `remotePath` once complete. An upload that fails or is stopped leaves an existing remote file
+    /// untouched and removes the temporary file, unless the connection was lost or closed with ``close()``, so there is
+    /// nothing to resume afterwards. The rename replaces an existing
     /// file in one step, so other clients always find one there; only when the server refuses that, usually because the
     /// file is open, is it moved out of the way first, and missing for a moment. When `atomic` is `false`, bytes are
     /// written directly to `remotePath`, and an upload that fails or is stopped can leave a partial file there, for a
@@ -485,7 +486,7 @@ private func uploadBlocks(
     var shouldRemoveRemoteTemp = false
     defer {
         if shouldRemoveRemoteTemp {
-            try? await connection.deleteFile(path: target)
+            await SMBMisuseScope.cleanUp { try await connection.deleteFile(path: target) }
         }
     }
 
@@ -1319,13 +1320,13 @@ private func commitAtomicUploadThroughBackup(
     }
     catch {
         if let backup {
-            try? await connection.rename(from: backup, to: remote)
+            await SMBMisuseScope.cleanUp { try await connection.rename(from: backup, to: remote) }
         }
         throw error
     }
 
     if let backup {
-        try? await connection.deleteFile(path: backup)
+        await SMBMisuseScope.cleanUp { try await connection.deleteFile(path: backup) }
     }
 }
 

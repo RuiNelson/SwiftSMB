@@ -43,10 +43,18 @@ public enum SMBMisuseError: Swift.Error, LocalizedError, CustomStringConvertible
 /// `package`, not public, for the modules of this package that use a connection on their own behalf.
 package enum SMBMisuseScope {
     /// `false` while the library uses a connection on its own behalf, such as a cache's control connection, a
-    /// keep-alive, a watcher loop, a media loader, or the cleanup of an image edit: a close that lands then is a race
-    /// the library expects, not the caller's misuse. The operation still throws. Tests turn it off to observe what a
-    /// release build throws.
+    /// keep-alive, a watcher loop, a media loader, or a cleanup: a close that lands then is a race the library expects,
+    /// not the caller's misuse. The operation still throws. Tests turn it off to observe what a release build throws.
     @TaskLocal package static var assertsOnMisuse = true
+
+    /// Runs a last step of an operation whose outcome is already settled, and ignores its failure.
+    ///
+    /// A close may be what ended the operation. The app did not ask for this step, so it must not count as its misuse.
+    package static func cleanUp(_ step: () async throws -> Void) async {
+        await $assertsOnMisuse.withValue(false) {
+            try? await step()
+        }
+    }
 }
 
 /// Stops a debug build at `error`, then throws it.
