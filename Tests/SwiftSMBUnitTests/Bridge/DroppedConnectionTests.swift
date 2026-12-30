@@ -1,6 +1,9 @@
 // The local listeners use POSIX sockets.
 #if !os(Windows)
     @testable import SwiftSMB
+    #if canImport(Android)
+        import Android
+    #endif
     import Foundation
     import SMB2
     import Testing
@@ -104,6 +107,65 @@
             #expect(error?.ntStatus == .ioTimeout)
             #expect(error?.operation == "smb2_echo")
             #expect(!client.closed)
+        }
+
+        @Test(
+            "a compound that times out before it is sent expires whole, and one that is partly sent stays whole",
+            arguments: [false, true]
+        )
+        func timedOutCompound(isPartlySent: Bool) async throws {
+            let listener = try #require(LocalListener())
+            let client = try Self.makeClient(connectedTo: listener, timeout: 1)
+            let context = try client.requireContext()
+            // What the compound itself ends with, after its caller has given up.
+            let outcome = Protected<any Error?>(nil, label: "SwiftSMBTests.timedOutCompound")
+            let error = await #expect(throws: SMBError.self) {
+                try await Bridge.performOverlapped(
+                    context: context,
+                    pduCount: 3,
+                    isWithdrawable: false
+                ) { (context, call: Bridge.OverlappedCall<Void>) in
+                    let compound = try Bridge.Compound(
+                        context: context,
+                        operation: "compound",
+                        opening: Bridge.OpenRequest(path: "file", access: .readAttributes)
+                    )
+                    _ = try compound.query(.file(.basic)) { _ in }
+                    try compound.close()
+                    // Without credits, libsmb2 leaves the compound in its queue.
+                    context.raw.pointee.credits = 0
+                    compound.send { error in
+                        outcome.current = error
+                        call.resolve(error.map { .failure($0) } ?? .success(()))
+                    }
+                    if isPartlySent {
+                        // As if the socket had taken one byte: the first of the length, always 0 for one this short.
+                        let head = try #require(context.raw.pointee.outqueue)
+                        #expect(head.pointee.next_compound != nil)
+                        #expect(send(smb2_get_fd(context.raw), [0] as [UInt8], 1, 0) == 1)
+                        head.pointee.out.num_done = 1
+                    }
+                }
+            }
+            #expect(error?.ntStatus == .ioTimeout)
+            #expect((outcome.current == nil) == isPartlySent)
+
+            // The connection moves again. The echo waits for what is left of the compound.
+            await withCheckedContinuation { continuation in
+                context.enqueue {
+                    context.raw.pointee.credits = 128
+                    continuation.resume()
+                }
+            }
+            let sent = (isPartlySent ? [SMB2_CREATE, SMB2_QUERY_INFO, SMB2_CLOSE] : []) +
+                [SMB2_ECHO, SMB2_TREE_DISCONNECT, SMB2_LOGOFF]
+            async let commands = listener.answerNextConnection(requests: sent.count)
+            #expect(try await client.latency >= 0)
+            let status = (outcome.current as? SMBError)?.ntStatus
+            #expect(status == (isPartlySent ? .objectNameNotFound : .ioTimeout))
+            #expect(!client.closed)
+            try await client.close()
+            #expect(await commands == sent.map { UInt16($0.rawValue) })
         }
 
         @Test("disconnecting leaves a context that can be used again, and disconnecting again fails")

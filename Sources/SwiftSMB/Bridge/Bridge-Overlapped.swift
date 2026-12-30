@@ -555,9 +555,14 @@ extension Bridge.Context {
 
     /// Completes every request queued by `queueWithoutTimeout(_:)` with `STATUS_IO_TIMEOUT`, as libsmb2 does with a
     /// request that reaches its timeout. One that is partly sent stays, or the server would lose track of the stream.
+    ///
+    /// A compound not sent yet stays or expires whole: libsmb2 counts the bytes sent, and looks for the timeout, only
+    /// in its first PDU. Once sent, its members wait for their replies on their own.
     fileprivate func expireRequestsWithoutTimeout() {
         for queue in [raw.pointee.outqueue, raw.pointee.waitqueue] {
-            forEachPDU(in: queue) { pdu in
+            var next = queue
+            while let pdu = next {
+                next = pdu.pointee.next
                 if pdu.pointee.timeout == Self.untimed,
                    pdu.pointee.out.num_done == 0 || queue == raw.pointee.waitqueue {
                     pdu.pointee.timeout = 1

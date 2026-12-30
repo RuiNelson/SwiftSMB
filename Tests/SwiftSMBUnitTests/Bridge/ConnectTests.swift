@@ -415,8 +415,10 @@
             return true
         }
 
-        /// Accepts a connection and answers its next `count` requests with success, for commands whose reply has a
-        /// structure of 4 bytes: echo, tree disconnect and logoff. Then closes it. Returns the commands it answered.
+        /// Accepts a connection and answers its next `count` requests, each on its own also when they come in a
+        /// compound: with success the commands whose reply has a structure of 4 bytes (echo, tree disconnect and
+        /// logoff), and with `STATUS_OBJECT_NAME_NOT_FOUND` the others. Then closes it. Returns the commands it
+        /// answered.
         func answerNextConnection(requests count: Int) async -> [UInt16] {
             // Blocks, so it must not take a thread of the cooperative pool.
             await withCheckedContinuation { continuation in
@@ -433,14 +435,26 @@
             while commands.count < count {
                 guard let prefix = Self.receive(4, from: connection) else { break }
                 let length = Int(prefix[1]) << 16 | Int(prefix[2]) << 8 | Int(prefix[3])
-                guard length >= 64, let request = Self.receive(length, from: connection) else { break }
-                commands.append(UInt16(request[12]) | UInt16(request[13]) << 8)
-                var header = Array(request[..<64])
-                header.replaceSubrange(8 ..< 12, with: [0, 0, 0, 0]) // Status
-                header.replaceSubrange(14 ..< 16, with: [1, 0]) // Credits granted
-                header.replaceSubrange(16 ..< 20, with: [1, 0, 0, 0]) // SMB2_FLAGS_SERVER_TO_REDIR
-                let reply: [UInt8] = [0, 0, 0, 68] + header + [4, 0, 0, 0]
-                guard send(connection, reply, reply.count, 0) == reply.count else { break }
+                guard let frame = Self.receive(length, from: connection) else { break }
+                var start = 0
+                while start + 64 <= frame.count {
+                    var header = Array(frame[start ..< start + 64])
+                    let command = UInt16(header[12]) | UInt16(header[13]) << 8
+                    let nextCommand = Int(header[20]) | Int(header[21]) << 8 | Int(header[22]) << 16
+                    let isSuccess = [SMB2_ECHO, SMB2_TREE_DISCONNECT, SMB2_LOGOFF]
+                        .contains { UInt16($0.rawValue) == command }
+                    commands.append(command)
+                    // Status
+                    header.replaceSubrange(8 ..< 12, with: isSuccess ? [0, 0, 0, 0] : [0x34, 0, 0, 0xC0])
+                    header.replaceSubrange(14 ..< 16, with: [1, 0]) // Credits granted
+                    header.replaceSubrange(16 ..< 20, with: [1, 0, 0, 0]) // SMB2_FLAGS_SERVER_TO_REDIR
+                    header.replaceSubrange(20 ..< 24, with: [0, 0, 0, 0]) // Next command
+                    let body: [UInt8] = isSuccess ? [4, 0, 0, 0] : [9, 0, 0, 0, 0, 0, 0, 0, 0]
+                    let reply = [0, 0, 0, UInt8(header.count + body.count)] + header + body
+                    guard send(connection, reply, reply.count, 0) == reply.count else { return commands }
+                    guard nextCommand > 0 else { break }
+                    start += nextCommand
+                }
             }
             return commands
         }
