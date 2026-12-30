@@ -107,7 +107,7 @@ struct StatDecodingTests {
 
     @Test("everything about an item but its tag comes in one reply") func allInformation() throws {
         var data = Data()
-        for value in [10, 20, 30, 40] as [UInt64] {
+        for value in [11, 22, 33, 44] as [UInt64] {
             data.appendLittleEndian(value)
         }
         data.appendLittleEndian(UInt32(0x20)) // Attributes
@@ -124,10 +124,10 @@ struct StatDecodingTests {
             linkCount: 3,
             inode: 77,
             size: 1 << 40,
-            creationTime: Bridge.FileTime(rawValue: 10),
-            accessTime: Bridge.FileTime(rawValue: 20),
-            modificationTime: Bridge.FileTime(rawValue: 30),
-            changeTime: Bridge.FileTime(rawValue: 40)
+            creationTime: Bridge.FileTime(rawValue: 11),
+            accessTime: Bridge.FileTime(rawValue: 22),
+            modificationTime: Bridge.FileTime(rawValue: 33),
+            changeTime: Bridge.FileTime(rawValue: 44)
         ))
         for count in stride(from: 0, to: data.count, by: 7) {
             let error = #expect(throws: SMBError.self) {
@@ -149,7 +149,7 @@ struct StatDecodingTests {
             let isLast = index == entries.count - 1
             page.appendLittleEndian(UInt32(isLast ? 0 : length))
             page.appendLittleEndian(UInt32(0)) // File index
-            for value in [10, 20, 30, 40, 500, 4096] as [UInt64] {
+            for value in [11, 22, 33, 44, 500, 4096] as [UInt64] {
                 page.appendLittleEndian(value)
             }
             page.appendLittleEndian(entry.attributes)
@@ -181,10 +181,10 @@ struct StatDecodingTests {
             attributes: .archive,
             inode: 1,
             size: 500,
-            creationTime: Bridge.FileTime(rawValue: 10),
-            accessTime: Bridge.FileTime(rawValue: 20),
-            modificationTime: Bridge.FileTime(rawValue: 30),
-            changeTime: Bridge.FileTime(rawValue: 40)
+            creationTime: Bridge.FileTime(rawValue: 11),
+            accessTime: Bridge.FileTime(rawValue: 22),
+            modificationTime: Bridge.FileTime(rawValue: 33),
+            changeTime: Bridge.FileTime(rawValue: 44)
         ))
         #expect(try Self.decode([]).isEmpty)
     }

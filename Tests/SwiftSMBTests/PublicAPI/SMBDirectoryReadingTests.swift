@@ -198,27 +198,51 @@ struct SMBDirectoryReadingTests {
         let root = uniquePath("dates")
         try await client.createDirectory(path: root)
         defer { try? await client.delete(path: root) }
+        let path = "\(root)/file"
 
-        var digits: Set<UInt64> = []
-        for index in 0 ..< 8 {
-            let path = "\(root)/\(index)"
-            let file = try await client.openFile([.read, .write, .create], path: path)
-            try await file.write(Data([1]))
-            let byHandle = try await file.stat
-            try await file.close()
-            let byPath = try #require(try await client.stat(path: path))
-            #expect(byHandle.creationTime == byPath.creationTime)
-            digits.insert(byPath.creationTime.nanoseconds % 1000)
-        }
-        // Tenths of a microsecond that are always zero would be ones that got lost.
-        #expect(digits != [0])
+        // The dates that the server gives. Nothing says which digits they have: the clock for files on
+        // Linux advances about a millisecond at a time, so those of one moment share the last ones, at times zeros.
+        let created = try await client.openFile([.read, .write, .create], path: path)
+        try await created.write(Data([1]))
+        let whileWriting = try await created.stat
+        try await created.close()
+        #expect(try await statEverywhere(client, path: path, in: root).creationTime == whileWriting.creationTime)
 
-        for entry in try await client.listDirectory(path: root) {
-            let stat = try #require(try await client.stat(path: entry.path))
-            #expect(entry.stat.modificationTime == stat.modificationTime)
-            #expect(entry.stat.creationTime == stat.creationTime)
-            #expect(entry.stat.changeTime == stat.changeTime)
+        // Dates with known digits. A `Date` this close to the start of 2001 is exact to less than a nanosecond.
+        func date(_ fraction: Double) -> Date {
+            Date(timeIntervalSinceReferenceDate: 1_000_000 + fraction)
         }
+        func timestamp(_ nanoseconds: UInt64) -> SMBStat.Timestamp {
+            SMBStat.Timestamp(seconds: 979_307_200, nanoseconds: nanoseconds)
+        }
+        try await client.changeDate(
+            path: path,
+            creation: date(0.1234567),
+            modification: date(0.2345678),
+            access: date(0.3456789)
+        )
+        // The change time stays the one of the server, so `StatDecodingTests` checks its digits.
+        let stat = try await statEverywhere(client, path: path, in: root)
+        #expect(stat.creationTime == timestamp(123_456_700))
+        #expect(stat.modificationTime == timestamp(234_567_800))
+        #expect(stat.accessTime == timestamp(345_678_900))
+    }
+
+    /// Returns the metadata of a file by its path, after checking that its handle and the listing of its directory give
+    /// the same dates.
+    private func statEverywhere(_ client: SMBClient, path: String, in directory: String) async throws -> SMBStat {
+        let byPath = try #require(try await client.stat(path: path))
+        let file = try await client.openFile(.read, path: path)
+        let byHandle = try await file.stat
+        try await file.close()
+        let listed = try #require(try await client.listDirectory(path: directory).first { $0.path == path }).stat
+        for stat in [byHandle, listed] {
+            #expect(stat.creationTime == byPath.creationTime)
+            #expect(stat.modificationTime == byPath.modificationTime)
+            #expect(stat.accessTime == byPath.accessTime)
+            #expect(stat.changeTime == byPath.changeTime)
+        }
+        return byPath
     }
 
     @Test("a date is set as exactly as the server keeps it")
