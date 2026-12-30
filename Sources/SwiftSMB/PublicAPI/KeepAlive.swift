@@ -123,7 +123,8 @@ public enum SMBKeepAlive {
         /// been idle for a whole ``SMBKeepAlive/Configuration/interval``.
         case noResponse(timeout: TimeInterval)
 
-        /// The echo failed. The connection is most likely broken. The keep-alive stops.
+        /// The echo failed. The connection is most likely broken, and ``SMBClient/closed`` when it was lost. The
+        /// keep-alive stops.
         case failed(any Swift.Error)
     }
 }
@@ -250,8 +251,8 @@ enum SMBKeepAliveEngine {
                         await report(.slow(roundTrip: roundTrip), to: configuration.onProblem)
                     }
                 case let .noResponse(timeout):
-                    guard let after = snapshot() else { return }
-                    if isInconclusive(before: state.lastActivity, after: after) {
+                    // No snapshot: the late echo has found the connection broken, and nothing else reports that.
+                    if let after = snapshot(), isInconclusive(before: state.lastActivity, after: after) {
                         continue
                     }
                     if isCurrent() {

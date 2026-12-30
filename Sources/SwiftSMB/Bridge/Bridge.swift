@@ -394,7 +394,9 @@ class Bridge {
     // MARK: - Connection
 
     static func _disconnectShare(context: Context) throws {
-        try check(smb2_disconnect_share(context.raw), context: context, operation: "smb2_disconnect_share")
+        try performStatus(context: context, operation: "smb2_disconnect_share", endsConnection: true) {
+            smb2_disconnect_share_async(context.raw, $0, $1)
+        }
     }
 
     /// Disconnects a context from its current share.
@@ -816,6 +818,7 @@ class Bridge {
     private static func performStatus(
         context: Context,
         operation: String,
+        endsConnection: Bool = false,
         _ body: (smb2_command_cb, UnsafeMutableRawPointer) -> Int32
     ) throws {
         let state = StatusState()
@@ -826,7 +829,7 @@ class Bridge {
             state.finish(status)
             throw SMBError.fromBridge(context, operation: operation, status: status)
         }
-        try serviceUntilFinished(context: context, state: state)
+        try serviceUntilFinished(context: context, state: state, endsConnection: endsConnection)
         try check(state.status, context: context, operation: operation)
     }
 
@@ -873,7 +876,9 @@ class Bridge {
     }
 
     private static func _echo(context: Context) throws {
-        try check(smb2_echo(context.raw), context: context, operation: "smb2_echo")
+        try performStatus(context: context, operation: "smb2_echo") {
+            smb2_echo_async(context.raw, $0, $1)
+        }
     }
 
     /// Sends an SMB echo request to verify the connection is responsive.
@@ -932,11 +937,15 @@ class Bridge {
     /// still waits for the request's final reply, which callers check against ``RequestCancellation/reason``.
     ///
     /// With a `signal`, tripping it gives the request up, and the context with it: this throws `CancellationError`.
+    ///
+    /// Pass `endsConnection` for a request after which libsmb2 closes the connection itself. libsmb2 then reports that
+    /// it cannot go on reading, which is no failure once the request has succeeded: the context is kept.
     static func serviceUntilFinished(
         context: Context,
         state: some PendingOperationState,
         cancellation: RequestCancellation? = nil,
-        abandonedBy signal: CancellationSignal? = nil
+        abandonedBy signal: CancellationSignal? = nil,
+        endsConnection: Bool = false
     ) throws {
         let pollTimeoutMilliseconds = cancellation == nil && signal == nil
             ? 1000
@@ -953,6 +962,9 @@ class Bridge {
                     failureMessage: "poll failed while waiting for SMB2 operation"
                 )
                 if smb2_service(context.raw, revents) < 0 {
+                    if endsConnection, state.isFinished, state.status == SMB2_STATUS_SUCCESS {
+                        return
+                    }
                     throw SMBError.fromBridge(context, operation: "smb2_service")
                 }
             }

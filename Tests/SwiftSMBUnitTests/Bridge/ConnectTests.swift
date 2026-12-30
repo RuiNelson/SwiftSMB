@@ -332,7 +332,7 @@
     // MARK: - Local listeners
 
     /// A listening socket on a loopback address that accepts nothing by itself.
-    private final class LocalListener: @unchecked Sendable {
+    final class LocalListener: @unchecked Sendable {
         let port: UInt16
         private let family: Int32
         private let socket: Int32
@@ -413,6 +413,47 @@
             setsockopt(connection, SOL_SOCKET, SO_LINGER, &lingering, socklen_t(MemoryLayout<linger>.size))
             Self.closeSocket(connection)
             return true
+        }
+
+        /// Accepts a connection and answers its next `count` requests with success, for commands whose reply has a
+        /// structure of 4 bytes: echo, tree disconnect and logoff. Then closes it. Returns the commands it answered.
+        func answerNextConnection(requests count: Int) async -> [UInt16] {
+            // Blocks, so it must not take a thread of the cooperative pool.
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global()
+                    .async { continuation.resume(returning: self.serveNextConnection(requests: count)) }
+            }
+        }
+
+        private func serveNextConnection(requests count: Int) -> [UInt16] {
+            let connection = accept(socket, nil, nil)
+            guard connection >= 0 else { return [] }
+            defer { Self.closeSocket(connection) }
+            var commands: [UInt16] = []
+            while commands.count < count {
+                guard let prefix = Self.receive(4, from: connection) else { break }
+                let length = Int(prefix[1]) << 16 | Int(prefix[2]) << 8 | Int(prefix[3])
+                guard length >= 64, let request = Self.receive(length, from: connection) else { break }
+                commands.append(UInt16(request[12]) | UInt16(request[13]) << 8)
+                var header = Array(request[..<64])
+                header.replaceSubrange(8 ..< 12, with: [0, 0, 0, 0]) // Status
+                header.replaceSubrange(14 ..< 16, with: [1, 0]) // Credits granted
+                header.replaceSubrange(16 ..< 20, with: [1, 0, 0, 0]) // SMB2_FLAGS_SERVER_TO_REDIR
+                let reply: [UInt8] = [0, 0, 0, 68] + header + [4, 0, 0, 0]
+                guard send(connection, reply, reply.count, 0) == reply.count else { break }
+            }
+            return commands
+        }
+
+        private static func receive(_ count: Int, from connection: Int32) -> [UInt8]? {
+            var bytes: [UInt8] = []
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while bytes.count < count {
+                let received = recv(connection, &buffer, min(buffer.count, count - bytes.count), 0)
+                guard received > 0 else { return nil }
+                bytes += buffer[..<received]
+            }
+            return bytes
         }
 
         var location: SMBLocation {

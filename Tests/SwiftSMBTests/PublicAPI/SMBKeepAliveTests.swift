@@ -386,22 +386,41 @@ struct SMBKeepAliveTests {
         let runningDuringCallback = Locked<Bool?>(nil)
         let weakConnection = WeakConnection(connection)
 
-        try connection.startKeepAlive(SMBKeepAlive.Configuration(interval: 0.1, timeout: 2) { problem in
+        // No answer comes within such a deadline, and the connection stays open.
+        try connection.startKeepAlive(SMBKeepAlive.Configuration(interval: 0.1, timeout: 1e-9) { problem in
             runningDuringCallback.value = weakConnection.connection?.isKeepAliveRunning
             problems.record(problem)
         })
-        // Break the transport under the connection, so the next echo fails or gets no answer.
-        try await Bridge.closeContext(context: connection.requireContext())
         try await waitUntil { problems.otherCount == 1 && !connection.isKeepAliveRunning }
         #expect(problems.slowCount == 0)
         #expect(runningDuringCallback.value == true)
-        #expect(connection.commandTimeoutSeconds == 2)
-        #expect(try await Bridge.timeout(context: connection.requireContext()) == 2)
+        #expect(connection.commandTimeoutSeconds == 1)
+        #expect(try await Bridge.timeout(context: connection.requireContext()) == 1)
 
         // An explicit stop removes it, although the keep-alive already stopped.
         connection.stopKeepAlive()
         #expect(connection.commandTimeoutSeconds == 0)
         #expect(try await Bridge.timeout(context: connection.requireContext()) == 0)
+    }
+
+    @Test("an echo that finds the connection broken is reported once, and closes the client")
+    func brokenConnectionClosesTheClient() async throws {
+        let connection = try await connect()
+        let problems = ProblemLog()
+        let closedDuringCallback = Locked<Bool?>(nil)
+        let weakConnection = WeakConnection(connection)
+
+        try connection.startKeepAlive(SMBKeepAlive.Configuration(interval: 0.1, timeout: 2) { problem in
+            closedDuringCallback.value = weakConnection.connection?.closed
+            problems.record(problem)
+        })
+        // Break the transport under the connection, so the next echo fails.
+        try await Bridge.closeContext(context: connection.requireContext())
+        try await waitUntil { problems.otherCount == 1 && !connection.isKeepAliveRunning }
+        #expect(problems.slowCount == 0)
+        #expect(closedDuringCallback.value == true)
+        connection.stopKeepAlive()
+        try await connection.close()
     }
 
     /// Connects and starts a keep-alive, and returns only a weak reference, so the connection is released on return.

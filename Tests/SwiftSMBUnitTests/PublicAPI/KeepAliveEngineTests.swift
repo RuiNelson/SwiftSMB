@@ -491,6 +491,16 @@ struct KeepAliveEngineTests {
         #expect(harness.problems == ["noResponse(1.0)"])
     }
 
+    @Test("no answer is reported also when the late echo has closed the broken connection meanwhile")
+    func noResponseOnBrokenConnection() async {
+        let harness = Harness(interval: 0.02)
+        harness.outcome = .noResponse(timeout: 1)
+        harness.onEcho = { _ in harness.gone = true }
+        await harness.start().value
+        #expect(harness.echoCount == 1)
+        #expect(harness.problems == ["noResponse(1.0)"])
+    }
+
     @Test("a failed echo is reported once and stops the keep-alive")
     func failureStops() async {
         let harness = Harness(interval: 0.05)
