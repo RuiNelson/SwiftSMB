@@ -33,11 +33,36 @@ extension Bridge {
                 operation: "canonicalPath",
                 opening: OpenRequest(path: path, access: .readAttributes)
             )
-            let name = try compound.query(.file(.normalizedName), maximumLength: 65536) { reply in
-                try reply.path(at: 4, byteCount: reply.length(at: 0))
-            }
+            let normalizedPath = try compound.queryNormalizedPath()
             try compound.close()
-            return (compound, { try String(Substring(name.get().utf8.drop { $0 == UInt8(ascii: "/") })) })
+            return (compound, normalizedPath.get)
+        }
+    }
+
+    /// Returns the path that leads to a directory without going through links, relative to the root of the share.
+    ///
+    /// A server that follows links itself tells only in the normalized name that there are any. One that cannot give
+    /// it, such as any server before SMB 3.1.1, leaves the links that it follows on the path.
+    static func realDirectoryPath(context: Context, path: String) async throws -> String {
+        try await ask(context: context, path: path, requestCount: 3) { context, path in
+            let compound = try Compound(
+                context: context,
+                operation: "realDirectoryPath",
+                opening: OpenRequest(path: path, access: .readAttributes, options: .directoryFile)
+            )
+            let normalizedPath = try compound.queryNormalizedPath(isRequired: false)
+            try compound.close()
+            return (compound, { (try? normalizedPath.get()) ?? path })
+        }
+    }
+}
+
+private extension Bridge.Compound {
+    /// Asks for the path of the item as the server stores it, relative to the root of the share.
+    func queryNormalizedPath(isRequired: Bool = true) throws -> Answer<String> {
+        try query(.file(.normalizedName), maximumLength: 65536, isRequired: isRequired) { reply in
+            let path = try reply.path(at: 4, byteCount: reply.length(at: 0))
+            return String(Substring(path.utf8.drop { $0 == UInt8(ascii: "/") }))
         }
     }
 }

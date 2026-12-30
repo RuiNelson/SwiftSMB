@@ -741,10 +741,11 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
     ///   - destination: The target path that the link will point to.
     ///   - isDirectory: `true` to create a directory link and `false` to create a file link. Pass `nil`, the
     /// default, to look the target up first: a relative target is resolved against the directory that holds the
-    /// link and an absolute one against the share root. A target that cannot be found or inspected, such as a
-    /// drive-letter path, is treated as a file. Servers that cannot store directory links, such as Samba, reject a
-    /// directory link, in which case a looked-up directory target falls back to a file link, which they accept. An
-    /// explicit `true` is never retried.
+    /// link and an absolute one against the share root. A `..` leads out of the directory that a link before it leads
+    /// to, also when that link is on `path`; servers that follow links themselves tell where that is only over SMB
+    /// 3.1.1. A target that cannot be found or inspected, such as a drive-letter path, is treated as a file. Servers
+    /// that cannot store directory links, such as Samba, reject a directory link, in which case a looked-up directory
+    /// target falls back to a file link, which they accept. An explicit `true` is never retried.
     ///   - isAbsolute: Pass `true` to treat the target as an absolute path on the server even if it does not start
     /// with a drive letter or separator. Defaults to `false`.
     /// - Throws: ``SMBMisuseError/clientUsedAfterClosing`` or ``SMBError``.

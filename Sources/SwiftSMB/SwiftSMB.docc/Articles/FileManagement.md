@@ -344,6 +344,10 @@ get a file link for a directory target instead. Pass `isDirectory: true` or `fal
 `true` is never retried and fails on servers that cannot store directory links, without leaving an empty directory
 behind.
 
+A `..` in the target leads out of the directory that a link before it leads to, also when that link is in the path of
+the new one. Servers that follow links themselves, as Samba does by default, tell where that is only over SMB 3.1.1:
+with an older version, pass `isDirectory` for such a target.
+
 A target that starts with a drive letter or a path separator is taken as absolute on the server; pass
 `isAbsolute: true` to force that for any other target. Windows servers normally only let administrators create
 symbolic links.

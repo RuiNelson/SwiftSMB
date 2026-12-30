@@ -308,6 +308,80 @@ struct SMBLinksLeftToClientTests {
         }
     }
 
+    @Test("a parent segment in the target of a new link leads out of where a link leads", arguments: [
+        (link: "directory-link/new", target: "../target", isDirectory: true),
+        (link: "directory-link/new", target: "deep", isDirectory: true),
+        (link: "directory-link/new", target: "file.txt", isDirectory: false),
+        (link: "directory-link/deep/new", target: "../deep", isDirectory: true),
+        (link: "directory-link/deep/new", target: "../../target", isDirectory: true),
+        (link: "directory-link/deep/new", target: "../../../target", isDirectory: false),
+        (link: "target/deep/new", target: "../../directory-link/deep/../deep", isDirectory: true),
+        (link: "new", target: "directory-link/../target", isDirectory: true),
+        (link: "new", target: "directory-link/deep/../../target", isDirectory: true),
+        (link: "new", target: "directory-link/deep/../file.txt", isDirectory: false),
+        (link: "new", target: "directory-link/../missing", isDirectory: false),
+        (link: "new", target: "missing/../target", isDirectory: false),
+        (link: "new", target: "file-link/../deep", isDirectory: false),
+        (link: "new", target: "outside-link/../target", isDirectory: false),
+        (link: "new", target: "loop-a/../target", isDirectory: false),
+        (link: "new", target: "/directory-link/../target", isDirectory: true),
+    ])
+    func linkTargetIsDirectoryAfterLinks(link: String, target: String, isDirectory: Bool) async throws {
+        let client = try await windowsShareConnection(share: TestShare.links)
+        defer { try? await client.close() }
+        let answer = try await client.linkTargetIsDirectory(target: target, linkPath: link, isAbsolute: false)
+        #expect(answer == isDirectory)
+    }
+
+    @Test("a directory behind a link is found, also without the normalized names of SMB 3.1.1", arguments: [
+        SMBConfiguration.Dialect.smb3_02,
+        .smb3_11,
+    ])
+    func realDirectoryPath(dialect: SMBConfiguration.Dialect) async throws {
+        let client = try await SMBClient(
+            SMBLocation(host: testServerHost),
+            share: TestShare.links,
+            credentials: SMBCredentials(user: TestCredentials.user, password: TestCredentials.password),
+            configuration: SMBConfiguration(dialect: .exact(dialect))
+        )
+        defer { try? await client.close() }
+        let context = try client.requireContext()
+        for (path, expected) in [
+            ("target/deep", "target/deep"),
+            ("directory-link", "target"),
+            ("directory-link/deep", "target/deep"),
+        ] {
+            #expect(try await Bridge.realDirectoryPath(context: context, path: path) == expected)
+        }
+        for path in ["directory-link/missing", "file-link", "top.txt", "outside-link", "loop-a"] {
+            await #expect(throws: SMBError.self, "\(path)") {
+                try await Bridge.realDirectoryPath(context: context, path: path)
+            }
+        }
+        #expect(try await client.linkTargetIsDirectory(
+            target: "../deep",
+            linkPath: "directory-link/deep/new",
+            isAbsolute: false
+        ))
+    }
+
+    @Test("a parent segment leads out of where a link leads also when the server follows the link", arguments: [
+        (link: "followed/tree/link/new", target: "../target", isDirectory: true),
+        (link: "followed/tree/link/new", target: "../../followed", isDirectory: true),
+        (link: "followed/tree/link/new", target: "../link", isDirectory: false),
+        (link: "followed/tree/link/new", target: "keep.txt", isDirectory: false),
+        (link: "followed/tree/link/new", target: "../tree/link/../target", isDirectory: true),
+        (link: "new", target: "followed/tree/link/../target", isDirectory: true),
+        (link: "new", target: "followed/tree/link", isDirectory: true),
+        (link: "new", target: "followed/tree/../target", isDirectory: true),
+    ])
+    func linkTargetIsDirectoryAfterFollowedLinks(link: String, target: String, isDirectory: Bool) async throws {
+        let client = try await windowsShareConnection(share: TestShare.private)
+        defer { try? await client.close() }
+        let answer = try await client.linkTargetIsDirectory(target: target, linkPath: link, isAbsolute: false)
+        #expect(answer == isDirectory)
+    }
+
     @Test("the server is asked for the target of a new link, not the cache")
     func linkTargetIsDirectoryWithStaleCache() async throws {
         try await withDirectoryBehindLink { client, name in

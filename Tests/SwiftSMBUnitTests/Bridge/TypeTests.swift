@@ -901,49 +901,93 @@ struct StatAttributesTests {
 // MARK: - SMBClient link target lookup
 
 struct LinkTargetLookupTests {
-    private func lookup(_ target: String, from linkPath: String, isAbsolute: Bool = false) -> String? {
-        SMBClient.linkTargetLookupPath(target: target, linkPath: linkPath, isAbsolute: isAbsolute)
+    /// - Parameter links: Where the directories that are links, or behind one, really are.
+    private func lookup(
+        _ target: String,
+        from linkPath: String,
+        isAbsolute: Bool = false,
+        links: [String: String] = [:]
+    ) async throws -> String? {
+        try await SMBClient.linkTargetLookupPath(target: target, linkPath: linkPath, isAbsolute: isAbsolute) {
+            links[$0] ?? $0
+        }
     }
 
-    @Test("relative target resolves against the link's directory") func relativeTarget() {
-        #expect(lookup("hello.txt", from: "dir/link") == "dir/hello.txt")
-        #expect(lookup("sub/hello.txt", from: "dir/link") == "dir/sub/hello.txt")
+    @Test("relative target resolves against the link's directory") func relativeTarget() async throws {
+        #expect(try await lookup("hello.txt", from: "dir/link") == "dir/hello.txt")
+        #expect(try await lookup("sub/hello.txt", from: "dir/link") == "dir/sub/hello.txt")
     }
 
-    @Test("relative target of a link at the share root") func relativeTargetAtRoot() {
-        #expect(lookup("hello.txt", from: "link") == "hello.txt")
+    @Test("relative target of a link at the share root") func relativeTargetAtRoot() async throws {
+        #expect(try await lookup("hello.txt", from: "link") == "hello.txt")
     }
 
-    @Test("parent segments are resolved") func parentSegments() {
-        #expect(lookup("../other/file", from: "a/b/link") == "a/other/file")
-        #expect(lookup("./file", from: "a/link") == "a/file")
+    @Test("parent segments are resolved") func parentSegments() async throws {
+        #expect(try await lookup("../other/file", from: "a/b/link") == "a/other/file")
+        #expect(try await lookup("./file", from: "a/link") == "a/file")
     }
 
-    @Test("backslashes are separators") func backslashes() {
-        #expect(lookup("..\\other\\file", from: "a/b/link") == "a/other/file")
+    @Test("backslashes are separators") func backslashes() async throws {
+        #expect(try await lookup("..\\other\\file", from: "a/b/link") == "a/other/file")
     }
 
-    @Test("a separator is found before a combining mark") func separatorBeforeCombiningMark() {
-        #expect(lookup("..\\\u{301}x", from: "a/b/link").map { Array($0.utf8) } == Array("a/\u{301}x".utf8))
-        #expect(lookup("/\u{301}x", from: "a/link").map { Array($0.utf8) } == Array("\u{301}x".utf8))
+    @Test("a separator is found before a combining mark") func separatorBeforeCombiningMark() async throws {
+        #expect(try await lookup("..\\\u{301}x", from: "a/b/link").map { Array($0.utf8) } == Array("a/\u{301}x".utf8))
+        #expect(try await lookup("/\u{301}x", from: "a/link").map { Array($0.utf8) } == Array("\u{301}x".utf8))
     }
 
-    @Test("a leading separator looks the target up from the share root") func leadingSeparator() {
-        #expect(lookup("/foo/bar", from: "a/b/link") == "foo/bar")
-        #expect(lookup("\\foo\\bar", from: "a/b/link") == "foo/bar")
+    @Test("a leading separator looks the target up from the share root") func leadingSeparator() async throws {
+        #expect(try await lookup("/foo/bar", from: "a/b/link") == "foo/bar")
+        #expect(try await lookup("\\foo\\bar", from: "a/b/link") == "foo/bar")
     }
 
-    @Test("isAbsolute looks a relative-looking target up from the share root") func forcedAbsolute() {
-        #expect(lookup("foo/bar", from: "a/b/link", isAbsolute: true) == "foo/bar")
+    @Test("isAbsolute looks a relative-looking target up from the share root") func forcedAbsolute() async throws {
+        #expect(try await lookup("foo/bar", from: "a/b/link", isAbsolute: true) == "foo/bar")
     }
 
-    @Test("a drive-letter path cannot be looked up") func driveLetter() {
-        #expect(lookup("C:\\data", from: "link") == nil)
-        #expect(lookup("c:/data", from: "link") == nil)
+    @Test("a drive-letter path cannot be looked up") func driveLetter() async throws {
+        #expect(try await lookup("C:\\data", from: "link") == nil)
+        #expect(try await lookup("c:/data", from: "link") == nil)
     }
 
-    @Test("a target above the share root cannot be looked up") func escapesShareRoot() {
-        #expect(lookup("../../x", from: "a/link") == nil)
-        #expect(lookup("../x", from: "link") == nil)
+    @Test("a target above the share root cannot be looked up") func escapesShareRoot() async throws {
+        #expect(try await lookup("../../x", from: "a/link") == nil)
+        #expect(try await lookup("../x", from: "link") == nil)
+    }
+
+    @Test("a parent segment leads out of where a link leads") func parentSegmentsAfterLinks() async throws {
+        let links = ["link": "deep/er/target", "a/link": "b/target", "b/other": "c/d", "top": "x"]
+        #expect(try await lookup("../file", from: "link/new", links: links) == "deep/er/file")
+        #expect(try await lookup("../../file", from: "link/new", links: links) == "deep/file")
+        #expect(try await lookup("link/../file", from: "a/new", links: links) == "b/file")
+        #expect(try await lookup("link/../other/../file", from: "a/new", links: links) == "c/file")
+        #expect(try await lookup("/link/../file", from: "a/new", links: links) == "deep/er/file")
+        #expect(try await lookup("link/..", from: "a/new", links: links) == "b")
+        // One out of the share as it is written, and one that is not.
+        #expect(try await lookup("../../../file", from: "link/new", links: links) == "file")
+        #expect(try await lookup("../../file", from: "top/new", links: links) == nil)
+    }
+
+    @Test("the root is its own parent only for a target that starts there") func parentOfRoot() async throws {
+        #expect(try await lookup("/../x", from: "a/link") == "x")
+        #expect(try await lookup("../x", from: "a/link", isAbsolute: true) == nil)
+    }
+
+    @Test("directories are only asked for before parent segments, once for each run of them", arguments: [
+        ("file", []),
+        ("./sub/file", []),
+        ("/sub/file", []),
+        ("../../file", ["a/b"]),
+        ("../sub/../../file", ["a/b", "a/sub"]),
+        ("/../file", []),
+        ("C:/../file", []),
+    ])
+    func requests(target: String, expected: [String]) async throws {
+        var directories: [String] = []
+        _ = try await SMBClient.linkTargetLookupPath(target: target, linkPath: "a/b/link", isAbsolute: false) {
+            directories.append($0)
+            return $0
+        }
+        #expect(directories == expected)
     }
 }

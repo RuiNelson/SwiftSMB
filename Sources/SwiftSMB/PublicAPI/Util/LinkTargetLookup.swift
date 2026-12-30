@@ -9,11 +9,21 @@ extension SMBClient {
     /// names a volume on the server and cannot be reached through a share, and a relative target that climbs above the
     /// share root leaves it.
     ///
+    /// A `..` leads to the parent of where a directory really is, which the path to it does not tell if there are links
+    /// on it.
+    ///
     /// - Parameters:
     ///   - target: The target the link will point to.
     ///   - linkPath: The validated, share-relative path of the link.
     ///   - isAbsolute: Whether the target is to be treated as an absolute path on the server.
-    static func linkTargetLookupPath(target: String, linkPath: String, isAbsolute: Bool) -> String? {
+    ///   - realPath: Returns the path of the directory at a path, without links. Only called before a `..`, once for
+    /// each run of them.
+    static func linkTargetLookupPath(
+        target: String,
+        linkPath: String,
+        isAbsolute: Bool,
+        realPath: (_ directory: String) async throws -> String
+    ) async throws -> String? {
         // Byte by byte, here and below: a separator before a combining mark is part of one `Character` with it.
         let target = String(
             decoding: target.utf8.map { $0 == UInt8(ascii: "\\") ? UInt8(ascii: "/") : $0 },
@@ -25,17 +35,27 @@ extension SMBClient {
             return nil
         }
 
-        let candidate = if isAbsolute || target.utf8.first == UInt8(ascii: "/") {
-            target.pathComponents.path
-        }
-        else {
-            linkPath.removingLastPathComponent.appendingPathComponent(target)
+        func components(_ path: String) -> [Substring] {
+            path.utf8.split(separator: UInt8(ascii: "/")).map(Substring.init)
         }
 
-        guard !candidate.utf8.split(separator: UInt8(ascii: "/")).map(Substring.init).contains("..") else {
-            return nil
+        let isRooted = target.utf8.first == UInt8(ascii: "/")
+        var candidate = isAbsolute || isRooted ? [] : components(linkPath.removingLastPathComponent)
+        var mayHaveLinks = true
+        for component in components(target) where component != "." {
+            guard component == ".." else {
+                candidate.append(component)
+                mayHaveLinks = true
+                continue
+            }
+            if mayHaveLinks, !candidate.isEmpty {
+                candidate = try await components(realPath(candidate.joined(separator: "/")))
+                mayHaveLinks = false
+            }
+            // The parent of the root is the root itself, but only for a target that starts there.
+            guard candidate.popLast() != nil || isRooted else { return nil }
         }
-        return candidate
+        return candidate.joined(separator: "/")
     }
 
     /// Best-effort check of whether the target of a link to be created is a directory.
@@ -43,11 +63,16 @@ extension SMBClient {
     /// A target that does not exist, cannot be reached through the share, or cannot be inspected is reported as not
     /// being a directory, like a dangling link on a POSIX system.
     func linkTargetIsDirectory(target: String, linkPath: String, isAbsolute: Bool) async throws -> Bool {
-        guard let lookupPath = Self.linkTargetLookupPath(target: target, linkPath: linkPath, isAbsolute: isAbsolute) else {
-            return false
-        }
-
         do {
+            let lookupPath = try await Self.linkTargetLookupPath(
+                target: target,
+                linkPath: linkPath,
+                isAbsolute: isAbsolute
+            ) { directory in
+                try await Bridge.realDirectoryPath(context: requireContext(), path: directory)
+            }
+            guard let lookupPath else { return false }
+
             // The server is asked, never the cache: the kind of the link stays what it is created with.
             guard let stat = try await statOnServer(path: lookupPath) else {
                 return false
