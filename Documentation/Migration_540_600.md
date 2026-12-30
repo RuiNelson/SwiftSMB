@@ -487,6 +487,17 @@ The control connection is still yours to close. `close()` used to wait for the c
 are still running when you close it fail, as checks the server could not answer do. If several caches share a storage
 and you relied on `close()` to free the budget, call `removeAll()`.
 
+### Caches receive the stats of files behind links apart
+
+- **Affects:** types that conform to `SMBBlockLevelReadCache`
+- **Compiler error:** yes
+
+Opening a file now follows the symbolic links that the server leaves to the client, as Windows does, while
+`stat(path:)` shows the link itself. So `SMBBlockLevelReadCache` has a new requirement,
+`storeLinkTargetStat(_:path:request:)`, which receives the stats of a file opened through such a link. Compare them with
+the version of the blocks you hold for the path, as you do in `storeStat`, but do not answer `retrieveStat` with them. A
+cache that wraps another one forwards the call.
+
 ## New in 6.0.0
 
 - `SMBClientProtocol`, `SMBFileProtocol`, and `SMBClientWithCache` describe the client and the file, so that you can

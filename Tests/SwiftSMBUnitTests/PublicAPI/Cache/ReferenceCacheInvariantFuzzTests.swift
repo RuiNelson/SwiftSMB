@@ -199,6 +199,12 @@ struct ReferenceCacheInvariantFuzzTests {
 
             case 44 ..< 58:
                 let result = stat(&generator)
+                if let result, result.type == .file, generator.chance(0.2) {
+                    let stored = request(&generator) ?? SMBCache.RequestID()
+                    await cache.storeLinkTargetStat(result, path: path, request: stored)
+                    calls.append("storeLinkTargetStat(\(result), \(path.debugDescription))")
+                    continue
+                }
                 await cache.storeStat(result, path: path, request: request(&generator))
                 calls.append("storeStat(\(result.map { "\($0)" } ?? "nothing"), \(path.debugDescription))")
 

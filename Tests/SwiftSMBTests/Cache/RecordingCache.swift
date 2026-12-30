@@ -8,6 +8,7 @@ actor RecordingCache: SMBBlockLevelReadCache {
         case storeBlock(path: String, offset: UInt64, data: Data, source: SMBCache.BlockSource)
         case retrieveBlock(path: String, offset: FileOffset, upTo: FileSize)
         case storeStat(path: String, size: UInt64?)
+        case storeLinkTargetStat(path: String, size: UInt64)
         case storeDirectoryListing(path: String, names: Set<String>)
         case retrieveStat(path: String)
         case retrieveDirectoryListing(path: String)
@@ -33,7 +34,8 @@ actor RecordingCache: SMBBlockLevelReadCache {
         var paths: [String] {
             switch self {
             case let .storeBlock(path, _, _, _), let .retrieveBlock(path, _, _), let .storeStat(path, _),
-                 let .storeDirectoryListing(path, _), let .retrieveStat(path), let .retrieveDirectoryListing(path),
+                 let .storeLinkTargetStat(path, _), let .storeDirectoryListing(path, _), let .retrieveStat(path),
+                 let .retrieveDirectoryListing(path),
                  let .didAppend(path, _), let .invalidate(path):
                 [path]
             case let .didRename(from, to):
@@ -49,6 +51,8 @@ actor RecordingCache: SMBBlockLevelReadCache {
                 "retrieveBlock(\(path), \(offset), upTo: \(upTo))"
             case let .storeStat(path, size):
                 "storeStat(\(path), size: \(size.map(String.init) ?? "nil"))"
+            case let .storeLinkTargetStat(path, size):
+                "storeLinkTargetStat(\(path), size: \(size))"
             case let .storeDirectoryListing(path, names):
                 "storeDirectoryListing(\(path), \(names.sorted()))"
             case let .retrieveStat(path):
@@ -203,6 +207,12 @@ actor RecordingCache: SMBBlockLevelReadCache {
     func storeStat(_ result: SMBStat?, path: String, request: SMBCache.RequestID) async {
         await holdIfAsked()
         events.append(.storeStat(path: path, size: result?.size))
+        requestCalls.append(.store(request))
+    }
+
+    func storeLinkTargetStat(_ target: SMBStat, path: String, request: SMBCache.RequestID) async {
+        await holdIfAsked()
+        events.append(.storeLinkTargetStat(path: path, size: target.size))
         requestCalls.append(.store(request))
     }
 

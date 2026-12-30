@@ -208,6 +208,10 @@ private actor RecordingCache: SMBBlockLevelReadCache {
         calls.append("storeStat(\(path))")
     }
 
+    func storeLinkTargetStat(_ target: SMBStat, path: String, request: SMBCache.RequestID) {
+        calls.append("storeLinkTargetStat(\(path))")
+    }
+
     func storeDirectoryListing(_ entries: [SMBDirectory.Entry], path: String, request: SMBCache.RequestID) {
         calls.append("storeDirectoryListing(\(path), \(entries.count))")
     }

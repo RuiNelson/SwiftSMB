@@ -90,10 +90,13 @@ extension Bridge {
     ///
     /// - Parameters:
     ///   - followsLastLink: Whether a link at the end of the path is followed too. Otherwise it is an error.
+    ///   - onLastLink: Called when a link at the end of the path is followed.
     ///   - build: Makes the compound for a path, and the closure that gives the answer once it has finished.
     static func runFollowingLinks<Value>(
         path: String,
         followsLastLink: Bool = true,
+        onLastLink: () -> Void = {
+        },
         _ build: (_ path: String) throws -> (compound: Compound, answer: () throws -> Value)
     ) throws -> Value {
         var trail = LinkTrail(path: path, followsLastLink: followsLastLink)
@@ -106,6 +109,9 @@ extension Bridge {
             catch {
                 guard let link = compound.linkOnPath else { throw error }
                 try trail.follow(link, after: error, operation: compound.operation)
+                if link.unresolvedLength == 0 {
+                    onLastLink()
+                }
             }
         }
     }
@@ -240,7 +246,8 @@ extension Bridge {
             }
         }
 
-        var fileID = try runFollowingLinks(path: path) { [open] path in
+        var isLinkTarget = false
+        var fileID = try runFollowingLinks(path: path, onLastLink: { isLinkTarget = true }) { [open] path in
             var open = open
             open.path = path
             let compound = Compound(context: context, operation: operation)
@@ -249,7 +256,11 @@ extension Bridge {
         guard let raw = smb2_fh_from_file_id(context.raw, &fileID) else {
             throw SMBError.unknown(operation: operation, message: "Out of memory for a file handle")
         }
-        let file = FileHandle(raw: raw, appendsWrites: flags.options.contains(.append))
+        let file = FileHandle(
+            raw: raw,
+            appendsWrites: flags.options.contains(.append),
+            isLinkTarget: isLinkTarget
+        )
         context.fileHandles[ObjectIdentifier(file)] = file
         return file
     }

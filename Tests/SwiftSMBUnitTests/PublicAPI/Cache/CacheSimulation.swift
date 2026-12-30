@@ -76,9 +76,7 @@ final class CacheSimulation {
         /// without renaming anything, goes on being written through its handle.
         var writesThroughSilencedHandles = false
 
-        /// Whether some files are reached through symbolic links that the server leaves to the client. Only with a
-        /// cache that never answers stats: the stat of an open file would take the place of that of the link at its
-        /// path.
+        /// Whether some files are reached through symbolic links that the server leaves to the client.
         var makesLinks = false
 
         var description: String {
@@ -110,6 +108,9 @@ final class CacheSimulation {
         let registration: UInt64
         let access: Access
         let appends: Bool
+
+        /// Whether the file was reached through a link that the client followed.
+        let isLinkTarget: Bool
         var offset: UInt64 = 0
         var wroteToFile = false
         var isBusy = false
@@ -122,12 +123,13 @@ final class CacheSimulation {
             access != .readOnly
         }
 
-        init(id: Int, inode: Int, registration: UInt64, access: Access, appends: Bool) {
+        init(id: Int, inode: Int, registration: UInt64, access: Access, appends: Bool, isLinkTarget: Bool) {
             self.id = id
             self.inode = inode
             self.registration = registration
             self.access = access
             self.appends = appends
+            self.isLinkTarget = isLinkTarget
         }
     }
 
@@ -1116,6 +1118,7 @@ final class CacheSimulation {
     ) -> Operation {
         let changes = create || truncate
         var inode: Int?
+        var isLinkTarget = false
         var registration: UInt64?
         var change: OpenFileRegistry.ChangeTicket?
         var registered = false
@@ -1139,7 +1142,8 @@ final class CacheSimulation {
                 inode: inode,
                 registration: registration,
                 access: access,
-                appends: appends
+                appends: appends,
+                isLinkTarget: isLinkTarget
             )
 
             // Nothing uses the file before the open returns it.
@@ -1163,6 +1167,7 @@ final class CacheSimulation {
                     change = simulation.registry.beginChange()
                 }
                 inode = simulation.server.open(path, create: create, truncate: truncate)
+                isLinkTarget = inode != nil && simulation.server.inode(at: path) != inode
                 simulation.note(
                     operation,
                     "server: open(create: \(create), truncate: \(truncate)) -> \(inode.map { "inode \($0)" } ?? "fails")"
@@ -1560,8 +1565,8 @@ final class CacheSimulation {
                         await simulation.invalidateSilenced(ticket, operation)
                     }
                     else if let finalStat, let request {
-                        await simulation.cache.storeStat(Self.smbStat(finalStat), path: ticket.path, request: request)
-                        simulation.note(operation, "storeStat(\(Self.spell(ticket.path))), the final one")
+                        await simulation.storeStat(finalStat, of: handle, path: ticket.path, request: request)
+                        simulation.note(operation, "stores the final stat, of \(Self.spell(ticket.path))")
                     }
                     else {
                         await simulation.cache.invalidate(path: ticket.path)
@@ -1578,6 +1583,21 @@ final class CacheSimulation {
         operation.handle = handle
         operation.isClose = true
         return operation
+    }
+
+    /// Hands the cache a stat of an open file, as `SMBFile` does.
+    private func storeStat(
+        _ stat: SimulatedServer.Stat,
+        of handle: Handle,
+        path: String,
+        request: SMBCache.RequestID
+    ) async {
+        if handle.isLinkTarget {
+            await cache.storeLinkTargetStat(Self.smbStat(stat), path: path, request: request)
+        }
+        else {
+            await cache.storeStat(Self.smbStat(stat), path: path, request: request)
+        }
     }
 
     /// The steps of `SMBFile.stat`.
@@ -1617,8 +1637,8 @@ final class CacheSimulation {
                     await simulation.invalidateSilenced(ticket, operation)
                     return
                 }
-                await simulation.cache.storeStat(Self.smbStat(stat), path: ticket.path, request: request)
-                simulation.note(operation, "storeStat(\(Self.spell(ticket.path))), of the open file")
+                await simulation.storeStat(stat, of: handle, path: ticket.path, request: request)
+                simulation.note(operation, "stores the stat of the open file, of \(Self.spell(ticket.path))")
                 simulation.glue(operation)
             },
             { simulation, operation in

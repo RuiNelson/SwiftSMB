@@ -284,11 +284,27 @@ extension SMBFile {
             let snapshot = changeSnapshot
             let stat = try await SMBStat(Bridge.fileStatistics(context: context, file: handle))
 
-            // Opening the file followed any link at its path.
             await report(.stat, since: snapshot) { cache, path in
-                await cache.storeStat(stat, path: path, request: request)
+                await Self.store(stat, of: handle, in: cache, path: path, request: request)
             }
             return stat
+        }
+    }
+
+    /// Hands `cache` a stat of the open file. A stat by path shows the same, unless the client followed a link at the
+    /// end of the path to open the file: it shows the link then.
+    private static func store(
+        _ stat: SMBStat,
+        of handle: Bridge.FileHandle,
+        in cache: any SMBBlockLevelReadCache,
+        path: String,
+        request: SMBCache.RequestID
+    ) async {
+        if handle.isLinkTarget {
+            await cache.storeLinkTargetStat(stat, path: path, request: request)
+        }
+        else {
+            await cache.storeStat(stat, path: path, request: request)
         }
     }
 
@@ -349,7 +365,7 @@ extension SMBFile {
         if wroteToFile {
             if let finalStat, let request {
                 await report(.stat, since: snapshot) { cache, path in
-                    await cache.storeStat(finalStat, path: path, request: request)
+                    await Self.store(finalStat, of: handle, in: cache, path: path, request: request)
                 }
             }
             else {

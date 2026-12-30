@@ -322,7 +322,7 @@ struct ReferenceCacheVersionTests {
 
             /// The stat made on opening the link, and a read through it.
             func read(_ target: SMBStat) async {
-                await Fuzz.stat(cache, target, path: "d/link")
+                await Fuzz.linkTargetStat(cache, target, path: "d/link")
                 await Fuzz.download(cache, bytes(100), path: "d/link")
                 #expect(await cache.cachedRanges(path: "d/link") == [0 ..< 100])
             }
@@ -331,12 +331,12 @@ struct ReferenceCacheVersionTests {
             for _ in 0 ..< 2 {
                 await Fuzz.stat(cache, link, path: "d/link")
                 #expect(await Fuzz.retrieve(cache, path: "d/link", upTo: 100) == bytes(100))
-                await Fuzz.stat(cache, target, path: "d/link")
+                await Fuzz.linkTargetStat(cache, target, path: "d/link")
                 #expect(await cache.cachedRanges(path: "d/link") == [0 ..< 100])
             }
 
             // The same link leads to a file that took the place of the target.
-            await Fuzz.stat(cache, Fuzz.file(size: 100, inode: 3), path: "d/link")
+            await Fuzz.linkTargetStat(cache, Fuzz.file(size: 100, inode: 3), path: "d/link")
             #expect(await cache.cachedRanges(path: "d/link") == [])
 
             // Another link took its place, or it was changed.
@@ -357,8 +357,48 @@ struct ReferenceCacheVersionTests {
         await Fuzz.download(cache, bytes(100), path: "f")
         await Fuzz.stat(cache, Fuzz.link(inode: 2), path: "f")
         // Opening the link stats the file it leads to, here alike in all but the inode.
-        await Fuzz.stat(cache, Fuzz.file(size: 100, inode: 3), path: "f")
+        await Fuzz.linkTargetStat(cache, Fuzz.file(size: 100, inode: 3), path: "f")
         #expect(await cache.cachedRanges(path: "f") == [])
+    }
+
+    @Test("a stat of a link's target versions its blocks, and answers no stat of the path")
+    func linkTargetStats() async {
+        for matching in [SMBReferenceCache.PathMatching.exact, .caseInsensitive] {
+            let cache = Fuzz.makeCache(metadata: .answer(for: 3600, includingMissing: true), pathMatching: matching)
+            let target = Fuzz.file(size: 100, inode: 1)
+
+            // Nothing is known of the path but its target.
+            await Fuzz.linkTargetStat(cache, target, path: "d/link")
+            await Fuzz.download(cache, bytes(100), path: "d/link")
+            #expect(await cache.cachedRanges(path: "d/link") == [0 ..< 100])
+            #expect(await Fuzz.cachedStat(cache, path: "d/link") == nil)
+
+            // What a stat and a listing showed of the link stays.
+            await Fuzz.list(cache, [Fuzz.entry("link", Fuzz.link(inode: 2))], path: "d")
+            await Fuzz.stat(cache, Fuzz.link(inode: 2), path: "d/link")
+            await Fuzz.linkTargetStat(cache, target, path: "d/link")
+            #expect(await Fuzz.cachedStat(cache, path: "d/link") == .exists(Fuzz.link(inode: 2)))
+            #expect(await Fuzz.cachedListing(cache, path: "d")?.count == 1)
+            #expect(await cache.cachedRanges(path: "d/link") == [0 ..< 100])
+
+            // What they showed before a link took the place of a file goes.
+            let file = Fuzz.file(size: 5, inode: 3)
+            await Fuzz.list(cache, [Fuzz.entry("other", file)], path: "e")
+            await Fuzz.stat(cache, file, path: "e/other")
+            await Fuzz.linkTargetStat(cache, target, path: "e/other")
+            #expect(await Fuzz.cachedStat(cache, path: "e/other") == nil)
+            #expect(await Fuzz.cachedListing(cache, path: "e") == nil)
+        }
+    }
+
+    @Test("a stat of a link's target is refused when its path changed since the request began")
+    func staleLinkTargetStat() async {
+        let cache = Fuzz.makeCache()
+        let request = SMBCache.RequestID()
+        await cache.beginRequest(request)
+        await cache.invalidate(path: "link")
+        await cache.storeLinkTargetStat(Fuzz.file(size: 100), path: "link", request: request)
+        #expect(await cache.trackedPaths == [])
     }
 
     @Test("a stat of a file that is a reparse point, but not a link, versions it")

@@ -211,7 +211,7 @@ struct ReferenceCacheSimulationTests {
     @Test("files read through links the server leaves to the client, as links come, go, and lead elsewhere")
     func linksLeftToTheClient() async {
         let result = await Self.simulate(CacheFuzz.seeds(200)) { seed in
-            var options = Self.options(seed: seed, answersMetadata: false, concurrent: seed % 4 < 2)
+            var options = Self.options(seed: seed, answersMetadata: seed % 8 < 4, concurrent: seed % 4 < 2)
             options.makesLinks = true
             return options
         }

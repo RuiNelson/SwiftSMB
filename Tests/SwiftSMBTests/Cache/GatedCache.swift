@@ -17,6 +17,7 @@ final class GatedCache: SMBBlockLevelReadCache, @unchecked Sendable {
         case storeUpload
         case retrieveBlock
         case storeStat
+        case storeLinkTargetStat
         case storeDirectoryListing
         case retrieveStat
         case retrieveDirectoryListing
@@ -170,6 +171,12 @@ final class GatedCache: SMBBlockLevelReadCache, @unchecked Sendable {
         await pass(.storeStat, path)
         await inner.storeStat(result, path: path, request: request)
         await pass(.storeStat, path, after: true)
+    }
+
+    func storeLinkTargetStat(_ target: SMBStat, path: String, request: SMBCache.RequestID) async {
+        await pass(.storeLinkTargetStat, path)
+        await inner.storeLinkTargetStat(target, path: path, request: request)
+        await pass(.storeLinkTargetStat, path, after: true)
     }
 
     func storeDirectoryListing(_ entries: [SMBDirectory.Entry], path: String, request: SMBCache.RequestID) async {

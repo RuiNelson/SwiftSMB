@@ -54,7 +54,7 @@ import Foundation
 ///
 /// A server may leave symbolic links to the client, as Windows does. Bytes read through a link are cached under the
 /// path of the link, and belong to the version of the file it leads to. A stat that shows the link itself leaves
-/// them, unless an earlier one showed another link there.
+/// them, unless an earlier one showed another link there. A stat of the path is never answered with that of the file.
 ///
 /// ## Control connection
 ///
@@ -283,6 +283,22 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
         default:
             removeEntries(equivalentTo: location)
         }
+    }
+
+    /// Compares the stat with the version the file's blocks came from, dropping them if it changed.
+    ///
+    /// It is not kept to answer from, since a stat of the path shows the link. It is refused when
+    /// ``storeStat(_:path:request:)`` would refuse it.
+    public func storeLinkTargetStat(_ target: SMBStat, path: String, request: SMBCache.RequestID) async {
+        let location = locate(path)
+        guard let started = requests.start(of: request),
+              changeLog.latestChange(atOrUnder: location.equivalenceKey) <= started.clock else {
+            return
+        }
+
+        dropAnswersWithoutLink(at: location)
+        dropDisagreeingEquivalents(of: location, version: FileVersion(target))
+        applyVersion(target, location: location, createIfMissing: true)
     }
 
     /// Compares every listed file the cache tracks with the version its blocks came from, drops tracked files the
@@ -872,6 +888,19 @@ extension SMBReferenceCache {
         }
 
         pruneMetadata()
+    }
+
+    /// Drops the stored stats of `location`, and the listings of its directory, that show something else than a link
+    /// there.
+    func dropAnswersWithoutLink(at location: Location) {
+        stats = stats.filter { _, stored in
+            stored.equivalenceKey != location.equivalenceKey || stored.stat?.type == .link
+        }
+        let parent = CachePath.parent(of: location.equivalenceKey)
+        listings = listings.filter { _, listing in
+            listing.equivalenceKey != parent
+                || listing.byEquivalenceKey[location.equivalenceKey]?.contains(where: Self.isLinkLike) == true
+        }
     }
 
     /// Keeps a listing of `directory` to answer from, and drops the stored stats of the entries it covers that it

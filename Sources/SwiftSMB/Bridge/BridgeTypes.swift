@@ -121,10 +121,13 @@ extension Bridge {
     final class FileHandle: @unchecked Sendable {
         private var raw: OpaquePointer?
         let appendsWrites: Bool
+        /// Whether the path the file was opened at is a symbolic link that the server left to the client to follow.
+        let isLinkTarget: Bool
 
-        init(raw: OpaquePointer, appendsWrites: Bool = false) {
+        init(raw: OpaquePointer, appendsWrites: Bool = false, isLinkTarget: Bool = false) {
             self.raw = raw
             self.appendsWrites = appendsWrites
+            self.isLinkTarget = isLinkTarget
         }
 
         func requireRaw() throws -> OpaquePointer {

@@ -132,7 +132,7 @@ public protocol SMBBlockLevelReadCache: Sendable {
 
     // MARK: Metadata
 
-    /// Hands over the result of a stat on `path`.
+    /// Hands over the result of a stat on `path`: what ``SMBClient/stat(path:)`` returns for it.
     ///
     /// A stat the connection made because ``retrieveStat(path:request:)`` did not answer, for
     /// ``SMBClient/stat(path:)``, ``SMBClient/statFile(path:)``, or ``SMBClient/statDirectory(path:)``, comes with that
@@ -147,16 +147,29 @@ public protocol SMBBlockLevelReadCache: Sendable {
     ///
     /// A stat by path, like opening a file, follows a symbolic link at `path` when the server resolves it. A server may
     /// leave links to the client instead, as Windows does. Opening a file follows the link then too, so blocks read
-    /// through `path`, and a stat of the open file, are of the file the link leads to, while a stat by path describes
-    /// the link itself, with the type ``SMBStat/NodeType/link``. Such a result neither confirms the blocks
-    /// held for `path` nor shows that they are stale. Only a stat of the file tells: ``SMBStat/inode`` tells another
-    /// file from a new version of the same one.
+    /// through `path` are of the file the link leads to, while a stat by path describes the link itself, with the type
+    /// ``SMBStat/NodeType/link``. Such a result neither confirms the blocks held for `path` nor shows that they are
+    /// stale. Only a stat of the file tells, which arrives with ``storeLinkTargetStat(_:path:request:)``.
     ///
     /// - Parameters:
     ///   - result: Metadata of the entry, or `nil` when nothing exists at `path`.
     ///   - path: Share-relative path that was stat'ed.
     ///   - request: The request the stat answers.
     func storeStat(_ result: SMBStat?, path: String, request: SMBCache.RequestID) async
+
+    /// Hands over the stat of a file the connection has open, which it reached by following a symbolic link at `path`
+    /// that the server leaves to the client.
+    ///
+    /// The connection calls this instead of ``storeStat(_:path:request:)``, with a request ``beginRequest(_:)``
+    /// started, for every stat of such a file. Compare it with the version of the blocks held for `path`, which are of
+    /// that file; ``SMBStat/inode`` tells another file from a new version of the same one. Do not answer a stat of
+    /// `path` with it: ``SMBClient/stat(path:)`` shows the link.
+    ///
+    /// - Parameters:
+    ///   - target: Metadata of the file the link leads to.
+    ///   - path: Share-relative path of the link.
+    ///   - request: The request the stat answers.
+    func storeLinkTargetStat(_ target: SMBStat, path: String, request: SMBCache.RequestID) async
 
     /// Hands over the entries of a directory listing of `path`, made for
     /// ``SMBClient/listDirectory(path:recursive:followLinks:)``
@@ -193,7 +206,7 @@ public protocol SMBBlockLevelReadCache: Sendable {
 
     /// Starts a request that no lookup starts: the connection is about to ask the server for the metadata of a file
     /// it has open, or of a path it must not take a stale answer for, and hands it over with
-    /// ``storeStat(_:path:request:)`` under `request`.
+    /// ``storeStat(_:path:request:)`` or ``storeLinkTargetStat(_:path:request:)`` under `request`.
     ///
     /// - Parameter request: The request this call starts.
     func beginRequest(_ request: SMBCache.RequestID) async

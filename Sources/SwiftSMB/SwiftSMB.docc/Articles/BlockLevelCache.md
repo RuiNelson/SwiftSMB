@@ -351,6 +351,10 @@ struct SkippingScratch: SMBBlockLevelReadCache {
         await inner.storeStat(result, path: path, request: request)
     }
 
+    func storeLinkTargetStat(_ target: SMBStat, path: String, request: SMBCache.RequestID) async {
+        await inner.storeLinkTargetStat(target, path: path, request: request)
+    }
+
     func storeDirectoryListing(_ entries: [SMBDirectory.Entry], path: String, request: SMBCache.RequestID) async {
         await inner.storeDirectoryListing(entries, path: path, request: request)
     }
@@ -427,8 +431,9 @@ hold of it.
 
 Symbolic links are the exception. When the server leaves them to the client, as Windows does, opening a file follows the
 link, and what is read is handed to your cache under the path of the link. A stat of that path shows the link itself, and
-so does a listing whatever the server does. Neither is a cue to drop the blocks: the stat the connection makes of every
-file it opens for reading describes the file the link leads to, so compare that one.
+so does a listing whatever the server does. Neither is a cue to drop the blocks: the connection hands over its stats of
+the file the link leads to with `storeLinkTargetStat`, one each time it opens the link for reading, so compare those. Do
+not answer `retrieveStat` with them, since a stat of the path shows the link.
 
 ### Paths
 

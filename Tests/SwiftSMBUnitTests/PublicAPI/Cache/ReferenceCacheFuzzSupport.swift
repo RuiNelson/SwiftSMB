@@ -210,6 +210,14 @@ enum CacheFuzz {
         await cache.requestEnded(request)
     }
 
+    /// Hands the cache the stat of the open file that a link left to the client leads to, the way the connection does.
+    static func linkTargetStat(_ cache: any SMBBlockLevelReadCache, _ target: SMBStat, path: String) async {
+        let request = SMBCache.RequestID()
+        await cache.beginRequest(request)
+        await cache.storeLinkTargetStat(target, path: path, request: request)
+        await cache.requestEnded(request)
+    }
+
     /// Hands the cache a listing the way the connection does when the cache does not answer.
     static func list(_ cache: any SMBBlockLevelReadCache, _ entries: [SMBDirectory.Entry], path: String) async {
         let request = SMBCache.RequestID()
