@@ -44,7 +44,6 @@ downloading the image.
 ### Essentials
 
 - <doc:GettingStarted>
-- <doc:SwiftSMB-Tutorials>
 
 ### Guides
 

@@ -113,7 +113,6 @@ calls the client really makes.
 - Files that use libc symbols need `#if canImport(Android) import Android #endif`; platform differences belong in
   `Bridge-Platform.swift`.
 - On Windows the SMB2 module pulls in `<windows.h>`: qualify clashing names, such as `Foundation.UUID`.
-- A public API change also touches the DocC catalog (`Sources/*/*.docc`, tutorial listings in `Resources/code`
-  included), the README and, for breaking changes in 6.0.0, `Documentation/Migration_540_600.md`. Nothing compiles the
-  tutorial listings.
+- A public API change also touches the DocC catalog (`Sources/*/*.docc`), the README and, for breaking changes in 6.0.0,
+  `Documentation/Migration_540_600.md`.
 - Releases follow the `github-release` skill in `.agents/skills`.

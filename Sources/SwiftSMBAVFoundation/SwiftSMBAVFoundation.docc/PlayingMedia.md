@@ -6,7 +6,7 @@ Stream audio and video files from an SMB share into `AVPlayer`, without download
 
 The `SwiftSMBAVFoundation` product streams audio and video files from an SMB share into AVFoundation, so you can play
 them with `AVPlayer` without downloading them first. Playback starts as soon as AVFoundation has the bytes it needs, and
-seeking only fetches the ranges around the new position. For a guided walk-through, follow the “Playing media from a share with AVFoundation” tutorial in the SwiftSMB tutorials.
+seeking only fetches the ranges around the new position.
 
 It is available on macOS 12+, iOS 15+, macCatalyst 15+, tvOS 15+, and visionOS 1+. On watchOS, Linux, and Android the
 module builds empty, because AVFoundation's resource loader isn't available there.

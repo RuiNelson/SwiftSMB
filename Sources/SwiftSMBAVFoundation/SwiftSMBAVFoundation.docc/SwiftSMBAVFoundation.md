@@ -24,7 +24,7 @@ player.play()
 
 The module is empty on watchOS, Linux, and Android, where AVFoundation's resource loader isn't available.
 
-This module builds on [SwiftSMB](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb). The [SwiftSMB tutorials](https://ruinelson.github.io/SwiftSMB/tutorials/swiftsmb-tutorials) include a step-by-step chapter on playing media.
+This module builds on [SwiftSMB](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb).
 
 ## Topics
 

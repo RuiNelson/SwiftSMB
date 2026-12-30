@@ -6,7 +6,7 @@ Keep what a connection reads from a share so that reading it again costs nothing
 
 This article walks you from adding a cache in two lines to replacing parts of it with your own. For the exact contract
 of each type and method, see the symbol documentation of ``SMBBlockLevelReadCache``, ``SMBReferenceCache``, and
-``SMBCache/Storage``. For a guided first run, follow <doc:CachingReads>.
+``SMBCache/Storage``.
 
 All examples assume you already have an open ``SMBClient``:
 

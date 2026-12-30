@@ -22,7 +22,7 @@ SwiftSMB is a Swift Package Manager library for talking to SMB2 and SMB3 file sh
 
 Use it when your app or service needs to browse Windows, Samba, NAS, or other SMB-compatible shares without shelling out to system tools.
 
-**[Read the documentation](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/)** for the guides and the API reference, or follow the **[tutorials](https://ruinelson.github.io/SwiftSMB/tutorials/swiftsmb-tutorials/)** to learn it step by step.
+**[Read the documentation](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/)** for the guides and the API reference.
 
 ## Cookbook
 
@@ -174,8 +174,7 @@ the storage backend, or plug in a cache of your own. See [Block-Level Cache](htt
 
 ### More guides
 
-The [documentation](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/) has an article for each of these, and a set of
-[step-by-step tutorials](https://ruinelson.github.io/SwiftSMB/tutorials/swiftsmb-tutorials/):
+The [documentation](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/) has an article for each of these:
 
 - [Getting Started](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/gettingstarted)
 - [Connections](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb/connections): timeouts, encryption, path validation, and running operations in parallel

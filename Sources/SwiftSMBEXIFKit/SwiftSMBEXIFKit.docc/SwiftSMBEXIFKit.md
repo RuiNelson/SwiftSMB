@@ -26,7 +26,7 @@ let thumbnail = try await metadata.readThumbnail()
 The module re-exports EXIFKit, so `import SwiftSMBEXIFKit` also brings in EXIFKit's types. It is only populated when
 SwiftSMB's `EXIFKit` package trait is enabled.
 
-This module builds on [SwiftSMB](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb). The [SwiftSMB tutorials](https://ruinelson.github.io/SwiftSMB/tutorials/swiftsmb-tutorials) include a step-by-step chapter on reading metadata and thumbnails.
+This module builds on [SwiftSMB](https://ruinelson.github.io/SwiftSMB/documentation/swiftsmb).
 
 ## Topics
 

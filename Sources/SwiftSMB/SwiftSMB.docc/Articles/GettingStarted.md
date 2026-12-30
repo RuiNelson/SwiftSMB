@@ -90,6 +90,5 @@ long operations such as transfers check for cancellation between blocks.
 
 ## Where to go next
 
-- Follow the <doc:SwiftSMB-Tutorials> for a guided, step-by-step introduction.
 - Read <doc:Connections> to tune timeouts, encryption, and signing.
 - Read <doc:ErrorHandling> to learn what can go wrong and how to react to it.
