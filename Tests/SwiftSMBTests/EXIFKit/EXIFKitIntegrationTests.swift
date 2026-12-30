@@ -1,7 +1,7 @@
 #if canImport(EXIFKit)
+    @testable import SwiftSMB
     @testable import SwiftSMBEXIFKit
     import Foundation
-    import SwiftSMB
     import Testing
 
     @Suite(.tags(.integration), .serverConcurrencyLimit)
@@ -204,6 +204,54 @@
                 }
                 #expect(try await connection.loadFile(path: path) == bytes)
                 #expect(try await names(in: directory, on: connection) == ["not-an-image.bin"])
+            }
+        }
+
+        @Test("a graceful close waits for an edit by path to finish", .timeLimit(.minutes(1)))
+        func gracefulCloseWaitsForEdit() async throws {
+            try await withTestDirectory { connection, directory in
+                let path = "\(directory)/photo.jpg"
+                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB"), path: path)
+
+                let editing = try await connection.fork()
+                var closing: Task<Void, any Error>?
+                try await editing.replaceImage(at: path, with: path) { source, temporary in
+                    closing = Task { try await editing.closeGracefully() }
+                    while editing.protectedOperations.withLock({ $0.phase }) == .accepting {
+                        try await Task.sleep(nanoseconds: 1_000_000)
+                    }
+                    try await source.removeImageMetadata(to: temporary)
+                }
+                try await closing?.value
+
+                #expect(editing.closed)
+                let contents = try await connection.loadFile(path: path)
+                #expect(contents.range(of: Data("SwiftSMB".utf8)) == nil)
+                #expect(contents.suffix(2) == Data([0xFF, 0xD9]))
+                #expect(try await names(in: directory, on: connection) == ["photo.jpg"])
+            }
+        }
+
+        @Test("an edit by path cut off by a close throws what the close caused, and leaves the image as it was")
+        func closeDuringEdit() async throws {
+            try await withTestDirectory { connection, directory in
+                let path = "\(directory)/photo.jpg"
+                let jpeg = makeJPEG(make: "SwiftSMB")
+                try await connection.dumpToFile(jpeg, path: path)
+
+                let editing = try await connection.fork()
+                let error = await #expect(throws: SMBError.self) {
+                    try await editing.replaceImage(at: path, with: path) { _, _ in
+                        try await editing.close()
+                        // What an operation running on the connection at that moment throws.
+                        throw SMBError.connectionClosed
+                    }
+                }
+                guard case .connectionClosed = error else {
+                    Issue.record("threw \(String(describing: error))")
+                    return
+                }
+                #expect(try await connection.loadFile(path: path) == jpeg)
             }
         }
 

@@ -49,7 +49,9 @@ extension SMBClient {
     ///
     /// Admission and completion count as connection activity, which postpones the keep-alive. The keep-alive's own echo
     /// passes `trackingActivity: false`, so that it does not postpone itself.
-    nonisolated(nonsending) func withOperation<T: Sendable>(
+    ///
+    /// `package`, not public, for the modules of this package whose operations take several calls.
+    package nonisolated(nonsending) func withOperation<T: Sendable>(
         trackingActivity: Bool = true,
         _ body: () async throws -> T
     ) async throws -> T {

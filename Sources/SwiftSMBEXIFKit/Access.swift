@@ -187,7 +187,8 @@
         /// Replaces the metadata of a remote image, in place or into another file.
         ///
         /// The new image is written to a temporary file next to the destination, then renamed over it, so a failure
-        /// leaves both the image and an existing destination as they were, and removes the temporary file. The rename
+        /// leaves both the image and an existing destination as they were, and removes the temporary file, unless the
+        /// connection was lost or closed with `close()`; `closeGracefully()` waits for the edit to finish. The rename
         /// replaces an existing destination in one step. Only when the server refuses that, usually because the file is
         /// open, is the destination first renamed to a backup next to it, which is renamed back if the final rename
         /// fails and removed once it succeeds. The new image is a new file: it takes
@@ -247,11 +248,12 @@
         }
     }
 
-    private extension SMBClientProtocol {
+    extension SMBClientProtocol {
         /// Opens the image at `sourcePath`, lets `edit` write the new image into a temporary file next to
         /// `destinationPath`, and renames the temporary file over `destinationPath`.
         ///
-        /// On failure, both handles are closed and the temporary file is removed.
+        /// On failure, both handles are closed and the temporary file is removed. The whole edit is one operation of
+        /// the connection, so `closeGracefully()` waits for it.
         func replaceImage(
             at destinationPath: String,
             with sourcePath: String,
@@ -262,7 +264,20 @@
             guard snapshot == nil else {
                 throw SMBError.invalidArgument(.snapshotCannotChange, operation: "SwiftSMBEXIFKit")
             }
+            guard let client = self as? SMBClient else {
+                return try await replaceImage(at: destinationPath, with: sourcePath, through: temporaryPath, edit)
+            }
+            try await client.withOperation {
+                try await replaceImage(at: destinationPath, with: sourcePath, through: temporaryPath, edit)
+            }
+        }
 
+        private func replaceImage(
+            at destinationPath: String,
+            with sourcePath: String,
+            through temporaryPath: String,
+            _ edit: (_ source: any SMBFileProtocol, _ temporary: any SMBFileProtocol) async throws -> Void
+        ) async throws {
             let source = try await openFile([.read], path: sourcePath)
             var openSource: any SMBFileProtocol? = source
             var temporary: any SMBFileProtocol?
@@ -285,7 +300,7 @@
                 try? await temporary?.close()
                 try? await openSource?.close()
                 if createdTemporary {
-                    try? await deleteFile(path: temporaryPath)
+                    await cleanUp { try await deleteFile(path: temporaryPath) }
                 }
                 throw error
             }
@@ -293,7 +308,7 @@
 
         /// Renames `sourcePath` to `destinationPath`, replacing the file or link there in one step if the server does
         /// it.
-        func moveReplacing(from sourcePath: String, to destinationPath: String) async throws {
+        private func moveReplacing(from sourcePath: String, to destinationPath: String) async throws {
             do {
                 try await rename(from: sourcePath, to: destinationPath, overwrite: true)
             }
@@ -305,7 +320,7 @@
         /// Whether the server refused to replace the destination of a rename and left both files as they were: the
         /// destination is open or protected, or the server cannot replace files. After any other failure, such as a
         /// lost connection, the rename may have happened.
-        static func refusesToReplace(_ error: SMBError) -> Bool {
+        private static func refusesToReplace(_ error: SMBError) -> Bool {
             switch error.ntStatus {
             case .accessDenied?, .sharingViolation?, .cannotDelete?,
                  .notSupported?, .notImplemented?, .invalidParameter?, .objectNameCollision?:
@@ -318,7 +333,7 @@
         /// Renames `sourcePath` to `destinationPath`, moving an existing file there to a backup path first, and back
         /// when the rename fails. A directory, or anything else that is not a file, stays where it is and makes the
         /// rename fail.
-        func moveReplacingThroughBackup(from sourcePath: String, to destinationPath: String) async throws {
+        private func moveReplacingThroughBackup(from sourcePath: String, to destinationPath: String) async throws {
             let backup: String?
             if let existing = try await stat(path: destinationPath) {
                 switch existing.type {
@@ -339,18 +354,27 @@
             }
             catch {
                 if let backup {
-                    try? await rename(from: backup, to: destinationPath)
+                    await cleanUp { try await rename(from: backup, to: destinationPath) }
                 }
                 throw error
             }
             if let backup {
-                try? await deleteFile(path: backup)
+                await cleanUp { try await deleteFile(path: backup) }
+            }
+        }
+
+        /// Runs a last step of an edit whose outcome is already settled, and ignores its failure.
+        ///
+        /// A close may be what ended the edit. The app did not ask for this step, so it must not count as its misuse.
+        private func cleanUp(_ step: () async throws -> Void) async {
+            await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
+                try? await step()
             }
         }
 
         /// A unique path in the directory of `path`, named after its last component, or after its start if the whole of
         /// it leaves no room for the rest.
-        static func siblingPath(of path: String, suffix: String) throws -> String {
+        private static func siblingPath(of path: String, suffix: String) throws -> String {
             guard let name = path.lastPathComponent, !name.isEmpty else {
                 throw SMBError.invalidArgument(.pathMustContainAtLeastOneComponent, operation: "SwiftSMBEXIFKit")
             }

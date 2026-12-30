@@ -99,6 +99,8 @@ open, is the destination first renamed to a backup next to it (`.<name>.<random>
 final rename fails, and removed once it succeeds.
 
 - A failure or cancellation leaves the image and any existing destination as they were, and removes the temporary file.
+  When the connection is lost, or closed with `close()` meanwhile, the temporary file can stay behind;
+  `closeGracefully()` waits for the edit to finish.
 - The new image is a new file. It gets the attributes and security descriptor that the server gives new files in its
   directory, not those of the original image.
 - A destination that is a directory makes the edit fail.
