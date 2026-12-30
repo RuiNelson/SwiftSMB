@@ -20,6 +20,11 @@ extension SMBReferenceCache {
         /// The version the blocks came from, from the last stat or listing; `nil` before the first.
         var version: FileVersion?
 
+        /// The version of the symbolic link at the path, when the server leaves links to the client: from the last stat
+        /// that showed one, or `nil` when none did since ``version`` last changed. The blocks are of the file it leads
+        /// to.
+        var link: FileVersion?
+
         /// Size the file last had: the stat's, grown by writes through the connection since. Bytes at or past it are
         /// neither stored nor handed out.
         var knownSize: FileSize?
@@ -75,21 +80,37 @@ extension SMBReferenceCache {
         var byteCount: FileSize
     }
 
-    /// The size, last write time, and change time of a version of a file.
-    struct FileVersion: Equatable {
+    /// What tells a version of a file from others: which file it is, and its size, last write time, and change time.
+    struct FileVersion {
+        /// The server's inode value, or `0` when it reported none.
+        let inode: UInt64
         let size: FileSize
         let modificationTime: SMBStat.Timestamp
         let changeTime: SMBStat.Timestamp
 
         init(_ stat: SMBStat) {
+            inode = stat.inode
             size = stat.size
             modificationTime = stat.modificationTime
             changeTime = stat.changeTime
         }
 
-        /// Whether both versions are known to be the same.
+        /// Whether both versions are known to be the same. A server that reports no inode leaves it to the size and the
+        /// times.
         func isSame(as other: FileVersion?) -> Bool {
-            self == other
+            guard let other, !isOfAnotherFile(than: other) else {
+                return false
+            }
+            return size == other.size && modificationTime == other.modificationTime && changeTime == other.changeTime
+        }
+
+        /// Whether both versions are known to be of different files, as when another file took the path, or a link
+        /// there leads elsewhere.
+        func isOfAnotherFile(than other: FileVersion?) -> Bool {
+            guard let other, inode != 0, other.inode != 0 else {
+                return false
+            }
+            return inode != other.inode
         }
     }
 

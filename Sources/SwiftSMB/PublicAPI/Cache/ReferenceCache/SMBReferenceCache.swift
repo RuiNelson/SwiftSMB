@@ -31,11 +31,12 @@ import Foundation
 ///
 /// ## Staying current
 ///
-/// The cache compares every stat and directory listing the connection makes with the size, last write time, and
-/// change time of the version its blocks came from, and drops the blocks of a file that changed. Bytes written
-/// through the connection since the previous stat belong to the new version, so they are kept. It also drops what
-/// the connection reports as changed, and moves what the connection renames. ``Configuration/trustPolicy`` adds
-/// checks against the server on top; see ``TrustPolicy`` for what each one costs and guarantees.
+/// The cache compares every stat and directory listing the connection makes with the inode, size, last write time,
+/// and change time of the version its blocks came from, and drops the blocks of a file that changed. Bytes written
+/// through the connection since the previous stat belong to the new version, so they are kept, unless the inode
+/// shows that another file took the path. It also drops what the connection reports as changed, and moves what the
+/// connection renames. ``Configuration/trustPolicy`` adds checks against the server on top; see ``TrustPolicy`` for
+/// what each one costs and guarantees.
 ///
 /// Bytes, stats, and listings fetched for a request whose lookup came before a change at their path are not kept,
 /// even when they reach the cache after it, and downloaded bytes go only to a file the cache tracked when the read
@@ -50,6 +51,10 @@ import Foundation
 /// ``Configuration/pathMatching`` decides which paths share a cache entry. Whichever it is, a change reported under
 /// one path also drops what is cached under every path that differs from it only in case or in Unicode
 /// normalization, since the share may take such paths to name the same file.
+///
+/// A server may leave symbolic links to the client, as Windows does. Bytes read through a link are cached under the
+/// path of the link, and belong to the version of the file it leads to. A stat that shows the link itself leaves
+/// them, unless an earlier one showed another link there.
 ///
 /// ## Control connection
 ///
@@ -243,6 +248,9 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
     /// Compares the stat with the version the file's blocks came from, dropping them if it changed, and keeps it to
     /// answer from when ``Configuration/metadata`` says so.
     ///
+    /// A stat of a symbolic link says nothing about the file it leads to, whose blocks stay, unless the link is not the
+    /// one an earlier stat showed.
+    ///
     /// A stat is refused when anything changed at or under its path, or a path that may name the same entry, since
     /// its request started, or when the request is no longer open.
     public func storeStat(_ result: SMBStat?, path: String, request: SMBCache.RequestID) async {
@@ -262,11 +270,17 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
             return
         }
 
-        if result.type == .file {
+        // By type, not by ``isLinkLike(_:)``: a stat by path also shows files that are reparse points for other
+        // reasons, such as deduplication, and it describes their contents.
+        switch result.type {
+        case .file:
             dropDisagreeingEquivalents(of: location, version: FileVersion(result))
             applyVersion(result, location: location, createIfMissing: true)
-        }
-        else {
+
+        case .link:
+            noteLink(FileVersion(result), at: location)
+
+        default:
             removeEntries(equivalentTo: location)
         }
     }
@@ -616,17 +630,22 @@ extension SMBReferenceCache {
             var kept: [Range<FileOffset>]?
             if !version.isSame(as: entry.version) {
                 changeLog.recordChange(at: entry.equivalenceKey)
-                // Bytes written since the last stat belong to the new version. Appending through the connection left
-                // the bytes before the old end as they were, as long as nothing else changed the size.
-                if let appends = entry.appends, let base = appends.base,
-                   case let (sum, overflow) = base.addingReportingOverflow(appends.byteCount), !overflow,
-                   version.size == sum {
+                // Bytes written since the last stat belong to the new version, unless they may have gone to another
+                // file. Appending through the connection left the bytes before the old end as they were, as long as
+                // nothing else changed the size.
+                if version.isOfAnotherFile(than: entry.version) {
+                    kept = []
+                }
+                else if let appends = entry.appends, let base = appends.base,
+                        case let (sum, overflow) = base.addingReportingOverflow(appends.byteCount), !overflow,
+                        version.size == sum {
                     kept = ByteRanges.union(entry.uploaded, 0 ..< base)
                 }
                 else {
                     kept = entry.uploaded
                 }
                 entry.version = version
+                entry.link = nil
                 entry.contentEpoch += 1
                 entry.isTooLarge = false
                 entry.lastCheck = nil
@@ -652,6 +671,25 @@ extension SMBReferenceCache {
             }
             else if let kept {
                 storage.retain(kept, of: entry.id)
+            }
+        }
+    }
+
+    /// Takes note of a symbolic link that the server left to the client at `location`, or at a path that differs
+    /// from it only in case or Unicode normalization.
+    ///
+    /// The link does not tell whether the file it leads to is still the one the blocks came from, so they are due
+    /// for a check. Without one, the stat made when a file is opened tells, by the inode if by nothing else. A link
+    /// other than the one seen there before may lead elsewhere, so it drops the blocks.
+    func noteLink(_ link: FileVersion, at location: Location) {
+        for key in equivalents.items(at: location.equivalenceKey).union([location.key]) {
+            if let known = files[key]?.link, !link.isSame(as: known) {
+                removeEntry(key)
+                continue
+            }
+            updateEntry(key) { entry in
+                entry.link = link
+                entry.statSinceCheck = true
             }
         }
     }
@@ -898,9 +936,9 @@ extension SMBReferenceCache {
         }
     }
 
-    /// Whether `first` and `second` show an entry of the same type, size, last write time, and change time.
+    /// Whether `first` and `second` show an entry of the same type and version.
     static func describeSameVersion(_ first: SMBStat, _ second: SMBStat) -> Bool {
-        first.type == second.type && FileVersion(first) == FileVersion(second)
+        first.type == second.type && FileVersion(first).isSame(as: FileVersion(second))
     }
 
     /// Whether a listed entry describes itself rather than what a stat of its path describes: a symbolic link, or

@@ -86,10 +86,13 @@ extension SMBReferenceCache {
             return
 
         case .statOnServer:
-            let stat: SMBStat?
+            // Follows a link at the path, as opening the file did: `stat(path:)` may describe the link itself.
+            let stat: SMBStat
             do {
                 stat = try await SMBMisuseScope.$assertsOnMisuse.withValue(false) {
-                    try await control.stat(path: entry.path)
+                    try await control.withOperation {
+                        try await SMBStat(Bridge.fileStatistics(context: control.requireContext(), path: entry.path))
+                    }
                 }
             }
             catch {
@@ -100,7 +103,7 @@ extension SMBReferenceCache {
             guard isCurrent(key, snapshot) else {
                 return
             }
-            guard let stat, stat.type == .file else {
+            guard stat.type == .file else {
                 failCheck(key, snapshot)
                 return
             }

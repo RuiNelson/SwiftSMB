@@ -46,19 +46,25 @@ struct ReferenceCacheInvariantFuzzTests {
         let sizes: [UInt64] = [0, 10, 50, 100, 5000]
         let size = generator.pick(sizes)
         let time = UInt64(1000 + generator.int(0 ... 2))
+        let inode = UInt64(generator.int(0 ... 2))
 
         switch generator.int(0 ... 9) {
         case 0 ..< 2:
             return nil
 
         case 2 ..< 7:
-            return CacheFuzz.file(size: size, modificationTime: time, changeTime: UInt64(1000 + generator.int(0 ... 1)))
+            return CacheFuzz.file(
+                size: size,
+                modificationTime: time,
+                changeTime: UInt64(1000 + generator.int(0 ... 1)),
+                inode: inode
+            )
 
         case 7:
             return CacheFuzz.directory(modificationTime: time)
 
         case 8:
-            return CacheFuzz.link(modificationTime: time)
+            return CacheFuzz.link(modificationTime: time, inode: inode)
 
         default:
             // A file that is a reparse point, as the server may report one it followed or did not.

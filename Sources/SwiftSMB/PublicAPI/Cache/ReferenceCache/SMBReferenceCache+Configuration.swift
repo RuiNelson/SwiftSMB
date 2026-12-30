@@ -60,13 +60,13 @@ public extension SMBReferenceCache {
     /// What an ``SMBReferenceCache`` does to make sure cached blocks still match the file on the server.
     ///
     /// Whatever the policy, the cache compares every stat and directory listing the connection makes, and the final
-    /// stat the connection makes when it closes a file it wrote, with the size, last write time
-    /// (``SMBStat/modificationTime``), and change time (``SMBStat/changeTime``) of the version its blocks came from,
-    /// and drops the blocks of a file that no longer matches. It also drops what the connection reports as changed.
-    /// That costs nothing. SMB servers keep times in units of 100 nanoseconds, so two versions of a file rarely look
-    /// alike, though a server may update the times of a file another client is writing only when that client closes it.
-    /// Without a check, changes made by anything else while a file stays open go unnoticed, since nothing stats the
-    /// file then.
+    /// stat the connection makes when it closes a file it wrote, with the inode, size, last write time
+    /// (``SMBStat/modificationTime``), and change time (``SMBStat/changeTime``) of the version its blocks came
+    /// from, and drops the blocks of a file that no longer matches. It also drops what the connection reports as
+    /// changed. That costs nothing. SMB servers keep times in units of 100 nanoseconds, so two versions of a file
+    /// rarely look alike, though a server may update the times of a file another client is writing only when that
+    /// client closes it. Without a check, changes made by anything else while a file stays open go unnoticed, since
+    /// nothing stats the file then.
     ///
     /// The other policies add checks over the cache's control connection, before the cache answers a read with cached
     /// bytes of a file that ``Configuration/revalidationInterval`` says is due for one. A file that fails a check,
@@ -77,7 +77,8 @@ public extension SMBReferenceCache {
         /// Relies on the stats, listings, and change reports the connection makes. Needs no control connection.
         case trustReports
 
-        /// Also stats the file on the server, comparing its size, last write time, and change time.
+        /// Also stats the file on the server, comparing its inode, size, last write time, and change time. A
+        /// symbolic link is followed to the file it leads to.
         ///
         /// One round trip per check. Notices changes to a file that stays open, as soon as the server updates its
         /// times. Every stat the connection reports counts as a check too, so with a `nil`

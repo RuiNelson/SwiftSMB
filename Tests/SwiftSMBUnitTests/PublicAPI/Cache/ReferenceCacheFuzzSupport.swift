@@ -130,7 +130,8 @@ enum CacheFuzz {
         changeTime: UInt64?,
         attributes: SMBStat.Attributes = [],
         accessTime: UInt64 = 99,
-        creationTime: UInt64 = 1
+        creationTime: UInt64 = 1,
+        inode: UInt64 = 0
     ) -> SMBStat {
         SMBStat(
             type: type,
@@ -139,7 +140,8 @@ enum CacheFuzz {
             modificationTime: SMBStat.Timestamp(seconds: Int64(modificationTime), nanoseconds: 500),
             changeTime: SMBStat.Timestamp(seconds: Int64(changeTime ?? modificationTime), nanoseconds: 700),
             accessTime: SMBStat.Timestamp(seconds: Int64(accessTime)),
-            creationTime: SMBStat.Timestamp(seconds: Int64(creationTime))
+            creationTime: SMBStat.Timestamp(seconds: Int64(creationTime)),
+            inode: inode
         )
     }
 
@@ -149,7 +151,8 @@ enum CacheFuzz {
         modificationTime: UInt64 = 1000,
         changeTime: UInt64? = nil,
         accessTime: UInt64 = 99,
-        creationTime: UInt64 = 1
+        creationTime: UInt64 = 1,
+        inode: UInt64 = 0
     ) -> SMBStat {
         stat(
             type: .file,
@@ -157,29 +160,32 @@ enum CacheFuzz {
             modificationTime: modificationTime,
             changeTime: changeTime,
             accessTime: accessTime,
-            creationTime: creationTime
+            creationTime: creationTime,
+            inode: inode
         )
     }
 
     /// A stat of a directory.
-    static func directory(modificationTime: UInt64 = 1000) -> SMBStat {
+    static func directory(modificationTime: UInt64 = 1000, inode: UInt64 = 0) -> SMBStat {
         stat(
             type: .directory,
             size: 0,
             modificationTime: modificationTime,
             changeTime: nil,
-            attributes: .directory
+            attributes: .directory,
+            inode: inode
         )
     }
 
     /// A stat of a symbolic link, as a listing reports it.
-    static func link(modificationTime: UInt64 = 1000) -> SMBStat {
+    static func link(modificationTime: UInt64 = 1000, inode: UInt64 = 0) -> SMBStat {
         stat(
             type: .link,
             size: 7,
             modificationTime: modificationTime,
             changeTime: nil,
-            attributes: .reparsePoint
+            attributes: .reparsePoint,
+            inode: inode
         )
     }
 

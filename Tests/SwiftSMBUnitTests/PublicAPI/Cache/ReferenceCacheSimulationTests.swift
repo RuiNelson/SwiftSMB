@@ -29,7 +29,7 @@ struct ReferenceCacheSimulationTests {
         let fileSizes: [UInt64?] = [nil, nil, 60, 1000]
 
         // Samba most of the time.
-        let (server, spells): (SimulatedServerRules, Bool) = switch generator.int(0 ... 9) {
+        var (server, spells): (SimulatedServerRules, Bool) = switch generator.int(0 ... 9) {
         case 0 ..< 6:
             (.samba, true)
 
@@ -39,6 +39,9 @@ struct ReferenceCacheSimulationTests {
         default:
             (SimulatedServerRules(folding: .none, refusesChangesToOpenFiles: false), false)
         }
+
+        // Some servers report no inodes.
+        server.reportsInodes = generator.chance(0.7)
 
         // Matching paths regardless of case is right only on a share that ignores case.
         let pathMatching: SMBReferenceCache.PathMatching = server.folding != .none && generator.chance(0.5)
@@ -203,6 +206,16 @@ struct ReferenceCacheSimulationTests {
             options.writesThroughSilencedHandles = true
             return options
         }
+    }
+
+    @Test("files read through links the server leaves to the client, as links come, go, and lead elsewhere")
+    func linksLeftToTheClient() async {
+        let result = await Self.simulate(CacheFuzz.seeds(200)) { seed in
+            var options = Self.options(seed: seed, answersMetadata: false, concurrent: seed % 4 < 2)
+            options.makesLinks = true
+            return options
+        }
+        #expect(result.hits > result.reads / 20, "the cache answered \(result.hits) of \(result.reads) reads")
     }
 
     @Test("Samba alone: open files that cannot be renamed or deleted, and every way of spelling a path")

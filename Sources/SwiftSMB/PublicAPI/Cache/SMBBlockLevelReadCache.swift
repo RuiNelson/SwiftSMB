@@ -145,7 +145,12 @@ public protocol SMBBlockLevelReadCache: Sendable {
     /// instead. The stats with which ``SMBClient/createDirectory(path:makePath:)``, uploads, and `compareFiles` check
     /// what is at a path come with a request ``beginRequest(_:)`` started too.
     ///
-    /// A stat by path, like opening a file, follows a symbolic link at `path` when the server resolves it.
+    /// A stat by path, like opening a file, follows a symbolic link at `path` when the server resolves it. A server may
+    /// leave links to the client instead, as Windows does. Opening a file follows the link then too, so blocks read
+    /// through `path`, and a stat of the open file, are of the file the link leads to, while a stat by path describes
+    /// the link itself, with the type ``SMBStat/NodeType/link``. Such a result neither confirms the blocks
+    /// held for `path` nor shows that they are stale. Only a stat of the file tells: ``SMBStat/inode`` tells another
+    /// file from a new version of the same one.
     ///
     /// - Parameters:
     ///   - result: Metadata of the entry, or `nil` when nothing exists at `path`.

@@ -176,14 +176,14 @@ A configuration whose trust policy needs the server must be given a control conn
 ### Trust policies
 
 Whatever the policy, the cache compares every stat and directory listing the connection makes, and the stat it makes
-when it closes a file it wrote, with the size, last write time, and change time of the version its blocks came from, and
-drops the blocks of a file that no longer matches. That costs nothing. The policies differ in what they add on top,
+when it closes a file it wrote, with the inode, size, last write time, and change time of the version its blocks came from,
+and drops the blocks of a file that no longer matches. That costs nothing. The policies differ in what they add on top,
 before the cache answers a read of a file that is due for a check:
 
 | Policy | Control connection | What it adds |
 |---|---|---|
 | `.trustReports` (default) | not needed | Nothing. Changes made by others while a file stays open go unnoticed, since nothing stats the file then. |
-| `.statOnServer` | needed | Stats the file on the server, comparing its size, last write time, and change time. One round trip per check. |
+| `.statOnServer` | needed | Stats the file on the server, comparing its inode, size, last write time, and change time. One round trip per check. |
 | `.sampleBlocks(count:scan:)` | needed | Stats the file like `.statOnServer`, then reads `count` cached blocks of up to 16 KiB again and compares their bytes. |
 
 SMB servers keep times in 100-nanosecond units, so two versions of a file rarely look alike to `.statOnServer`, though a
@@ -421,9 +421,14 @@ simplest proof is a counter that every report increments. Note its value when a 
 it moved. A single counter for the whole cache refuses more than necessary, but it is clearly correct, and a refused
 store only costs a later download.
 
-Stats and listings are worth watching even when you never answer them: one that shows a file with a different size,
-last write time (``SMBStat/modificationTime``), or change time (``SMBStat/changeTime``) is your cue to drop what you
+Stats and listings are worth watching even when you never answer them: one that shows a file with a different inode
+(``SMBStat/inode``, `0` when the server reports none), size, last write time (``SMBStat/modificationTime``), or change time (``SMBStat/changeTime``) is your cue to drop what you
 hold of it.
+
+Symbolic links are the exception. When the server leaves them to the client, as Windows does, opening a file follows the
+link, and what is read is handed to your cache under the path of the link. A stat of that path shows the link itself, and
+so does a listing whatever the server does. Neither is a cue to drop the blocks: the stat the connection makes of every
+file it opens for reading describes the file the link leads to, so compare that one.
 
 ### Paths
 

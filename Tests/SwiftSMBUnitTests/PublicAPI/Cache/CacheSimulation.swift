@@ -76,6 +76,11 @@ final class CacheSimulation {
         /// without renaming anything, goes on being written through its handle.
         var writesThroughSilencedHandles = false
 
+        /// Whether some files are reached through symbolic links that the server leaves to the client. Only with a
+        /// cache that never answers stats: the stat of an open file would take the place of that of the link at its
+        /// path.
+        var makesLinks = false
+
         var description: String {
             """
             budget \(limits.byteBudget), maximumFileSize \(limits.maximumFileSize.map(String.init) ?? "nil"), \
@@ -84,7 +89,10 @@ final class CacheSimulation {
             spellsPathsDifferently \(spellsPathsDifferently), concurrency \(concurrency), crowded \(crowded), \
             racesChanges \(racesChanges), splitsReadLookups \(splitsReadLookups), racesOpens \(racesOpens), \
             exposesOverlappedReports \(exposesOverlappedReports), closesDuringRenames \(closesDuringRenames), \
-            checksDirectoryTimes \(checksDirectoryTimes), writesThroughSilencedHandles \(writesThroughSilencedHandles)
+            checksDirectoryTimes \(checksDirectoryTimes), writesThroughSilencedHandles \(
+                writesThroughSilencedHandles
+            ), \
+            makesLinks \(makesLinks)
             """
         }
     }
@@ -493,7 +501,7 @@ final class CacheSimulation {
         }
         return stat.kind == .file
             ? "file of \(stat.size) bytes at \(stat.modificationTime)/\(stat.changeTime)"
-            : "directory at \(stat.modificationTime)"
+            : "\(stat.kind) at \(stat.modificationTime)"
     }
 
     private static func describe(_ stat: SMBStat) -> String {
@@ -535,10 +543,18 @@ final class CacheSimulation {
     private static func smbStat(_ stat: SimulatedServer.Stat) -> SMBStat {
         switch stat.kind {
         case .file:
-            CacheFuzz.file(size: stat.size, modificationTime: stat.modificationTime, changeTime: stat.changeTime)
+            CacheFuzz.file(
+                size: stat.size,
+                modificationTime: stat.modificationTime,
+                changeTime: stat.changeTime,
+                inode: stat.reportedInode
+            )
 
         case .directory:
-            CacheFuzz.directory(modificationTime: stat.modificationTime)
+            CacheFuzz.directory(modificationTime: stat.modificationTime, inode: stat.reportedInode)
+
+        case .link:
+            CacheFuzz.link(modificationTime: stat.modificationTime, inode: stat.reportedInode)
         }
     }
 
@@ -552,6 +568,9 @@ final class CacheSimulation {
         case .directory:
             answer.type == .directory
                 && (!options.checksDirectoryTimes || answer.modificationTime.seconds == stat.modificationTime)
+
+        case .link:
+            answer.type == .link && answer.modificationTime.seconds == stat.modificationTime
         }
     }
 
@@ -655,6 +674,10 @@ final class CacheSimulation {
             _ = server.makeDirectory(directory)
         }
         for path in filePaths where generator.chance(options.crowded ? 0.8 : 0.4) {
+            if options.makesLinks, generator.chance(0.5) {
+                _ = server.makeLink(path, to: generator.bytes(generator.int(0 ... 120)))
+                continue
+            }
             if let inode = server.open(path, create: true, truncate: false) {
                 server.write(inode, at: 0, generator.bytes(generator.int(0 ... 120)))
                 server.close(inode)
@@ -723,7 +746,7 @@ final class CacheSimulation {
                 return
             }
             guard let handle = lastOpened else {
-                if server.stat(path)?.kind == .file {
+                if let kind = server.stat(path)?.kind, kind != .directory {
                     violate("audit: \(Self.spell(path)) is a file on the server, and could not be opened")
                     return
                 }
@@ -954,6 +977,9 @@ final class CacheSimulation {
             return makeDeleteDirectory(path: randomDirectoryPath())
 
         case 89 ..< 92:
+            if options.makesLinks, generator.chance(0.7) {
+                return makeCreateLink(path: randomFilePath(), content: generator.bytes(generator.int(0 ... 120)))
+            }
             return makeCreateDirectory(path: generator.pick(directoryPaths))
 
         case 92 ..< 94:
@@ -1504,7 +1530,9 @@ final class CacheSimulation {
 
                     case .writeOnly:
                         let path = simulation.registry.path(of: handle.registration)
-                        finalStat = path.flatMap { simulation.server.stat($0) }
+                        let server = simulation.server
+                        finalStat = path.flatMap { server.inode(at: $0) }
+                            .map { server.stat(inode: server.followingLink($0)) }
                         simulation.note(
                             operation,
                             "server: final stat of \(path.map(Self.spell) ?? "no path") -> \(Self.describe(finalStat))"
@@ -1694,6 +1722,14 @@ final class CacheSimulation {
     private func makeCreateDirectory(path: String) -> Operation {
         makeChange("create directory \(Self.spell(path))", path: path) { server in
             server.makeDirectory(path)
+        }
+    }
+
+    /// The steps of `SMBClient.createSymLink(path:destination:isDirectory:)`, in place of a file or another link that
+    /// may be there.
+    private func makeCreateLink(path: String, content: Data) -> Operation {
+        makeRemoval("create link \(Self.spell(path))", path: path) { server in
+            server.makeLink(path, to: content)
         }
     }
 

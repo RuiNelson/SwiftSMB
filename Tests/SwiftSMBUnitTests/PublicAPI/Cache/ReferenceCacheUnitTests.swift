@@ -272,9 +272,9 @@ struct ReferenceCacheVersionTests {
         #expect(await cache.cachedRanges(path: "f") == [0 ..< 100])
     }
 
-    @Test("a stat that finds nothing, a directory, or a link drops the file")
+    @Test("a stat that finds nothing or a directory drops the file")
     func statsOfOtherEntries() async {
-        for result in [nil, Fuzz.directory(), Fuzz.link()] as [SMBStat?] {
+        for result in [nil, Fuzz.directory()] as [SMBStat?] {
             let cache = Fuzz.makeCache()
             let path = "data/file"
             await Fuzz.cacheFile(cache, path: path, contents: bytes(100))
@@ -283,6 +283,103 @@ struct ReferenceCacheVersionTests {
             #expect(await cache.cachedRanges(path: path) == [])
             #expect(await cache.files.isEmpty)
         }
+    }
+
+    @Test("another inode is another file: nothing cached of the old one stays, not even what was written")
+    func anotherInode() async {
+        // Alike in size and times, as a copy that keeps them.
+        let old = Fuzz.file(size: 100, inode: 1)
+        let new = Fuzz.file(size: 100, inode: 2)
+        let unknown = Fuzz.file(size: 100)
+
+        let cache = Fuzz.makeCache()
+        await Fuzz.stat(cache, old, path: "f")
+        await Fuzz.download(cache, bytes(100), path: "f")
+        await Fuzz.stat(cache, new, path: "f")
+        #expect(await cache.cachedRanges(path: "f") == [])
+
+        // Written bytes belong to the next version of the same file, and not to another file.
+        await Fuzz.upload(cache, bytes(10), path: "f")
+        await Fuzz.stat(cache, Fuzz.file(size: 100, modificationTime: 2000, inode: 2), path: "f")
+        #expect(await cache.cachedRanges(path: "f") == [0 ..< 10])
+        await Fuzz.upload(cache, bytes(10), path: "f")
+        await Fuzz.stat(cache, Fuzz.file(size: 100, modificationTime: 3000, inode: 1), path: "f")
+        #expect(await cache.cachedRanges(path: "f") == [])
+
+        // A server that reports no inode leaves it to the size and the times.
+        await Fuzz.stat(cache, unknown, path: "g")
+        await Fuzz.download(cache, bytes(100), path: "g")
+        await Fuzz.stat(cache, unknown, path: "g")
+        #expect(await cache.cachedRanges(path: "g") == [0 ..< 100])
+    }
+
+    @Test("a stat of a link leaves the blocks of the file it leads to, until it is another link or another file")
+    func statsOfLinks() async {
+        for matching in [SMBReferenceCache.PathMatching.exact, .caseInsensitive] {
+            let cache = Fuzz.makeCache(pathMatching: matching)
+            let target = Fuzz.file(size: 100, inode: 1)
+            let link = Fuzz.link(inode: 2)
+
+            /// The stat made on opening the link, and a read through it.
+            func read(_ target: SMBStat) async {
+                await Fuzz.stat(cache, target, path: "d/link")
+                await Fuzz.download(cache, bytes(100), path: "d/link")
+                #expect(await cache.cachedRanges(path: "d/link") == [0 ..< 100])
+            }
+
+            await read(target)
+            for _ in 0 ..< 2 {
+                await Fuzz.stat(cache, link, path: "d/link")
+                #expect(await Fuzz.retrieve(cache, path: "d/link", upTo: 100) == bytes(100))
+                await Fuzz.stat(cache, target, path: "d/link")
+                #expect(await cache.cachedRanges(path: "d/link") == [0 ..< 100])
+            }
+
+            // The same link leads to a file that took the place of the target.
+            await Fuzz.stat(cache, Fuzz.file(size: 100, inode: 3), path: "d/link")
+            #expect(await cache.cachedRanges(path: "d/link") == [])
+
+            // Another link took its place, or it was changed.
+            for other in [Fuzz.link(inode: 4), Fuzz.link(modificationTime: 2000, inode: 2)] {
+                await read(target)
+                await Fuzz.stat(cache, link, path: "d/link")
+                #expect(await cache.cachedRanges(path: "d/link") == [0 ..< 100])
+                await Fuzz.stat(cache, other, path: "d/link")
+                #expect(await cache.cachedRanges(path: "d/link") == [])
+            }
+        }
+    }
+
+    @Test("blocks of a file that a link replaced do not outlive the opening of the link")
+    func fileReplacedByLink() async {
+        let cache = Fuzz.makeCache()
+        await Fuzz.stat(cache, Fuzz.file(size: 100, inode: 1), path: "f")
+        await Fuzz.download(cache, bytes(100), path: "f")
+        await Fuzz.stat(cache, Fuzz.link(inode: 2), path: "f")
+        // Opening the link stats the file it leads to, here alike in all but the inode.
+        await Fuzz.stat(cache, Fuzz.file(size: 100, inode: 3), path: "f")
+        #expect(await cache.cachedRanges(path: "f") == [])
+    }
+
+    @Test("a stat of a file that is a reparse point, but not a link, versions it")
+    func statsOfReparsePoints() async {
+        func file(modificationTime: UInt64) -> SMBStat {
+            Fuzz.stat(
+                type: .file,
+                size: 100,
+                modificationTime: modificationTime,
+                changeTime: nil,
+                attributes: .reparsePoint
+            )
+        }
+
+        let cache = Fuzz.makeCache()
+        await Fuzz.stat(cache, file(modificationTime: 1000), path: "f")
+        await Fuzz.download(cache, bytes(100), path: "f")
+        await Fuzz.stat(cache, file(modificationTime: 1000), path: "f")
+        #expect(await cache.cachedRanges(path: "f") == [0 ..< 100])
+        await Fuzz.stat(cache, file(modificationTime: 2000), path: "f")
+        #expect(await cache.cachedRanges(path: "f") == [])
     }
 
     @Test("a listing versions the files it lists, and drops the ones it no longer lists")
