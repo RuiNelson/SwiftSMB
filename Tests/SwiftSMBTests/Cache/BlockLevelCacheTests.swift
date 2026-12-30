@@ -509,6 +509,43 @@ struct BlockLevelCacheTests {
             #expect(await cache.events.contains { $0.isBlockEvent && $0.paths == [second] })
         }
     }
+
+    @Test("compareFiles tells a file that grows between its stat and its opening from one that did not")
+    func compareWhileGrowing() async throws {
+        let contents = Self.payload.prefix(1000)
+        let local = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: local) }
+        try contents.write(to: local)
+
+        try await withCacheTestDirectory { connection, directory in
+            let other = try await connection.fork()
+            let reference = "\(directory)/reference"
+            try await makeRemoteFile(other, path: reference, contents: contents)
+
+            for remoteOnly in [true, false] {
+                let growing = "\(directory)/growing-\(remoteOnly)"
+                try await makeRemoteFile(other, path: growing, contents: contents)
+
+                // Holding the report of the stat holds the comparison before it opens the file.
+                let cache = RecordingCache()
+                connection.attachCache(cache)
+                await cache.holdNextStore()
+                async let equal = remoteOnly
+                    ? connection.compareFiles(growing, reference)
+                    : connection.compareFiles(local: local, remote: growing)
+                await cache.waitForHeldStore()
+                let grown = await Result(awaiting: {
+                    try await overwriteRemote(other, growing, at: 1000, with: Data("more".utf8))
+                })
+                await cache.releaseHeldStore()
+
+                #expect(try await !equal, "remote only: \(remoteOnly)")
+                try grown.get()
+                #expect(await cache.requestContractViolations() == [])
+            }
+            try await other.close()
+        }
+    }
 }
 
 extension Result {

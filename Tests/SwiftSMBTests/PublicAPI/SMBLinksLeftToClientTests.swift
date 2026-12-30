@@ -37,6 +37,18 @@ struct SMBLinksLeftToClientTests {
         }
     }
 
+    @Test("a link is not a regular file to compare")
+    func compareFiles() async throws {
+        try await withTree { client, tree in
+            let target = try await client.compareFiles("top.txt", "top.txt")
+            let linkFirst = try await client.compareFiles("\(tree)/file", "top.txt")
+            let linkSecond = try await client.compareFiles("top.txt", "\(tree)/file")
+            #expect(target)
+            #expect(!linkFirst)
+            #expect(!linkSecond)
+        }
+    }
+
     @Test("a link is renamed itself")
     func rename() async throws {
         try await withTree { client, tree in

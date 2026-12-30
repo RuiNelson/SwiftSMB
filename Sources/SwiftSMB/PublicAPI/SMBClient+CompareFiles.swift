@@ -33,9 +33,9 @@ public extension SMBClient {
     /// A symbolic link compares as its target when the server resolves it, as Samba does. A link the server reports as
     /// a link isn't a regular file.
     ///
-    /// With a cache attached (``SMBClient/attachCache(_:)``), the files are read through it, so what it kept of an
-    /// upload
-    /// is not compared with what the server has. To check that, compare from a client without a cache.
+    /// With a cache attached (``SMBClient/attachCache(_:)``), the sizes come from the server but the files are read
+    /// through the cache, so what it kept of an upload is not compared with what the server has. To check that, compare
+    /// from a client without a cache.
     ///
     /// - Parameters:
     ///   - pathA: The path of the first file, relative to the share root.
@@ -82,8 +82,16 @@ public extension SMBClient {
             }
 
             do {
+                // Either file may have changed since its path was inspected.
+                let openedSize = try await fileA.stat.size
+                guard try await fileB.stat.size == openedSize else {
+                    try await fileA.close()
+                    try await fileB.close()
+                    return false
+                }
+
                 let result = try await FileBlockComparison(
-                    size: size,
+                    size: openedSize,
                     scan: scan,
                     maximumBlockSize: maximumBlockSize,
                     minimumCoverage: minimumCoverage
@@ -114,9 +122,9 @@ public extension SMBClient {
     /// Behaves like ``compareFiles(_:_:scan:maximumBlockSize:minimumCoverage:)``, reading each local block on a
     /// dedicated queue while the remote one is in flight. Symbolic links in `local` are followed.
     ///
-    /// With a cache attached (``SMBClient/attachCache(_:)``), the files are read through it, so what it kept of an
-    /// upload
-    /// is not compared with what the server has. To check that, compare from a client without a cache.
+    /// With a cache attached (``SMBClient/attachCache(_:)``), the sizes come from the server but the files are read
+    /// through the cache, so what it kept of an upload is not compared with what the server has. To check that, compare
+    /// from a client without a cache.
     ///
     /// - Parameters:
     ///   - local: The local file URL.
@@ -158,6 +166,12 @@ public extension SMBClient {
 
             let remoteFile = try await openFile([.read], path: remote)
             do {
+                // The remote file may have changed since its path was inspected.
+                guard try await remoteFile.stat.size == size else {
+                    try await remoteFile.close()
+                    return false
+                }
+
                 let result = try await FileBlockComparison(
                     size: size,
                     scan: scan,
@@ -187,9 +201,14 @@ public extension SMBClient {
 }
 
 private extension SMBClient {
-    /// The size of the regular file at `path`, or `nil` when nothing exists there or it isn't a regular file.
+    /// The size of the regular file at `path`, or `nil` when nothing exists there or it isn't a regular file. The
+    /// server is asked, never the cache: files compared by a stale size would pass for equal, or for different.
     func regularFileSize(at path: String) async throws -> FileSize? {
-        try await statFile(path: path)?.size
+        let path = try validatePath(path, operation: "SMBClient.compareFiles", allowRoot: true)
+        guard let stat = try await statOnServer(path: path), stat.type == .file else {
+            return nil
+        }
+        return stat.size
     }
 }
 

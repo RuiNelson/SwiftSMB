@@ -23,7 +23,7 @@ import Foundation
 /// ``retrieveStat(path:request:)``, and ``retrieveDirectoryListing(path:request:)``. When the cache does not
 /// answer, or answers only part of a read, the connection asks the server and hands over the answer with a store
 /// call that carries the same identifier. A stat of a file the connection has open, or of a path that
-/// ``SMBClient/createDirectory(path:makePath:)`` or an upload checks, starts its request with
+/// ``SMBClient/createDirectory(path:makePath:)``, an upload, or `compareFiles` checks, starts its request with
 /// ``beginRequest(_:)`` instead, since the connection asks the server whatever the cache holds. Then the connection
 /// calls ``requestEnded(_:)`` for that identifier exactly once, after the store if there was one, however the
 /// request ended: answered by the cache, stored, at the end of the file, failed, or cancelled.
@@ -142,8 +142,8 @@ public protocol SMBBlockLevelReadCache: Sendable {
     /// ``SMBFile/stat``. Before closing a file it wrote to, the
     /// connection stats it that way and reports the result here, describing the file the written blocks belong to;
     /// when that stat is skipped, because the connection is closed, or fails, it calls ``invalidate(path:)``
-    /// instead. The stats with which ``SMBClient/createDirectory(path:makePath:)`` and uploads check what is at a path
-    /// come with a request ``beginRequest(_:)`` started too.
+    /// instead. The stats with which ``SMBClient/createDirectory(path:makePath:)``, uploads, and `compareFiles` check
+    /// what is at a path come with a request ``beginRequest(_:)`` started too.
     ///
     /// A stat by path, like opening a file, follows a symbolic link at `path` when the server resolves it.
     ///

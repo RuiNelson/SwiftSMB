@@ -315,6 +315,43 @@ struct ReferenceCachePolicyIntegrationTests {
         }
     }
 
+    @Test("compareFiles ignores stale answers about the sizes of the files")
+    func compareFilesWithStaleStats() async throws {
+        let configuration = SMBReferenceCache.Configuration(metadata: .answer(for: 60, includingMissing: true))
+        try await withCachedConnections(configuration) { connections in
+            let (client, truth) = (connections.connection, connections.truth)
+            let local = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: local) }
+            let reference = "\(connections.directory)/reference"
+            let changing = "\(connections.directory)/changing"
+
+            // Equal when the cache saw them; then one grew, keeping the bytes it had.
+            for original in [Data(), Self.payload] {
+                try original.write(to: local)
+                try await truth.dumpToFile(original, path: reference, flags: [.write, .create, .truncate])
+
+                for remoteOnly in [true, false] {
+                    try await truth.dumpToFile(original, path: changing, flags: [.write, .create, .truncate])
+                    client.attachCache(SMBReferenceCache(configuration: configuration))
+                    #expect(try await client.stat(path: changing)?.size == FileSize(original.count))
+                    try await overwriteRemote(truth, changing, at: UInt64(original.count), with: Self.marker)
+                    #expect(try await client.stat(path: changing)?.size == FileSize(original.count))
+
+                    let equal = remoteOnly
+                        ? try await client.compareFiles(reference, changing)
+                        : try await client.compareFiles(local: local, remote: changing)
+                    #expect(!equal, "\(original.count) bytes, remote only: \(remoteOnly)")
+                }
+            }
+
+            // Missing when the cache looked, and equal since.
+            let created = "\(connections.directory)/created"
+            #expect(try await client.stat(path: created) == nil)
+            try await writeRemote(truth, created, Self.payload)
+            #expect(try await client.compareFiles(reference, created))
+        }
+    }
+
     @Test("answer for a second: once the answer is older, the server is asked again")
     func answerExpires() async throws {
         let configuration = SMBReferenceCache.Configuration(metadata: .answer(for: 1, includingMissing: true))
