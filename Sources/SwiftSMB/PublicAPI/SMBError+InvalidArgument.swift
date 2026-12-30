@@ -9,6 +9,9 @@ public extension SMBError {
         /// The percent escapes in a part of a URL don't give valid UTF-8. The value is that part, with its escapes.
         case invalidPercentEncoding(String)
 
+        /// The server in a URL does not have a valid host and port. The value is that part, with its escapes.
+        case invalidServer(String)
+
         /// The share name does not conform to SMB share naming rules.
         case invalidShareName(String)
 
@@ -77,6 +80,8 @@ public extension SMBError {
                 "String must not contain NUL characters"
             case let .invalidPercentEncoding(component):
                 "The percent escapes of '\(component)' are not valid UTF-8"
+            case let .invalidServer(server):
+                "Invalid server '\(server)'"
             case let .invalidShareName(share):
                 "Invalid share name '\(share)'"
             case .pathMustNotBeEmpty:

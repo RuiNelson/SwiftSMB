@@ -466,8 +466,17 @@ private extension StringProtocol {
     }
 }
 
-/// Validation of the IPv6 hosts of a string form.
+/// Validation of the hosts of a string form.
 private extension StringProtocol {
+    /// Whether this is a host that a string form can have, without brackets. One with a colon must be an IPv6 address.
+    var isValidHost: Bool {
+        guard !isEmpty, !unicodeScalars.contains(where: {
+            ";[]/\\@".unicodeScalars.contains($0) || $0.properties.isWhitespace
+                || $0.properties.generalCategory == .control
+        }) else { return false }
+        return !unicodeScalars.contains(":") || isIPv6Host
+    }
+
     /// Whether this is an IPv6 address, with or without a `%zone`, and without brackets.
     var isIPv6Host: Bool {
         let zone = drop { $0 != "%" }
@@ -545,8 +554,6 @@ extension SMBLocation: LosslessStringConvertible, ExpressibleByStringLiteral {
             address = address[address.unicodeScalars.index(after: semicolon)...]
         }
 
-        guard !address.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0 == ";" }) else { return nil }
-
         let host: Substring
         let portText: Substring?
 
@@ -574,13 +581,9 @@ extension SMBLocation: LosslessStringConvertible, ExpressibleByStringLiteral {
         else {
             host = address
             portText = nil
-            // Two or more colons: it can only be a bare IPv6 address.
-            guard !host.unicodeScalars.contains(":") || host.isIPv6Host else { return nil }
         }
 
-        guard !host.isEmpty, !host.unicodeScalars.contains(where: {
-            "[]/\\@".unicodeScalars.contains($0) || $0.properties.generalCategory == .control
-        }) else { return nil }
+        guard host.isValidHost else { return nil }
 
         var port: Int?
         if let portText {
@@ -603,5 +606,40 @@ extension SMBLocation: LosslessStringConvertible, ExpressibleByStringLiteral {
     public var description: String {
         guard let domain else { return address }
         return "\(domain.delimiterEscaped);\(address)"
+    }
+}
+
+// MARK: - URL conversion
+
+extension SMBLocation {
+    /// Creates a server from the `host[:port]` part of a URL, whose host can have percent escapes.
+    ///
+    /// The part is split before the host is decoded, so an escaped delimiter does not become a real one. The host is
+    /// then checked again for what the escapes hid.
+    init(urlServer string: String, operation: String) throws {
+        // `init(_:)` would take what is before a `;` for a domain.
+        guard !string.unicodeScalars.contains(";"), let parsed = SMBLocation(string) else {
+            throw SMBError.invalidArgument(.invalidServer(string), operation: operation)
+        }
+        guard let host = Self.decodedURLHost(parsed.host) else {
+            throw SMBError.invalidArgument(.invalidPercentEncoding(string), operation: operation)
+        }
+        guard host.isValidHost else {
+            throw SMBError.invalidArgument(.invalidServer(string), operation: operation)
+        }
+        self.init(host: host, port: parsed.port)
+    }
+
+    /// Decodes the escapes of a host without brackets; `nil` when they don't give valid UTF-8.
+    ///
+    /// The `%` before the zone of an IPv6 address is written `%25` (RFC 6874), but often also plainly. A plain one is
+    /// not the start of an escape, even with a zone such as `11` after it. `%25` with nothing after it is zone 25.
+    private static func decodedURLHost(_ host: String) -> String? {
+        guard host.unicodeScalars.contains(":"), let percent = host.firstIndex(of: "%") else {
+            return host.percentDecoded
+        }
+        let zone = host[percent...]
+        let isEscaped = zone.hasPrefix("%25") && zone.count > 3
+        return zone.dropFirst(isEscaped ? 3 : 1).percentDecoded.map { "\(host[..<percent])%\($0)" }
     }
 }

@@ -697,8 +697,11 @@ public extension SMBDirectory {
 
 /// Components parsed from an SMB URL, such as `smb://DOMAIN;user@server:445/share/path`.
 ///
-/// The domain, the user, the share and the path are given without the percent escapes of the URL: `My%20Files` is
-/// `My Files`. A `%` that starts no escape, because no two hexadecimal digits follow it, stays as it is.
+/// The host, the domain, the user, the share and the path are given without the percent escapes of the URL:
+/// `My%20Files` is `My Files`. A `%` that starts no escape, because no two hexadecimal digits follow it, stays as it
+/// is.
+///
+/// The zone of an IPv6 address can follow an escaped `%`, as in `smb://[fe80::1%25en0]/share`, or a plain one.
 public struct SMBURL: Equatable, Hashable, Sendable {
     /// The server location, carrying host, optional port, and optional domain.
     public let location: SMBLocation
@@ -715,7 +718,8 @@ public struct SMBURL: Equatable, Hashable, Sendable {
     /// Parses an SMB URL string into its components.
     ///
     /// - Parameter string: An SMB URL, such as `smb://server/share/path`.
-    /// - Throws: ``SMBError`` if `string` is not a valid SMB URL, also when its percent escapes don't give valid UTF-8.
+    /// - Throws: ``SMBError`` if `string` is not a valid SMB URL, also when its percent escapes don't give valid UTF-8,
+    /// or its host and port are not ones that ``SMBLocation/init(_:)`` accepts.
     public init(_ string: String) throws {
         try SMBPathValidation.validateCString(string, operation: "SMBURL.init")
         let bridgeValue = try Bridge.parseURL(string)
@@ -736,10 +740,8 @@ public struct SMBURL: Equatable, Hashable, Sendable {
         if let path {
             try SMBPathValidation.validatePath(path, operation: "SMBURL.init", allowRoot: true, validation: .smb)
         }
-        var parsedLocation = SMBLocation(bridgeValue.server) ?? SMBLocation(host: bridgeValue.server)
-        if let domain = bridgeValue.domain {
-            parsedLocation.domain = try decoded(domain)
-        }
+        var parsedLocation = try SMBLocation(urlServer: bridgeValue.server, operation: "SMBURL.init")
+        parsedLocation.domain = try bridgeValue.domain.map(decoded)
         location = parsedLocation
     }
 }
