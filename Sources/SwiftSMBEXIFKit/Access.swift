@@ -171,17 +171,19 @@
             format: ImageFormat? = nil,
             options: ReadOptions = ReadOptions(readAheadBytes: 128 * 1024)
         ) async throws -> TIFFStructure {
-            let file = try await openFile([.read], path: path)
-            let metadata: TIFFStructure
-            do {
-                metadata = try await file.imageMetadata(format: format, options: options).loadingThumbnail()
+            try await asOneOperation {
+                let file = try await openFile([.read], path: path)
+                let metadata: TIFFStructure
+                do {
+                    metadata = try await file.imageMetadata(format: format, options: options).loadingThumbnail()
+                }
+                catch {
+                    try? await file.close()
+                    throw error
+                }
+                try await file.close()
+                return metadata
             }
-            catch {
-                try? await file.close()
-                throw error
-            }
-            try await file.close()
-            return metadata
         }
 
         /// Replaces the metadata of a remote image, in place or into another file.
@@ -264,12 +266,18 @@
             guard snapshot == nil else {
                 throw SMBError.invalidArgument(.snapshotCannotChange, operation: "SwiftSMBEXIFKit")
             }
-            guard let client = self as? SMBClient else {
-                return try await replaceImage(at: destinationPath, with: sourcePath, through: temporaryPath, edit)
-            }
-            try await client.withOperation {
+            try await asOneOperation {
                 try await replaceImage(at: destinationPath, with: sourcePath, through: temporaryPath, edit)
             }
+        }
+
+        /// Runs `body`, which takes several calls, as one operation of the connection, so that `closeGracefully()`
+        /// waits for all of it. Only an ``SwiftSMB/SMBClient`` counts its operations.
+        private func asOneOperation<T: Sendable>(_ body: () async throws -> T) async throws -> T {
+            guard let client = self as? SMBClient else {
+                return try await body()
+            }
+            return try await client.withOperation(body)
         }
 
         private func replaceImage(

@@ -232,6 +232,24 @@
             }
         }
 
+        @Test("a graceful close waits for metadata to be read by path", .timeLimit(.minutes(1)))
+        func gracefulCloseWaitsForMetadata() async throws {
+            try await withTestDirectory { connection, directory in
+                let path = "\(directory)/photo.jpg"
+                try await connection.dumpToFile(makeJPEG(make: "SwiftSMB"), path: path)
+
+                let reading = try await connection.fork()
+                let metadata = Task { try await reading.imageMetadata(path: path) }
+                // The close begins while the file is being opened, before anything is read.
+                while reading.protectedOperations.withLock({ $0.activeCount }) == 0 {
+                    await Task.yield()
+                }
+                try await reading.closeGracefully()
+
+                #expect(try await metadata.value.make == "SwiftSMB")
+            }
+        }
+
         @Test("an edit by path cut off by a close throws what the close caused, and leaves the image as it was")
         func closeDuringEdit() async throws {
             try await withTestDirectory { connection, directory in
