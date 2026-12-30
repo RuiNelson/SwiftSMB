@@ -107,12 +107,13 @@ struct SMBLoadFileTests {
         let path = uniquePath("load-changing")
         // Every version is all of one byte, and replaces the one before it in one step.
         let count = Self.blockSize * 6
+        let lastVersion: UInt8 = 40
         try await writer.dumpToFile(Data(repeating: 0, count: count), path: path)
         defer { try? await client.deleteFile(path: path) }
         let isDone = Protected(false, label: "test")
         async let versions: Void = {
             defer { isDone.current = true }
-            for version in UInt8(1) ... 40 {
+            for version in 1 ... lastVersion {
                 try await writer.dumpToFile(Data(repeating: version, count: count), path: path + ".new")
                 // The server refuses to replace the file while the other connection reads it.
                 while await (try? writer.rename(from: path + ".new", to: path, overwrite: true)) == nil {
@@ -121,6 +122,7 @@ struct SMBLoadFileTests {
             }
         }()
         var loads = 0
+        var misses = 0
         while !isDone.current {
             do {
                 let data = try await client.loadFile(path: path, blockSize: FileSize(Self.blockSize))
@@ -131,9 +133,19 @@ struct SMBLoadFileTests {
             catch let error as SMBError where error.ntStatus == .sharingViolation {
                 // A file that keeps changing is opened in the end, which can meet a rename under way.
             }
+            catch let error as SMBError where error.ntStatus == .objectNameNotFound {
+                // Samba opens the file, and then looks at how many names it has. If a rename replaced it in between,
+                // that is none, and Samba answers that there is no such file. A few runs in 100 see it once, so more
+                // than two have another cause.
+                misses += 1
+                try #require(misses <= 2, "missing \(misses) times in \(loads + misses) loads")
+            }
         }
         try await versions
         #expect(loads > 0)
+        // Nothing replaces the file any more, so nothing excuses an error.
+        let last = try await client.loadFile(path: path, blockSize: FileSize(Self.blockSize))
+        #expect(last == Data(repeating: lastVersion, count: count))
     }
 
     @Test("a file that cannot be loaded says why", arguments: [
