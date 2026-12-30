@@ -197,6 +197,9 @@ public protocol SMBBlockLevelReadCache: Sendable {
 
     /// Answers a directory listing of `path` from the cache.
     ///
+    /// The connection returns the entries as they are, so their ``SMBDirectory/Entry/path`` must start with `path` as
+    /// spelled here, also when the cache stored them for another spelling of it.
+    ///
     /// - Parameters:
     ///   - path: Share-relative path of the directory.
     ///   - request: The request this lookup starts.

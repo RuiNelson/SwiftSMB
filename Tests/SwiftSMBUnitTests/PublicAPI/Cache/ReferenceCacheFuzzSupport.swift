@@ -194,6 +194,11 @@ enum CacheFuzz {
         SMBDirectory.Entry(name: name, stat: stat)
     }
 
+    /// The entry named `name` of `directory`, as the connection makes it.
+    static func entry(_ name: String, in directory: String, _ stat: SMBStat) -> SMBDirectory.Entry {
+        SMBDirectory.Entry(name: name, inDirectory: directory, stat: stat)
+    }
+
     /// `count` bytes counting up from `first`, so bytes from different places never match.
     static func bytes(_ count: Int, from first: Int = 0) -> Data {
         Data((0 ..< count).map { UInt8(truncatingIfNeeded: first + $0) })

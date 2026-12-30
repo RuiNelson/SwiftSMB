@@ -633,7 +633,8 @@ final class CacheSimulation {
     }
 
     /// Checks a listing the cache answered against what `path` listed since ``windowStart``. Names are compared by
-    /// their scalars, as the server keeps them; `.` and `..` are left out.
+    /// their scalars, as the server keeps them; `.` and `..` are left out. The entries' paths must be under `path` as
+    /// this operation spells it.
     private func checkListing(_ answer: [SMBDirectory.Entry], path: String, _ operation: Operation) {
         let directory = server.key(path)
         let entries = answer.filter { $0.name != "." && $0.name != ".." }
@@ -650,6 +651,18 @@ final class CacheSimulation {
                     snapshot.names[key].map { Array($0.unicodeScalars) == Array(entry.name.unicodeScalars) } ?? false
                 }
                 return child.map { describes(entry.stat, inode: $0.value) } ?? false
+            }
+        }
+
+        for entry in entries {
+            let expected = CacheFuzz.entry(entry.name, in: path, entry.stat).path
+            if !CachePath.sameBytes(entry.path, expected) {
+                violate(
+                    """
+                    [\(operation.id) \(operation.name)] the cache answered a listing of \(Self.spell(path)) with an \
+                    entry at \(Self.spell(entry.path)) instead of \(Self.spell(expected))
+                    """
+                )
             }
         }
 
@@ -1088,9 +1101,9 @@ final class CacheSimulation {
                 // Samba lists `.` and `..`, which describe the directory and its parent.
                 let parent = path.isEmpty ? directory : server.inode(at: CachePath.parent(of: path)) ?? directory
                 entries = [
-                    CacheFuzz.entry(".", Self.smbStat(server.stat(inode: directory))),
-                    CacheFuzz.entry("..", Self.smbStat(server.stat(inode: parent))),
-                ] + listed.map { CacheFuzz.entry($0.name, Self.smbStat(server.stat(inode: $0.inode))) }
+                    CacheFuzz.entry(".", in: path, Self.smbStat(server.stat(inode: directory))),
+                    CacheFuzz.entry("..", in: path, Self.smbStat(server.stat(inode: parent))),
+                ] + listed.map { CacheFuzz.entry($0.name, in: path, Self.smbStat(server.stat(inode: $0.inode))) }
                 simulation.note(operation, "server: list -> \(listed.map { Self.spell($0.name) })")
             },
             { simulation, operation in

@@ -210,6 +210,44 @@ struct ReferenceCachePolicyIntegrationTests {
         }
     }
 
+    @Test("listings answered under another case of the path match those of the server", arguments: [false, true])
+    func listingsUnderAnotherCase(recursive: Bool) async throws {
+        let configuration = SMBReferenceCache.Configuration(
+            metadata: .answer(for: 60, includingMissing: true),
+            pathMatching: .caseInsensitive
+        )
+        try await withCachedConnections(configuration) { connections in
+            let (client, truth) = (connections.connection, connections.truth)
+            let tree = "\(connections.directory)/Anna"
+            try await truth.createDirectory(path: tree)
+            try await truth.createDirectory(path: "\(tree)/Inbox")
+            try await writeRemote(truth, "\(tree)/Inbox/Welcome.txt", Self.marker)
+
+            /// Expects `client` to list `path` as the server does, down to the bytes of the names and paths.
+            func expectSameListing(_ path: String) async throws {
+                let cached = try await client.listDirectory(path: path, recursive: recursive)
+                let held = try await truth.listDirectory(path: path, recursive: recursive)
+                // Not the whole stats: listing a directory changes its access time.
+                #expect(cached.map(\.stat.inode) == held.map(\.stat.inode), "\(path)")
+                #expect(cached.map { Array($0.name.utf8) } == held.map { Array($0.name.utf8) }, "\(path)")
+                #expect(cached.map { Array($0.path.utf8) } == held.map { Array($0.path.utf8) }, "\(path)")
+            }
+
+            // The subdirectory is first listed under a case that neither the server nor the recursion uses.
+            _ = try await client.listDirectory(path: "\(connections.directory)/ANNA/INBOX")
+            _ = try await client.listDirectory(path: "\(connections.directory)/ANNA", recursive: recursive)
+            for path in [tree, "\(connections.directory)/anna", "\(tree)/Inbox", "\(tree)/inbox"] {
+                try await expectSameListing(path)
+            }
+
+            // Renamed while its listing is cached.
+            try await client.rename(from: "\(tree)/Inbox", to: "\(tree)/INBOX")
+            for path in [tree, "\(tree)/inbox", "\(tree)/INBOX"] {
+                try await expectSameListing(path)
+            }
+        }
+    }
+
     @Test("a recursive delete removes what others created since the cached listings, at every level")
     func deleteWithStaleListings() async throws {
         let configuration = SMBReferenceCache.Configuration(metadata: .answer(for: 60, includingMissing: true))

@@ -683,14 +683,13 @@ public extension SMBDirectory {
 
         /// Creates a public directory entry from a bridge value and its directory path.
         init(_ bridgeValue: Bridge.DirectoryEntry, inDirectory directoryPath: String) {
-            name = bridgeValue.name
-            if directoryPath.isEmpty || bridgeValue.name == "." || bridgeValue.name == ".." {
-                path = bridgeValue.name
-            }
-            else {
-                path = "\(directoryPath)/\(bridgeValue.name)"
-            }
-            stat = SMBStat(bridgeValue.stat)
+            self.init(name: bridgeValue.name, inDirectory: directoryPath, stat: SMBStat(bridgeValue.stat))
+        }
+
+        /// Creates the entry named `name` of the directory at `directoryPath`.
+        init(name: String, inDirectory directoryPath: String, stat: SMBStat) {
+            let standsAlone = directoryPath.isEmpty || name == "." || name == ".."
+            self.init(name: name, path: standsAlone ? name : "\(directoryPath)/\(name)", stat: stat)
         }
     }
 }

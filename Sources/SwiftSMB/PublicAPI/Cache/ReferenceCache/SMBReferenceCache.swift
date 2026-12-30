@@ -372,16 +372,21 @@ public actor SMBReferenceCache: SMBBlockLevelReadCache {
         return answer
     }
 
-    /// Answers from a stored listing of the same directory, as ``Configuration/metadata`` allows.
+    /// Answers from a stored listing of the same directory, as ``Configuration/metadata`` allows. The paths of the
+    /// entries start with `path` as it is spelled here, also when the directory was listed under another spelling.
     public func retrieveDirectoryListing(path: String, request: SMBCache.RequestID) async -> [SMBDirectory.Entry]? {
+        let directory = locate(path)
         guard case let .answer(maximumAge, _) = configuration.metadata,
-              let listing = listings[locate(path).key],
+              let listing = listings[directory.key],
               Self.uptime() - listing.time < maximumAge else {
             requests.begin(request, at: changeLog.clock)
             return nil
         }
 
-        return listing.entries
+        if CachePath.sameBytes(listing.path, directory.path) {
+            return listing.entries
+        }
+        return listing.entries.map { .init(name: $0.name, inDirectory: directory.path, stat: $0.stat) }
     }
 
     /// Remembers when the request started, so its store is refused if anything changed at its path since.
@@ -919,6 +924,7 @@ extension SMBReferenceCache {
 
         let listing = StoredListing(
             entries: entries,
+            path: directory.path,
             byKey: byKey,
             byEquivalenceKey: byEquivalenceKey,
             equivalenceKey: directory.equivalenceKey,

@@ -313,6 +313,71 @@ struct ReferenceCacheCaseInsensitiveMatchingTests {
         await Fuzz.list(cache, [Fuzz.entry("caf\u{E9}.txt", file)], path: "d")
         #expect(await Fuzz.cachedStat(cache, path: decomposed) == nil)
     }
+
+    /// Lists `names` in `directory`, as the connection does.
+    private static func list(_ cache: SMBReferenceCache, _ names: [String], in directory: String) async {
+        await Fuzz.list(cache, names.map { Fuzz.entry($0, in: directory, Fuzz.file(size: 10)) }, path: directory)
+    }
+
+    /// The bytes of the paths the cache lists in `directory`: `String` takes different normalizations as equal.
+    private static func listedPaths(_ cache: SMBReferenceCache, in directory: String) async -> [[UInt8]]? {
+        await Fuzz.cachedListing(cache, path: directory)?.map { Array($0.path.utf8) }
+    }
+
+    @Test(
+        "a listing gives its entries the paths of the spelling asked for, and the names the server gave",
+        arguments: [
+            ("ANNA/INBOX", "Anna/Inbox"),
+            ("caf\u{E9}", "CAF\u{C9}"),
+            ("cafe\u{301}", "CAFE\u{301}"),
+            // Greek iotas with one uppercase, which `String` compares as equal.
+            ("d\u{1FBE}", "d\u{3B9}"),
+        ]
+    )
+    func listingUnderAnotherSpelling(stored: String, asked: String) async {
+        let cache = Self.makeCache(metadata: .answer(for: 60, includingMissing: true))
+        let names = [".", "..", "Welcome.TXT", "caf\u{E9}", "cafe\u{301}"]
+        await Self.list(cache, names, in: stored)
+
+        for spelling in [asked, stored, asked] {
+            let expected = names.map { Fuzz.entry($0, in: spelling, Fuzz.file(size: 10)) }
+            let listed = await Fuzz.cachedListing(cache, path: spelling)
+            #expect(listed == expected)
+            #expect(listed?.map { Array($0.name.utf8) } == names.map { Array($0.utf8) })
+            #expect(await Self.listedPaths(cache, in: spelling) == expected.map { Array($0.path.utf8) })
+        }
+    }
+
+    @Test("a listing of a directory answers for no other normalization of its path")
+    func listingUnderAnotherNormalization() async {
+        for matching in [SMBReferenceCache.PathMatching.exact, .caseInsensitive] {
+            let cache = Fuzz.makeCache(metadata: .answer(for: 60, includingMissing: true), pathMatching: matching)
+            await Self.list(cache, ["f"], in: "caf\u{E9}")
+            #expect(await Self.listedPaths(cache, in: "cafe\u{301}") == nil)
+            #expect(await Self.listedPaths(cache, in: "caf\u{E9}") == [Array("caf\u{E9}/f".utf8)])
+        }
+    }
+
+    @Test("a listing of the share root gives its entries their names as paths")
+    func listingOfTheRoot() async {
+        let cache = Self.makeCache(metadata: .answer(for: 60, includingMissing: true))
+        await Self.list(cache, ["Anna"], in: "")
+        for root in ["", "/", "."] {
+            #expect(await Self.listedPaths(cache, in: root) == [Array("Anna".utf8)])
+        }
+    }
+
+    @Test("renaming a directory, also to another case, or one above it, drops its listing under every spelling")
+    func listingOfARenamedDirectory() async {
+        for (from, to) in [("Anna/Inbox", "Anna/INBOX"), ("anna/inbox", "Anna/Old"), ("ANNA", "anna")] {
+            let cache = Self.makeCache(metadata: .answer(for: 60, includingMissing: true))
+            await Self.list(cache, ["f"], in: "Anna/Inbox")
+            await cache.didRename(from: from, to: to)
+            for spelling in ["Anna/Inbox", "Anna/INBOX", "anna/inbox", "Anna/Old"] {
+                #expect(await Self.listedPaths(cache, in: spelling) == nil, "\(from) to \(to): \(spelling)")
+            }
+        }
+    }
 }
 
 // MARK: Cost

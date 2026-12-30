@@ -134,6 +134,8 @@ extension SMBReferenceCache {
 
     struct StoredListing {
         let entries: [SMBDirectory.Entry]
+        /// The normalized path the directory was listed under, which the paths of ``entries`` start with.
+        let path: String
         /// What the listing says about each child, by key.
         let byKey: [String: ListedEntry]
         /// The listed children, by ``CachePath/equivalenceKey(_:)``.
