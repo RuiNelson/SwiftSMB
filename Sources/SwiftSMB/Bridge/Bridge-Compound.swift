@@ -234,8 +234,9 @@ extension Bridge {
             private let operation: String
             fileprivate var result: Result<Value, any Error>?
 
-            fileprivate init(operation: String) {
+            init(operation: String, result: Result<Value, any Error>? = nil) {
                 self.operation = operation
+                self.result = result
             }
 
             /// Returns the answer, or throws what the request failed with.

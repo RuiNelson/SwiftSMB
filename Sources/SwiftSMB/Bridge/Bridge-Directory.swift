@@ -65,13 +65,22 @@ extension Bridge {
         }
 
         /// Keeps the entries of `pages`, which were asked for together, in order.
-        fileprivate func receive(_ pages: [Compound.Answer<DirectoryPage>]) throws {
+        func receive(_ pages: [Compound.Answer<DirectoryPage>]) throws {
             var page = try pages.first?.get()
             var remaining = pages.dropFirst()
             while case let .entries(entries) = page {
                 state.withLock { $0.entries += entries }
-                // If this one failed, asking again tells whether it was for being asked together with another.
-                page = try? remaining.popFirst()?.get()
+                do {
+                    page = try remaining.popFirst()?.get()
+                }
+                catch let error as SMBError where error.ntStatus == .invalidNetworkResponse {
+                    // The server is past these entries already: asking again would leave them out without a word.
+                    throw error
+                }
+                catch {
+                    // Asking again tells whether it failed for being asked together with another.
+                    page = nil
+                }
             }
             if case .end = page {
                 state.withLock { $0.isAtEnd = true }
@@ -252,12 +261,18 @@ extension Bridge.DirectoryEntry {
     private static let fixedLength = 80
 
     /// Decodes a page of `FileIDFullDirectoryInformation` entries (MS-FSCC 2.4.18).
+    ///
+    /// Names become part of paths, so one that could lead anywhere but to an entry of the directory is an error.
     static func decode(_ reply: Bridge.ReplyReader) throws -> [Self] {
         var entries: [Self] = []
         try reply.forEachEntry(minimumLength: fixedLength) { offset in
             let attributes = try Bridge.FileAttributes(rawValue: reply.integer(at: offset + 56))
+            let name = try reply.string(at: offset + fixedLength, byteCount: reply.length(at: offset + 60))
+            guard isSingleComponent(name) else {
+                throw reply.malformed("Server returned a directory entry with an invalid name")
+            }
             try entries.append(Self(
-                name: reply.string(at: offset + fixedLength, byteCount: reply.length(at: offset + 60)),
+                name: name,
                 stat: Bridge.Stat(
                     attributes: attributes,
                     // A reparse point has its tag where other items have the size of their extended attributes.
@@ -272,5 +287,13 @@ extension Bridge.DirectoryEntry {
             ))
         }
         return entries
+    }
+
+    /// Whether `name` is one component of a path, `.` and `..` included, which servers list too.
+    private static func isSingleComponent(_ name: String) -> Bool {
+        // Byte by byte: a separator before a combining mark is part of one `Character` with it.
+        !name.isEmpty && !name.utf8.contains { byte in
+            byte == UInt8(ascii: "/") || byte == UInt8(ascii: "\\") || byte == 0
+        }
     }
 }

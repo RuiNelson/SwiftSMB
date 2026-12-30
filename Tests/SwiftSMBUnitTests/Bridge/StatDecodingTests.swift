@@ -201,6 +201,58 @@ struct StatDecodingTests {
         }
     }
 
+    @Test("a name that is not that of an entry of the directory is an error", arguments: [
+        "",
+        "/",
+        "\\",
+        "./",
+        "../",
+        "../victim",
+        #"..\victim"#,
+        "a/b",
+        #"a\b"#,
+        "/a",
+        "a\0",
+        "\0",
+        // The separator and the combining mark are one `Character`.
+        "../\u{301}x",
+        "..\\\u{301}x",
+    ])
+    func escapingNames(name: String) {
+        let page = Self.page([("a", 0, 0), (name, 0x10, 0), ("b", 0, 0)])
+        let error = #expect(throws: SMBError.self) { try Self.decode(page) }
+        #expect(error?.ntStatus == .invalidNetworkResponse)
+    }
+
+    @Test("names with dots, and those of the directory and its parent, are kept") func dottedNames() throws {
+        let names = [".", "..", "...", ".hidden", "a..b", "\u{301}x"]
+        #expect(try Self.decode(Self.page(names.map { ($0, 0x10, 0) })).map(\.name) == names)
+    }
+
+    @Test("a malformed page is an error also when it was asked for together with a good one")
+    func malformedSecondPage() throws {
+        typealias Answer = Bridge.Compound.Answer<Bridge.DirectoryPage>
+        let entries = try Self.decode(Self.page([("a", 0, 0)]))
+        let good = Answer(operation: "test", result: .success(.entries(entries)))
+
+        let malformed = Answer(operation: "test", result: Result {
+            try .entries(Self.decode(Self.page([("../victim", 0x10, 0)])))
+        })
+        let directory = Bridge.DirectoryHandle(fileID: .allOnes)
+        let error = #expect(throws: SMBError.self) { try directory.receive([good, malformed]) }
+        #expect(error?.ntStatus == .invalidNetworkResponse)
+
+        // Any other failure may be for asking for two pages at once: the next request tells.
+        let refused = Answer(
+            operation: "test",
+            result: .failure(SMBError.fromStatus(.invalidParameter, operation: "test"))
+        )
+        let other = Bridge.DirectoryHandle(fileID: .allOnes)
+        try other.receive([good, refused])
+        #expect(try other.withState { $0.entries } == entries)
+        #expect(try !other.withState { $0.isAtEnd })
+    }
+
     @Test("no page a server can send makes the client read past it") func corruptedPages() {
         var generator = SystemRandomNumberGenerator()
         let page = Self.page([("a", 0, 0), ("Fotografias", 0x10, 0), ("link", 0x400, 0xA000_000C)])
