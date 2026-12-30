@@ -48,11 +48,20 @@ extension SMBClient {
         }
 
         do {
-            guard let stat = try await stat(path: lookupPath) else {
+            // The server is asked, never the cache: the kind of the link stays what it is created with.
+            guard let stat = try await statOnServer(path: lookupPath) else {
                 return false
             }
             // A directory link reports as a link, with the directory attribute set.
-            return stat.type == .directory || stat.attributes.contains(.directory)
+            if stat.type == .directory || stat.attributes.contains(.directory) {
+                return true
+            }
+            guard stat.type == .link else {
+                return false
+            }
+            // A link of the other kind may lead to a directory all the same: Samba stores no directory links.
+            let target = try await Bridge.fileStatistics(context: requireContext(), path: lookupPath)
+            return SMBStat.NodeType(target.type) == .directory
         }
         catch is SMBError {
             return false

@@ -163,6 +163,7 @@ extension Bridge {
         case stream = 0x16
         case attributeTag = 0x23
         case rename = 0x0A
+        case link = 0x0B
         case endOfFile = 0x14
         case normalizedName = 0x30
     }

@@ -129,38 +129,36 @@ extension Bridge {
         isAbsolute: Bool = false
     ) async throws {
         try await perform(context: context) {
-            try _makeLink(
-                context: context,
-                path: path,
-                destination: destination,
-                isDirectory: isDirectory,
-                isAbsolute: isAbsolute
-            )
-        }
-    }
-
-    private static func _makeHardLink(
-        context: Context,
-        existingPath: String,
-        newPath: String
-    ) throws {
-        try context.requireWritable(operation: "smb2_link")
-        let status = existingPath.withCString { existingPathPointer in
-            newPath.withCString { newPathPointer in
-                smb2_link(context.raw, existingPathPointer, newPathPointer)
+            try runFollowingLinksToParent(context: context, of: path, operation: "smb2_symlink") { path in
+                try _makeLink(
+                    context: context,
+                    path: path,
+                    destination: destination,
+                    isDirectory: isDirectory,
+                    isAbsolute: isAbsolute
+                )
             }
         }
-        try check(status, context: context, operation: "smb2_link")
     }
 
-    /// Creates a hard link at `newPath` pointing to `existingPath`.
+    /// Creates a hard link at `newPath` to the file at `existingPath`, or to what that leads to if it is a link.
     static func makeHardLink(
         context: Context,
         existingPath: String,
         newPath: String
     ) async throws {
+        let operation = "createHardLink"
         try await perform(context: context) {
-            try _makeHardLink(context: context, existingPath: existingPath, newPath: newPath)
+            // The open only reads, so nothing else refuses the link on a snapshot.
+            try context.requireWritable(operation: operation)
+            try _setName(
+                context: context,
+                opening: OpenRequest(path: existingPath, access: .readAttributes),
+                as: .link,
+                newPath: newPath,
+                replacesExisting: false,
+                operation: operation
+            )
         }
     }
 }

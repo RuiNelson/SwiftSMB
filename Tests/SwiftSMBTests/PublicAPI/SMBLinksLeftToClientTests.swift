@@ -126,6 +126,9 @@ struct SMBLinksLeftToClientTests {
             let file = "directory-link/\(name)/c/d/file"
             try await client.upload(from: local, to: file, atomic: false, makePath: true)
             #expect(try await client.loadFile(path: "target/\(name)/c/d/file") == Data("uploaded".utf8))
+            try await client.upload(from: local, to: "directory-link/\(name)/e/f/file", makePath: true)
+            #expect(try await client.loadFile(path: "target/\(name)/e/f/file") == Data("uploaded".utf8))
+            #expect(try await client.listDirectory(path: "target/\(name)/e/f").map(\.name) == ["file"])
             #expect(try await client.stat(path: "directory-link")?.type == .link)
         }
     }
@@ -166,6 +169,158 @@ struct SMBLinksLeftToClientTests {
             )) {
                 try await client.copyFile(from: "\(tree)/file", to: "top.txt", overwrite: true)
             }
+        }
+    }
+
+    /// Runs `body` with a client and the name of a new directory in `target`, which `directory-link` leads to.
+    private func withDirectoryBehindLink(_ body: (SMBClient, String) async throws -> Void) async throws {
+        let client = try await windowsShareConnection(share: TestShare.links)
+        defer { try? await client.close() }
+        let name = uniquePath("behind")
+        try await client.createDirectory(path: "target/\(name)")
+        defer { try? await client.delete(path: "target/\(name)") }
+        try await body(client, name)
+    }
+
+    @Test("an item is moved to a place behind a link, over another one only when asked to")
+    func renameThroughLinks() async throws {
+        try await withDirectoryBehindLink { client, name in
+            let link = "directory-link/\(name)"
+            try await client.dumpToFile(Data("first".utf8), path: "target/\(name)/old")
+            try await client.rename(from: "target/\(name)/old", to: "\(link)/new")
+            #expect(try await client.listDirectory(path: "target/\(name)").map(\.name) == ["new"])
+
+            try await client.dumpToFile(Data("second".utf8), path: "\(link)/old")
+            let error = await #expect(throws: SMBError.self) {
+                try await client.rename(from: "\(link)/old", to: "\(link)/new")
+            }
+            #expect(error?.ntStatus == .objectNameCollision)
+            #expect(try await client.loadFile(path: "target/\(name)/new") == Data("first".utf8))
+
+            try await client.rename(from: "\(link)/old", to: "\(link)/new", overwrite: true)
+            #expect(try await client.loadFile(path: "target/\(name)/new") == Data("second".utf8))
+            #expect(try await client.listDirectory(path: "target/\(name)").map(\.name) == ["new"])
+        }
+    }
+
+    @Test("links are created behind a link")
+    func createLinksThroughLinks() async throws {
+        try await withDirectoryBehindLink { client, name in
+            let link = "directory-link/\(name)"
+            try await client.createSymLink(path: "\(link)/symbolic", destination: "file", isDirectory: false)
+            #expect(try await client.followLink(path: "target/\(name)/symbolic") == "file")
+
+            try await client.dumpToFile(Data("shared".utf8), path: "target/\(name)/file")
+            try await client.createHardLink(path: "\(link)/hard-1", existingPath: "target/\(name)/file")
+            try await client.createHardLink(path: "target/\(name)/hard-2", existingPath: "\(link)/file")
+            try await client.createHardLink(path: "\(link)/hard-3", existingPath: "\(link)/file")
+            for index in 1 ... 3 {
+                #expect(try await client.loadFile(path: "target/\(name)/hard-\(index)") == Data("shared".utf8))
+            }
+        }
+    }
+
+    @Test("a hard link to a link is one to the file it leads to")
+    func hardLinkToLink() async throws {
+        try await withDirectoryBehindLink { client, name in
+            try await client.createHardLink(path: "target/\(name)/hard", existingPath: "file-link")
+            let stat = try await client.stat(path: "target/\(name)/hard")
+            #expect(stat?.type == .file)
+            #expect(try await client.loadFile(path: "target/\(name)/hard") == Data("linked".utf8))
+        }
+    }
+
+    @Test("files replace others behind a link", arguments: [false, true])
+    func replaceThroughLinks(isOpen: Bool) async throws {
+        try await withDirectoryBehindLink { client, name in
+            let local = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: local) }
+            try Data("uploaded".utf8).write(to: local)
+            for file in ["upload", "copy"] {
+                try await client.dumpToFile(Data("old".utf8), path: "target/\(name)/\(file)")
+            }
+            // An open file cannot be replaced, so the upload moves it to a backup first.
+            let path = "directory-link/\(name)/upload"
+            let context = try client.requireContext()
+            let open = isOpen ? try await Bridge.open(context: context, path: path, sharing: .all) : nil
+            try await client.upload(from: local, to: path, overwrite: true)
+            if let open {
+                try await Bridge.close(context: context, file: open)
+            }
+            try await client.copyFile(from: "top.txt", to: "directory-link/\(name)/copy", overwrite: true)
+            #expect(try await client.loadFile(path: "target/\(name)/upload") == Data("uploaded".utf8))
+            #expect(try await client.loadFile(path: "target/\(name)/copy") == Data("top".utf8))
+            #expect(try await client.listDirectory(path: "target/\(name)").map(\.name).sorted() == ["copy", "upload"])
+        }
+    }
+
+    @Test("nothing is put behind a link that leads nowhere, or in a missing directory")
+    func refusesPlacesBehindLinks() async throws {
+        try await withDirectoryBehindLink { client, name in
+            let file = "target/\(name)/file"
+            try await client.dumpToFile(Data("kept".utf8), path: file)
+            let refusals: [(directory: String, status: SMBStatus)] = [
+                ("directory-link/\(name)/missing", .objectPathNotFound),
+                ("target/\(name)/missing", .objectPathNotFound),
+                ("outside-link", .stoppedOnSymlink),
+                ("loop-a", .stoppedOnSymlink),
+            ]
+            for (directory, status) in refusals {
+                let renaming = await #expect(throws: SMBError.self, "\(directory)") {
+                    try await client.rename(from: file, to: "\(directory)/new")
+                }
+                #expect(renaming?.ntStatus == status, "\(directory)")
+                let hard = await #expect(throws: SMBError.self, "\(directory)") {
+                    try await client.createHardLink(path: "\(directory)/new", existingPath: file)
+                }
+                #expect(hard?.ntStatus == status, "\(directory)")
+                let symbolic = await #expect(throws: SMBError.self, "\(directory)") {
+                    try await client.createSymLink(path: "\(directory)/new", destination: "file", isDirectory: false)
+                }
+                #expect(symbolic?.ntStatus == status, "\(directory)")
+            }
+            #expect(try await client.listDirectory(path: "target/\(name)").map(\.name) == ["file"])
+        }
+    }
+
+    @Test("the target of a new link is a directory also when a link leads to it")
+    func linkTargetIsDirectory() async throws {
+        try await withTree { client, tree in
+            let expected = [
+                ("target", true),
+                ("directory-link", true),
+                ("directory-link/deep", true),
+                ("file-link", false),
+                ("chain-link", false),
+                ("top.txt", false),
+                ("missing", false),
+                ("outside-link", false),
+                ("loop-a", false),
+            ]
+            for (target, isDirectory) in expected {
+                let answer = try await client.linkTargetIsDirectory(
+                    target: "../\(target)",
+                    linkPath: "\(tree)/new",
+                    isAbsolute: false
+                )
+                #expect(answer == isDirectory, "\(target)")
+            }
+        }
+    }
+
+    @Test("the server is asked for the target of a new link, not the cache")
+    func linkTargetIsDirectoryWithStaleCache() async throws {
+        try await withDirectoryBehindLink { client, name in
+            let other = try await windowsShareConnection(share: TestShare.links)
+            defer { try? await other.close() }
+            let target = "target/\(name)/target"
+            client.attachCache(
+                SMBReferenceCache(configuration: .init(metadata: .answer(for: 600, includingMissing: true)))
+            )
+            #expect(try await client.stat(path: target)?.type == nil)
+            try await other.createDirectory(path: target)
+            #expect(try await client.stat(path: target)?.type == nil)
+            #expect(try await client.linkTargetIsDirectory(target: "/\(target)", linkPath: "new", isAbsolute: false))
         }
     }
 }

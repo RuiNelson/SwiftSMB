@@ -110,6 +110,57 @@ extension Bridge {
         }
     }
 
+    /// Runs an operation that gives an item the name at `path`, following the links on the way there that the server
+    /// does not follow itself. A link at the end of the path is not one of them. Must run alone on the context queue.
+    ///
+    /// The server does not say which link stopped a new name: Samba answers that there is no such directory. So when
+    /// `body` fails like that, the directory is opened to find where it is, and `body` runs again if links lead there.
+    /// It must have changed nothing when it fails.
+    ///
+    /// - Parameters:
+    ///   - operation: The operation reported in the errors.
+    ///   - body: Gives the item the name at the path it receives.
+    static func runFollowingLinksToParent(
+        context: Context,
+        of path: String,
+        operation: String,
+        _ body: (_ path: String) throws -> Void
+    ) throws {
+        do {
+            try body(path)
+        }
+        catch let error as SMBError where [.objectPathNotFound, .stoppedOnSymlink].contains(error.ntStatus) {
+            // Byte by byte: a separator before a combining mark is part of one `Character` with it.
+            guard let nameStart = path.utf8.lastIndex(of: UInt8(ascii: "/")) else { throw error }
+            let parent = String(path[..<nameStart])
+            let target = try _followLinks(context: context, path: parent, operation: operation)
+            guard !target.utf8.elementsEqual(parent.utf8) else { throw error }
+            let name = path[path.utf8.index(after: nameStart)...]
+            try body(target.isEmpty ? String(name) : "\(target)/\(name)")
+        }
+    }
+
+    /// Returns the path that the links on `path` lead to, also if nothing is there. Without links it is `path`.
+    private static func _followLinks(context: Context, path: String, operation: String) throws -> String {
+        var target = path
+        do {
+            try runFollowingLinks(path: path) { path in
+                target = path
+                let compound = try Compound(
+                    context: context,
+                    operation: operation,
+                    opening: OpenRequest(path: path, access: .readAttributes)
+                )
+                try compound.close()
+                return (compound, {
+                })
+            }
+        }
+        catch let error as SMBError where error.isNotFound {
+        }
+        return target
+    }
+
     /// What came of a compound that may meet a link.
     private enum LinkedAnswer<Value: Sendable>: Sendable {
         case answer(Value)
