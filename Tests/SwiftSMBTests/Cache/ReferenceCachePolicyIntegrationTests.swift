@@ -233,6 +233,88 @@ struct ReferenceCachePolicyIntegrationTests {
         }
     }
 
+    @Test("creating a directory ignores stale answers about it and about its parent")
+    func createDirectoryWithStaleStats() async throws {
+        let configuration = SMBReferenceCache.Configuration(metadata: .answer(for: 60, includingMissing: true))
+        try await withCachedConnections(configuration) { connections in
+            let (client, truth) = (connections.connection, connections.truth)
+
+            let deleted = "\(connections.directory)/deleted"
+            try await truth.createDirectory(path: deleted)
+            #expect(try await client.statDirectory(path: deleted) != nil)
+            try await truth.deleteDirectory(path: deleted)
+            #expect(try await client.statDirectory(path: deleted) != nil)
+            try await client.createDirectory(path: deleted)
+            #expect(try await truth.statDirectory(path: deleted) != nil)
+
+            let parent = "\(connections.directory)/parent"
+            try await truth.createDirectory(path: parent)
+            #expect(try await client.statDirectory(path: parent) != nil)
+            try await truth.deleteDirectory(path: parent)
+            try await client.createDirectory(path: "\(parent)/child", makePath: true)
+            #expect(try await truth.statDirectory(path: "\(parent)/child") != nil)
+
+            let file = "\(connections.directory)/file"
+            try await writeRemote(truth, file, Self.marker)
+            #expect(try await client.statFile(path: file) != nil)
+            try await truth.deleteFile(path: file)
+            try await client.createDirectory(path: file)
+            #expect(try await truth.statDirectory(path: file) != nil)
+
+            // Created by others since: that is success, and the cache no longer takes it for missing.
+            let created = "\(connections.directory)/created"
+            #expect(try await client.stat(path: created) == nil)
+            try await truth.createDirectory(path: created)
+            try await client.createDirectory(path: created)
+            #expect(try await client.statDirectory(path: created) != nil)
+        }
+    }
+
+    @Test("an upload ignores stale answers about its destination and about its parent")
+    func uploadWithStaleStats() async throws {
+        let local = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: local) }
+        try Self.marker.write(to: local)
+
+        let configuration = SMBReferenceCache.Configuration(metadata: .answer(for: 60, includingMissing: true))
+        try await withCachedConnections(configuration) { connections in
+            let (client, truth) = (connections.connection, connections.truth)
+
+            let parent = "\(connections.directory)/parent"
+            try await truth.createDirectory(path: parent)
+            #expect(try await client.statDirectory(path: parent) != nil)
+            try await truth.deleteDirectory(path: parent)
+            await #expect(throws: SMBFileTransferErrors.remoteDirectoryNotFound(path: parent)) {
+                try await client.upload(from: local, to: "\(parent)/file", makePath: false)
+            }
+
+            let newParent = "\(connections.directory)/new-parent"
+            try await truth.createDirectory(path: newParent)
+            #expect(try await client.statDirectory(path: newParent) != nil)
+            try await truth.deleteDirectory(path: newParent)
+            try await client.upload(from: local, to: "\(newParent)/file", makePath: true)
+            #expect(try await truth.loadFile(path: "\(newParent)/file") == Self.marker)
+
+            let deleted = "\(connections.directory)/deleted"
+            try await writeRemote(truth, deleted, Self.payload)
+            #expect(try await client.statFile(path: deleted) != nil)
+            try await truth.deleteFile(path: deleted)
+            try await client.upload(from: local, to: deleted, overwrite: false)
+            #expect(try await truth.loadFile(path: deleted) == Self.marker)
+
+            // Found before anything is sent.
+            let directory = "\(connections.directory)/directory"
+            #expect(try await client.stat(path: directory) == nil)
+            try await truth.createDirectory(path: directory)
+            await #expect(throws: SMBFileTransferErrors.remotePathIsADirectory(path: directory)) {
+                try await client.upload(from: local, to: directory, overwrite: true, atomic: true) { _, _, _, _ in
+                    Issue.record("the upload sent data")
+                    return true
+                }
+            }
+        }
+    }
+
     @Test("answer for a second: once the answer is older, the server is asked again")
     func answerExpires() async throws {
         let configuration = SMBReferenceCache.Configuration(metadata: .answer(for: 1, includingMissing: true))

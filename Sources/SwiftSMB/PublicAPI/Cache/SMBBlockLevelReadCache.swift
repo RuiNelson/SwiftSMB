@@ -22,7 +22,8 @@ import Foundation
 /// Every lookup starts a request with an identifier of its own: ``retrieveBlock(path:offset:upTo:request:)``,
 /// ``retrieveStat(path:request:)``, and ``retrieveDirectoryListing(path:request:)``. When the cache does not
 /// answer, or answers only part of a read, the connection asks the server and hands over the answer with a store
-/// call that carries the same identifier. A stat of a file the connection has open starts its request with
+/// call that carries the same identifier. A stat of a file the connection has open, or of a path that
+/// ``SMBClient/createDirectory(path:makePath:)`` or an upload checks, starts its request with
 /// ``beginRequest(_:)`` instead, since the connection asks the server whatever the cache holds. Then the connection
 /// calls ``requestEnded(_:)`` for that identifier exactly once, after the store if there was one, however the
 /// request ended: answered by the cache, stored, at the end of the file, failed, or cancelled.
@@ -141,7 +142,8 @@ public protocol SMBBlockLevelReadCache: Sendable {
     /// ``SMBFile/stat``. Before closing a file it wrote to, the
     /// connection stats it that way and reports the result here, describing the file the written blocks belong to;
     /// when that stat is skipped, because the connection is closed, or fails, it calls ``invalidate(path:)``
-    /// instead.
+    /// instead. The stats with which ``SMBClient/createDirectory(path:makePath:)`` and uploads check what is at a path
+    /// come with a request ``beginRequest(_:)`` started too.
     ///
     /// A stat by path, like opening a file, follows a symbolic link at `path` when the server resolves it.
     ///
@@ -185,7 +187,8 @@ public protocol SMBBlockLevelReadCache: Sendable {
     func retrieveDirectoryListing(path: String, request: SMBCache.RequestID) async -> [SMBDirectory.Entry]?
 
     /// Starts a request that no lookup starts: the connection is about to ask the server for the metadata of a file
-    /// it has open, and hands it over with ``storeStat(_:path:request:)`` under `request`.
+    /// it has open, or of a path it must not take a stale answer for, and hands it over with
+    /// ``storeStat(_:path:request:)`` under `request`.
     ///
     /// - Parameter request: The request this call starts.
     func beginRequest(_ request: SMBCache.RequestID) async

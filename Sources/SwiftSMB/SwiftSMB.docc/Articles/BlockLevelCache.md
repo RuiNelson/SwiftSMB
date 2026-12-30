@@ -396,8 +396,9 @@ The connection has two kinds of conversation with a cache.
 `retrieveDirectoryListing` for metadata. Each question carries a new `CacheRequestID`. If the cache returns `nil`, or
 only part of the bytes, the connection asks the server and hands over the answer through the matching `store…` method,
 with the same ID. Finally it calls `requestEnded` for that ID, once, however the request went. When the connection stats
-a file it has open — after opening it for reading, for ``SMBFile/stat``, and before closing a file it wrote — it
-opens the request with `beginRequest` instead of a question, since it asks the server whatever the cache holds.
+a file it has open — after opening it for reading, for ``SMBFile/stat``, and before closing a file it wrote — or checks
+what is at a path for ``SMBClient/createDirectory(path:makePath:)`` or an upload, it opens the request with
+`beginRequest` instead of a question, since it asks the server whatever the cache holds.
 
 **Reports.** When the connection changes something, it tells the cache: `storeBlock` with `.upload` for bytes the
 server acknowledged, `didAppend` for bytes written to a file opened with ``SMBFile/OpenFlags/append`` (the server

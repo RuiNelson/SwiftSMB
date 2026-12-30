@@ -1023,7 +1023,7 @@ private func streamFailure(
 
 // MARK: - Validation & Preparation
 
-/// Checks the destination of an upload before anything is created on the server.
+/// Checks the destination of an upload before anything is created on the server. The server is asked, never the cache.
 private func validateRemoteDestination(
     on connection: SMBClient,
     at path: String,
@@ -1034,7 +1034,7 @@ private func validateRemoteDestination(
         try await validateRemoteFile(on: connection, at: path, minimumSize: offset, operation: operation)
         return
     }
-    guard let stat = try await connection.stat(path: path) else {
+    guard let stat = try await connection.statOnServer(path: path) else {
         return
     }
     switch stat.type {
@@ -1562,10 +1562,10 @@ private func validateTransferBufferSize(_ preferred: FileSize?) {
 // MARK: - Remote Validation
 
 extension SMBClient {
-    /// Like ``stat(path:)``, but returns the metadata of what a link leads to also when the server leaves it to the
-    /// client.
+    /// Like ``statOnServer(path:)``, but returns the metadata of what a link leads to also when the server leaves it to
+    /// the client.
     func statFollowingLinks(path: String) async throws -> SMBStat? {
-        let stat = try await stat(path: path)
+        let stat = try await statOnServer(path: path)
         guard stat?.type == .link else { return stat }
         do {
             return try await SMBStat(Bridge.fileStatistics(context: requireContext(), path: path))
@@ -1677,7 +1677,7 @@ private func uniqueRemoteTemporaryPath(near remote: String, on connection: SMBCl
         let name = "partial-xfer.\(Foundation.UUID().uuidString).tmp"
         let directory = remote.removingLastPathComponent
         let candidate = directory.isEmpty ? name : directory.appendingPathComponent(name)
-        if try await connection.stat(path: candidate) == nil {
+        if try await connection.statOnServer(path: candidate) == nil {
             return candidate
         }
     }

@@ -592,7 +592,9 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
         try await self.withOperation {
             let path = try self.validatePath(path, operation: "SMBClient.createDirectory")
 
-            if let existing = try await stat(path: path) {
+            // The server is asked, never the cache: with a stale answer, a directory others deleted would not be
+            // created.
+            if let existing = try await statOnServer(path: path) {
                 if existing.type == .directory {
                     return
                 }
@@ -601,7 +603,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
 
             if makePath, path.pathComponents.count > 1 {
                 let previous = path.removingLastPathComponent
-                if let parentStat = try await stat(path: previous) {
+                if let parentStat = try await statOnServer(path: previous) {
                     guard parentStat.type == .directory else {
                         throw SMBFileTransferErrors.remotePathIsAFile(path: previous)
                     }
@@ -619,7 +621,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
             }
             catch let error as SMBError where error.isAlreadyExists {
                 // Another client may have created the directory between our stat and mkdir.
-                if let existing = try await stat(path: path) {
+                if let existing = try await statOnServer(path: path) {
                     if existing.type == .directory {
                         return
                     }
@@ -832,12 +834,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
             let path = try self.validatePath(path, operation: "SMBClient.stat", allowRoot: true)
             let context = try requireContext()
             guard let cache else {
-                do {
-                    return try await SMBStat(Bridge.fileStatisticsLeavingLinks(context: context, path: path))
-                }
-                catch let error as SMBError where error.isNotFound {
-                    return nil
-                }
+                return try await Self.requestStat(context: context, path: path)
             }
 
             return try await withCacheRequest(on: cache) { request in
@@ -850,17 +847,36 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
                     break
                 }
 
-                let stat: SMBStat
-                do {
-                    stat = try await SMBStat(Bridge.fileStatisticsLeavingLinks(context: context, path: path))
-                }
-                catch let error as SMBError where error.isNotFound {
-                    await cache.storeStat(nil, path: path, request: request)
-                    return nil
-                }
+                let stat = try await Self.requestStat(context: context, path: path)
                 await cache.storeStat(stat, path: path, request: request)
                 return stat
             }
+        }
+    }
+
+    /// Like ``stat(path:)`` for a validated path, but always asks the server, for decisions that a stale answer would
+    /// get wrong. An attached cache is handed the answer.
+    func statOnServer(path: String) async throws -> SMBStat? {
+        let context = try requireContext()
+        guard let cache else {
+            return try await Self.requestStat(context: context, path: path)
+        }
+
+        return try await withCacheRequest(on: cache) { request in
+            await cache.beginRequest(request)
+            let stat = try await Self.requestStat(context: context, path: path)
+            await cache.storeStat(stat, path: path, request: request)
+            return stat
+        }
+    }
+
+    /// Asks the server for the metadata of the item at a path, or `nil` if there is none.
+    private static func requestStat(context: Bridge.Context, path: String) async throws -> SMBStat? {
+        do {
+            return try await SMBStat(Bridge.fileStatisticsLeavingLinks(context: context, path: path))
+        }
+        catch let error as SMBError where error.isNotFound {
+            return nil
         }
     }
 

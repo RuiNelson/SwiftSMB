@@ -927,7 +927,10 @@ final class CacheSimulation {
             return freeHandle { _ in true }.map { makeClose(handle: $0) }
 
         case 63 ..< 71:
-            return makeStat(path: generator.chance(0.7) ? randomFilePath() : randomDirectoryPath())
+            return makeStat(
+                path: generator.chance(0.7) ? randomFilePath() : randomDirectoryPath(),
+                alwaysAsksServer: generator.chance(0.2)
+            )
 
         case 71 ..< 76:
             return makeList(path: generator.chance(0.2) ? "" : randomDirectoryPath())
@@ -986,14 +989,19 @@ final class CacheSimulation {
         }
     }
 
-    /// The steps of `SMBClient.stat(path:)`.
-    private func makeStat(path: String) -> Operation {
+    /// The steps of `SMBClient.stat(path:)`, or of `SMBClient.statOnServer(path:)`, which makes no lookup.
+    private func makeStat(path: String, alwaysAsksServer: Bool = false) -> Operation {
         let request = SMBCache.RequestID()
         var answered = false
         var stat: SimulatedServer.Stat?
 
         return makeOperation("stat \(Self.spell(path))", mutates: false, [
             { simulation, operation in
+                guard !alwaysAsksServer else {
+                    await simulation.cache.beginRequest(request)
+                    simulation.note(operation, "beginRequest")
+                    return
+                }
                 let answer = await simulation.cache.retrieveStat(path: path, request: request)
                 simulation.note(operation, "retrieveStat -> \(Self.describe(answer))")
                 if let answer {
