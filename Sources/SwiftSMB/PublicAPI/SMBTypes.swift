@@ -698,7 +698,7 @@ public extension SMBDirectory {
 /// Components parsed from an SMB URL, such as `smb://DOMAIN;user@server:445/share/path`.
 ///
 /// The domain, the user, the share and the path are given without the percent escapes of the URL: `My%20Files` is
-/// `My Files`. One with a `%` that starts no escape is taken as it is.
+/// `My Files`. A `%` that starts no escape, because no two hexadecimal digits follow it, stays as it is.
 public struct SMBURL: Equatable, Hashable, Sendable {
     /// The server location, carrying host, optional port, and optional domain.
     public let location: SMBLocation
@@ -715,12 +715,14 @@ public struct SMBURL: Equatable, Hashable, Sendable {
     /// Parses an SMB URL string into its components.
     ///
     /// - Parameter string: An SMB URL, such as `smb://server/share/path`.
-    /// - Throws: ``SMBError`` if `string` is not a valid SMB URL.
+    /// - Throws: ``SMBError`` if `string` is not a valid SMB URL, also when its percent escapes don't give valid UTF-8.
     public init(_ string: String) throws {
         try SMBPathValidation.validateCString(string, operation: "SMBURL.init")
         let bridgeValue = try Bridge.parseURL(string)
         func decoded(_ component: String) throws -> String {
-            let decoded = component.removingPercentEncoding ?? component
+            guard let decoded = component.percentDecoded else {
+                throw SMBError.invalidArgument(.invalidPercentEncoding(component), operation: "SMBURL.init")
+            }
             try SMBPathValidation.validateCString(decoded, operation: "SMBURL.init")
             return decoded
         }
