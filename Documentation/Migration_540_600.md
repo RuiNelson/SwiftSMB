@@ -1,7 +1,5 @@
 # Migrating from SwiftSMB 5.4.0 to 6.0.0
 
-> **Work in progress.** 6.0.0 is not released. This guide grows with each breaking change made on the `v600` branch.
-
 ## Before you update
 
 While still on 5.4.0, resolve every deprecation warning that comes from SwiftSMB. 6.0.0 removes those APIs, and their
@@ -19,6 +17,11 @@ change that the compiler reports. The ones it cannot report are listed first —
 - **`listDirectory(path:)` excludes `.` and `..`.** It used to return whatever the server sent, including `.` and `..`.
   (`SMBDirectory` still streams the raw server entries.)
 - **`delete(path:)` succeeds when nothing exists at the path.** It used to throw `objectNameNotFound`.
+- **`delete(path:)` removes a symbolic link itself.** On servers that follow links, such as Samba, it used to delete the
+  contents of the directory the link leads to.
+- **`deleteFile(path:)` only deletes files and links, and `deleteDirectory(path:)` only empty directories.**
+  `removeFile(at:)` also deleted empty directories, and `removeDirectory(at:)` files. `deleteDirectory(path:)` throws
+  when the directory is not empty; `removeDirectory(at:)` left it in place without an error.
 - **`createDirectory(path:makePath:)` succeeds when a directory already exists at the path.** It used to throw
   `objectNameCollision`. If a regular file or link exists at the target, or an ancestor is neither a directory nor a
   link to one, it throws `SMBFileTransferErrors.remotePathIsAFile(path:)`.
@@ -64,7 +67,7 @@ change that the compiler reports. The ones it cannot report are listed first —
 
 ## Update the dependency
 
-Once 6.0.0 is released, change the requirement in `Package.swift`:
+Change the requirement in `Package.swift`:
 
 ```swift
 // 5.4.0
@@ -211,9 +214,9 @@ client.timeout = .infinity
 | `echo()` | `latency` | |
 | `openFile(at:accessMode:options:opLock:)` | `openFile(_:path:stream:sharing:opLock:)` | Single `SMBFile.OpenFlags` |
 | `makeDirectory(at:makePath:)` | `createDirectory(path:makePath:)` | **Succeeds if dir already exists**; throws `SMBFileTransferErrors.remotePathIsAFile` if a file exists |
-| `removeFile(at:)` | `deleteFile(path:)` | |
-| `removeDirectory(at:)` | `deleteDirectory(path:)` | |
-| `removeItem(at:)` | `delete(path:)` | **No-op if path is missing** |
+| `removeFile(at:)` | `deleteFile(path:)` | **No longer deletes empty directories** |
+| `removeDirectory(at:)` | `deleteDirectory(path:)` | **No longer deletes files** |
+| `removeItem(at:)` | `delete(path:)` | **No-op if path is missing; removes a link itself** |
 | `move(from:to:)` | `rename(from:to:overwrite:)` | `overwrite: true` has the server replace an existing file in one step; the default still refuses it |
 | `truncateFile(at:toLength:)` | `truncateFile(path:toSize:)` | |
 | `readLink(at:bufferSize:)` | `followLink(path:bufferSize:)` | |
@@ -523,10 +526,6 @@ cache that wraps another one forwards the call.
 - Every operation that takes a path follows the symbolic links on it, on servers that leave them to the client, such as
   Windows. `SMBClient.stat(path:)` returns the metadata of such a link itself, and `rename`, `deleteFile` and `delete`
   act on it.
-- `SMBClient.delete(path:)` removes a symbolic link itself. It used to delete the contents of the directory it leads to,
-  on servers that follow links, such as Samba.
-- `SMBClient.deleteFile(path:)` no longer deletes empty directories, nor `deleteDirectory(path:)` files, and
-  `deleteDirectory(path:)` throws when the directory is not empty.
 - `SMBClient.upload` and `SMBClient.download` can be called without a progress closure.
 - `SMBDirectory` conforms to `Identifiable` and `AsyncSequence`.
 - `SMBLocation` conforms to `ExpressibleByStringLiteral` and `LosslessStringConvertible`.
@@ -536,21 +535,3 @@ cache that wraps another one forwards the call.
   value types conform to `Hashable`.
 - `SwiftSMBAVFoundation.makeAsset` and `makePlayerItem` use `sending` annotations for Swift 6 concurrency ergonomics.
 - The minimum iOS version is 15, down from 16 (matching SwiftSFTP 4.0 across all Apple platforms and Android).
-
-<!--
-Add one section per breaking change, in the same commit as the change. Say whether the compiler reports it: a change in
-behavior that still compiles is the one adopters miss.
-
-### <What changed>
-
-- **Affects:** <the API, and who uses it>
-- **Compiler error:** yes | no (behavior change)
-
-<What changed and why, in one or two sentences.>
-
-```swift
-// 5.4.0
-
-// 6.0.0
-```
--->

@@ -23,8 +23,8 @@ if includeIntegrationTests {
     )
 }
 
-// The DocC plugin is a dependency only when SWIFTSMB_DOCS is set (Scripts/build-docs.sh and the documentation workflow
-// set it), so packages that depend on SwiftSMB never resolve or fetch it.
+// The DocC plugin is a dependency only when SWIFTSMB_DOCS is set (build-docs.sh sets it, also in the
+// documentation workflow), so packages that depend on SwiftSMB never resolve or fetch it.
 let docsDependencies: [Package.Dependency] = Context.environment["SWIFTSMB_DOCS"] == nil
     ? []
     : [.package(url: "https://github.com/swiftlang/swift-docc-plugin.git", from: "1.4.0")]
