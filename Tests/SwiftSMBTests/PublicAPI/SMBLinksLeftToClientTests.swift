@@ -110,6 +110,49 @@ struct SMBLinksLeftToClientTests {
         }
     }
 
+    @Test("missing parents are created through a link to a directory")
+    func makePathThroughLinks() async throws {
+        try await withTree { client, _ in
+            let name = uniquePath("made")
+            let local = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: local) }
+            try Data("uploaded".utf8).write(to: local)
+            defer { try? await client.delete(path: "target/\(name)") }
+
+            try await client.createDirectory(path: "directory-link/\(name)", makePath: true)
+            #expect(try await client.stat(path: "target/\(name)")?.type == .directory)
+            try await client.createDirectory(path: "directory-link/\(name)/a/b", makePath: true)
+            #expect(try await client.stat(path: "target/\(name)/a/b")?.type == .directory)
+            let file = "directory-link/\(name)/c/d/file"
+            try await client.upload(from: local, to: file, atomic: false, makePath: true)
+            #expect(try await client.loadFile(path: "target/\(name)/c/d/file") == Data("uploaded".utf8))
+            #expect(try await client.stat(path: "directory-link")?.type == .link)
+        }
+    }
+
+    @Test("parents are not created through a link to a file or to nothing")
+    func makePathRefusesLinks() async throws {
+        try await withTree { client, tree in
+            try await client.createSymLink(path: "\(tree)/dangling", destination: "missing", isDirectory: false)
+            let local = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: local) }
+            try Data("uploaded".utf8).write(to: local)
+
+            for link in ["file-link", "\(tree)/file", "\(tree)/dangling"] {
+                for path in ["\(link)/a", "\(link)/a/b"] {
+                    await #expect(throws: SMBFileTransferErrors.remotePathIsAFile(path: link), "\(path)") {
+                        try await client.createDirectory(path: path, makePath: true)
+                    }
+                    await #expect(throws: SMBFileTransferErrors.remotePathIsAFile(path: link), "\(path)") {
+                        try await client.upload(from: local, to: "\(path)/file", makePath: true)
+                    }
+                }
+                #expect(try await client.stat(path: link)?.type == .link)
+            }
+            #expect(try await client.stat(path: "\(tree)/missing")?.type == nil)
+        }
+    }
+
     @Test("a directory is not created over a link, nor a file copied onto what it is a link to")
     func refusesLinks() async throws {
         try await withTree { client, tree in

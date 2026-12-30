@@ -579,8 +579,9 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
 
     /// Creates a directory.
     ///
-    /// An existing directory at `path` counts as success. An existing file or symbolic link at `path` (or at an
-    /// ancestor when `makePath` is `true`) throws ``SMBFileTransferErrors/remotePathIsAFile(path:)``.
+    /// An existing directory at `path` counts as success. An existing file or symbolic link at `path` throws
+    /// ``SMBFileTransferErrors/remotePathIsAFile(path:)``. So does, when `makePath` is `true`, an ancestor that is
+    /// neither a directory nor a link to one.
     ///
     /// - Parameters:
     ///   - path: The directory path, relative to the share root.
@@ -603,7 +604,7 @@ public final class SMBClient: SMBClientProtocol, SMBClientWithCache {
 
             if makePath, path.pathComponents.count > 1 {
                 let previous = path.removingLastPathComponent
-                if let parentStat = try await statOnServer(path: previous) {
+                if let parentStat = try await statFollowingLinks(path: previous) {
                     guard parentStat.type == .directory else {
                         throw SMBFileTransferErrors.remotePathIsAFile(path: previous)
                     }

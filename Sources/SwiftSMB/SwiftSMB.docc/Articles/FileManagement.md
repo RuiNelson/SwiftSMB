@@ -19,7 +19,7 @@ defer { try? await connection.close() }
 
 ## Creating directories
 
-``SMBClient/createDirectory(path:makePath:)`` creates a single directory. Pass `makePath: true` to create any missing parent directories automatically. Creating a directory that already exists succeeds without error; if a file or link already exists at the target or along the path, it throws ``SMBFileTransferErrors/remotePathIsAFile(path:)``:
+``SMBClient/createDirectory(path:makePath:)`` creates a single directory. Pass `makePath: true` to create any missing parent directories automatically. Creating a directory that already exists succeeds without error; if a file or link already exists at the target, or something other than a directory or a link to one along the path, it throws ``SMBFileTransferErrors/remotePathIsAFile(path:)``:
 
 ```swift
 // Creates "Anna" if needed, then "Inbox"

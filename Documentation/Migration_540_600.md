@@ -20,8 +20,8 @@ change that the compiler reports. The ones it cannot report are listed first —
   (`SMBDirectory` still streams the raw server entries.)
 - **`delete(path:)` succeeds when nothing exists at the path.** It used to throw `objectNameNotFound`.
 - **`createDirectory(path:makePath:)` succeeds when a directory already exists at the path.** It used to throw
-  `objectNameCollision`. If a regular file or link exists at the target or an ancestor, it throws
-  `SMBFileTransferErrors.remotePathIsAFile(path:)`.
+  `objectNameCollision`. If a regular file or link exists at the target, or an ancestor is neither a directory nor a
+  link to one, it throws `SMBFileTransferErrors.remotePathIsAFile(path:)`.
 - **Uploads and downloads refuse a destination that already exists.** They used to replace it. Pass `overwrite: true` to
   keep doing so. See [Transfers](#transfers).
 - **Returning `false` from a progress closure throws** `SMBFileTransferErrors.transferCancelled`, also from `copyFile`.
