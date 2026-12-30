@@ -225,7 +225,8 @@ public extension SMBClient {
                 return
             }
 
-            let entries = try await listDirectory(path: path, recursive: false)
+            // A cached listing may lack what others created since, and the directory is only removed once it is empty.
+            let entries = try await listOnServer(path: path)
             for entry in entries {
                 try Task.checkCancellation()
                 try await delete(path: path.appendingPathComponent(entry.name))

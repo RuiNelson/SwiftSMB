@@ -210,6 +210,29 @@ struct ReferenceCachePolicyIntegrationTests {
         }
     }
 
+    @Test("a recursive delete removes what others created since the cached listings, at every level")
+    func deleteWithStaleListings() async throws {
+        let configuration = SMBReferenceCache.Configuration(metadata: .answer(for: 60, includingMissing: true))
+        try await withCachedConnections(configuration) { connections in
+            let tree = "\(connections.directory)/tree"
+            let subdirectory = "\(tree)/sub"
+            try await connections.truth.createDirectory(path: tree)
+            try await connections.truth.createDirectory(path: subdirectory)
+            try await writeRemote(connections.truth, "\(tree)/old.bin", Self.marker)
+            _ = try await connections.connection.listDirectory(path: tree, recursive: true)
+
+            try await writeRemote(connections.truth, "\(tree)/new.bin", Self.marker)
+            try await writeRemote(connections.truth, "\(subdirectory)/new.bin", Self.marker)
+            // The cache still answers with the listings from before.
+            let listed = try await connections.connection.listDirectory(path: tree, recursive: true).map(\.name)
+            #expect(Set(listed) == ["old.bin", "sub"])
+
+            try await connections.connection.delete(path: tree)
+            #expect(try await connections.truth.stat(path: tree) == nil)
+            #expect(try await connections.connection.stat(path: tree) == nil)
+        }
+    }
+
     @Test("answer for a second: once the answer is older, the server is asked again")
     func answerExpires() async throws {
         let configuration = SMBReferenceCache.Configuration(metadata: .answer(for: 1, includingMissing: true))

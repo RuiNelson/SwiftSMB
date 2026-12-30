@@ -52,6 +52,22 @@ struct CacheReportsTests {
         }
     }
 
+    @Test("a recursive delete asks the cache nothing, and reports every item it removed")
+    func recursiveDelete() async throws {
+        try await withCacheTestDirectory { connection, directory in
+            let tree = "\(directory)/tree"
+            try await connection.createDirectory(path: tree)
+            try await makeRemoteFile(connection, path: "\(tree)/file", contents: Self.payload.prefix(100))
+            let cache = RecordingCache()
+            connection.attachCache(cache)
+            await cache.answerListing([], path: tree)
+
+            try await connection.delete(path: tree)
+            #expect(await cache.events == [.invalidate(path: "\(tree)/file"), .invalidate(path: tree)])
+            #expect(await cache.requestCalls == [])
+        }
+    }
+
     @Test("a failed read leaves the file offset where it was")
     func failedReadRestoresOffset() async throws {
         try await withCacheTestDirectory { connection, directory in
