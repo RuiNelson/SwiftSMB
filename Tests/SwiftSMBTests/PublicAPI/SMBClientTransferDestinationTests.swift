@@ -120,6 +120,107 @@ struct SMBClientTransferDestinationTests {
         }
     }
 
+    /// Where a local link beside the destination of a download leads.
+    enum LinkTarget: String, CaseIterable {
+        case existingFile = "target.bin"
+        case missingFile = "missing.bin"
+        case missingDirectory = "missing/target.bin"
+        case itself = "file.bin"
+
+        /// Whether a download that is not atomic writes to the target instead of replacing the link.
+        var isWritable: Bool { self == .existingFile || self == .missingFile }
+    }
+
+    @Test("download refuses a local link before it transfers anything", arguments: LinkTarget.allCases, [true, false])
+    func downloadRefusesLink(target: LinkTarget, atomic: Bool) async throws {
+        try await withLinkFixture(to: target) { client, remote, local in
+            let calls = SendableBox(0)
+            await #expect(throws: SMBFileTransferErrors.localFileAlreadyExists(path: local.path)) {
+                try await client.download(from: remote, to: local, atomic: atomic) { _, _, _, _ in
+                    calls.value += 1
+                    return true
+                }
+            }
+            #expect(calls.value == 0)
+            #expect(linkDestination(of: local) == target.rawValue)
+        }
+    }
+
+    @Test(
+        "download overwrites a local link: atomically the link itself, otherwise its target if possible",
+        arguments: LinkTarget.allCases,
+        [true, false]
+    )
+    func downloadOverwritesLink(target: LinkTarget, atomic: Bool) async throws {
+        // With nothing to resume, `resume` changes nothing.
+        for resume in target == .existingFile ? [false] : [false, true] {
+            try await withLinkFixture(to: target) { client, remote, local in
+                try await client.download(from: remote, to: local, resume: resume, overwrite: true, atomic: atomic) {
+                    _, _, _, _ in true
+                }
+                #expect(try Data(contentsOf: local) == Self.content)
+                if !atomic, target.isWritable {
+                    #expect(linkDestination(of: local) == target.rawValue)
+                }
+                else {
+                    #expect(linkDestination(of: local) == nil)
+                    if target == .existingFile {
+                        let targetURL = local.deletingLastPathComponent().appendingPathComponent(target.rawValue)
+                        #expect(try Data(contentsOf: targetURL) == Self.old)
+                    }
+                }
+                #expect(try temporaryFiles(beside: local).isEmpty)
+            }
+        }
+    }
+
+    @Test("a stopped download keeps the local link", arguments: LinkTarget.allCases, [true, false])
+    func stoppedDownloadKeepsLink(target: LinkTarget, atomic: Bool) async throws {
+        try await withLinkFixture(to: target) { client, remote, local in
+            await #expect(throws: SMBFileTransferErrors.transferCancelled) {
+                try await client.download(from: remote, to: local, overwrite: true, atomic: atomic, bufferSize: 8) {
+                    transferred, _, _, _ in transferred < 16
+                }
+            }
+            #expect(linkDestination(of: local) == target.rawValue)
+            #expect(try temporaryFiles(beside: local).isEmpty)
+            guard !atomic, target.isWritable else { return }
+
+            #expect(try Data(contentsOf: local) == Self.content.prefix(16))
+            try await client.download(from: remote, to: local, resume: true, atomic: false) { _, _, _, _ in true }
+            #expect(try Data(contentsOf: local) == Self.content)
+            #expect(linkDestination(of: local) == target.rawValue)
+        }
+    }
+
+    @Test("an atomic download resumes from a local link and replaces it")
+    func downloadResumesLink() async throws {
+        try await withLinkFixture(to: .existingFile) { client, remote, local in
+            try await client.download(from: remote, to: local, resume: true) { _, _, _, _ in true }
+            #expect(try Data(contentsOf: local) == Self.old + Self.content.dropFirst(Self.old.count))
+            #expect(linkDestination(of: local) == nil)
+        }
+    }
+
+    @Test("download refuses a local link to a directory", arguments: [true, false])
+    func downloadRefusesLinkToDirectory(atomic: Bool) async throws {
+        try await withFixture { client, remote, local in
+            try await client.dumpToFile(Self.content, path: remote)
+            try FileManager.default.createSymbolicLink(atPath: local.path, withDestinationPath: ".")
+            let error = await #expect(throws: SMBError.self) {
+                try await client.download(from: remote, to: local, overwrite: true, atomic: atomic) { _, _, _, _ in
+                    true
+                }
+            }
+            #expect(error == .posix(
+                code: POSIXErrorCode.EISDIR.rawValue,
+                operation: "SMBClient.download",
+                message: "Local destination is a directory"
+            ))
+            #expect(linkDestination(of: local) == ".")
+        }
+    }
+
     @Test("download resumes from the size of the local file", arguments: [true, false])
     func downloadResumes(atomic: Bool) async throws {
         try await withFixture { client, remote, local in
@@ -227,6 +328,31 @@ struct SMBClientTransferDestinationTests {
         try await client.createDirectory(path: directory)
         try FileManager.default.createDirectory(at: localDirectory, withIntermediateDirectories: true)
         try await body(client, directory + "/file.bin", localDirectory.appendingPathComponent("file.bin"))
+    }
+
+    /// Like ``withFixture(_:)``, but with a remote file, and a local link to `target` at the local URL.
+    private func withLinkFixture(
+        to target: LinkTarget,
+        _ body: (SMBClient, String, URL) async throws -> Void
+    ) async throws {
+        try await withFixture { client, remote, local in
+            try await client.dumpToFile(Self.content, path: remote)
+            if target == .existingFile {
+                try Self.old.write(to: local.deletingLastPathComponent().appendingPathComponent(target.rawValue))
+            }
+            try FileManager.default.createSymbolicLink(atPath: local.path, withDestinationPath: target.rawValue)
+            try await body(client, remote, local)
+        }
+    }
+
+    /// Where the link at `url` leads, or `nil` if there is no link.
+    private func linkDestination(of url: URL) -> String? {
+        try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)
+    }
+
+    private func temporaryFiles(beside url: URL) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)
+            .filter { $0.hasSuffix(".tmp") }
     }
 
     /// The names in the directory of `path`.

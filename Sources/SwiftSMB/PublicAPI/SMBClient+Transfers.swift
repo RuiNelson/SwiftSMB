@@ -24,6 +24,11 @@ public extension SMBClient {
     /// copies
     /// the existing bytes to the temporary file first.
     ///
+    /// A symbolic link at `localURL` counts as an existing file, also when it leads nowhere. An atomic download
+    /// replaces the link itself and leaves its target alone; one with `atomic` set to `false` writes to the target,
+    /// creating it if needed. When it can't be created, such as in a missing directory, the link is replaced as in an
+    /// atomic download. A link to a directory is refused.
+    ///
     /// The transfer reads the size reported when it begins. Data appended later is excluded; if the source becomes
     /// shorter before those bytes have been read, the transfer fails instead of committing a partial download.
     ///
@@ -60,11 +65,11 @@ public extension SMBClient {
             let remoteSize = try await remoteSourceSize(on: self, at: remote, minimumSize: 0, operation: operation)
             let blockSize = clampedReadBlockSize(bufferSize)
 
-            let existingSize = try await disk.perform {
+            let (existingSize, isDanglingLink): (FileSize?, Bool) = try await disk.perform {
                 try assertValidLocalDestination(localURL, operation: operation)
                 return FileManager.default.fileExists(atPath: localURL.path)
-                    ? try localFileSize(for: localURL, operation: operation)
-                    : nil
+                    ? try (localFileSize(for: localURL, operation: operation), false)
+                    : (nil, isLocalLink(localURL))
             }
             let mode = if let existingSize, resume {
                 TransferMode.resume(from: existingSize)
@@ -72,7 +77,7 @@ public extension SMBClient {
             else {
                 overwrite ? TransferMode.overwrite : .createNew
             }
-            if mode == .createNew, existingSize != nil {
+            if mode == .createNew, existingSize != nil || isDanglingLink {
                 throw SMBFileTransferErrors.localFileAlreadyExists(path: localURL.path)
             }
             let offset = mode.offset
@@ -83,9 +88,11 @@ public extension SMBClient {
                 return
             }
 
-            let tempFile = atomic ? try await disk.perform {
-                try createUniqueLocalTempFile(near: localURL, operation: operation)
-            } : nil
+            let tempFile: URL? = try await disk.perform {
+                // A link whose target can't be created is replaced, but only once the download is complete.
+                let writesDirectly = !atomic && (!isDanglingLink || createTarget(ofDanglingLink: localURL))
+                return writesDirectly ? nil : try createUniqueLocalTempFile(near: localURL, operation: operation)
+            }
             // Registered before anything else can fail, so the temporary file never outlives a failed download.
             defer {
                 if let tempFile {
@@ -1692,9 +1699,38 @@ private func uniqueRemoteTemporaryPath(near remote: String, on connection: SMBCl
     )
 }
 
+/// Whether there is a symbolic link at `url`, wherever it leads. `fileExists` follows links, so it misses those that
+/// lead nowhere.
+private func isLocalLink(_ url: URL) -> Bool {
+    (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) != nil
+}
+
+/// Creates the empty file that a dangling link leads to, and returns whether that worked. `FileManager.createFile`
+/// would replace the link instead.
+private func createTarget(ofDanglingLink url: URL) -> Bool {
+    #if os(Windows)
+        let handle = windowsPath(url).withCString(encodedAs: UTF16.self) { path in
+            CreateFileW(path, DWORD(GENERIC_WRITE), 0, nil, DWORD(OPEN_ALWAYS), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+        }
+        guard handle != INVALID_HANDLE_VALUE else { return false }
+        CloseHandle(handle)
+    #else
+        let descriptor = open(url.path, O_WRONLY | O_CREAT | O_CLOEXEC, 0o666)
+        guard descriptor >= 0 else { return false }
+        close(descriptor)
+    #endif
+    return true
+}
+
+#if os(Windows)
+    private func windowsPath(_ url: URL) -> String {
+        url.withUnsafeFileSystemRepresentation { $0.map { String(cString: $0) } ?? url.path }
+    }
+#endif
+
 /// Moves a completed temporary file into its final destination.
 private func moveTempFile(_ temp: URL, to destination: URL) throws {
-    if FileManager.default.fileExists(atPath: destination.path) {
+    if FileManager.default.fileExists(atPath: destination.path) || isLocalLink(destination) {
         try replaceItem(at: destination, withItemAt: temp)
     }
     else {
@@ -1702,14 +1738,11 @@ private func moveTempFile(_ temp: URL, to destination: URL) throws {
     }
 }
 
-/// Replaces `destination` with `temp` in one step.
+/// Replaces `destination` with `temp` in one step. A link is replaced itself, not its target.
 private func replaceItem(at destination: URL, withItemAt temp: URL) throws {
     #if os(Windows)
         // Foundation has no `replaceItemAt` on Windows: it traps with "not yet implemented". `MoveFileExW` replaces an
         // existing file in one call, as the Foundation method does elsewhere.
-        func windowsPath(_ url: URL) -> String {
-            url.withUnsafeFileSystemRepresentation { $0.map { String(cString: $0) } ?? url.path }
-        }
         let moved = windowsPath(temp).withCString(encodedAs: UTF16.self) { source in
             windowsPath(destination).withCString(encodedAs: UTF16.self) { target in
                 MoveFileExW(source, target, DWORD(MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED))
@@ -1725,6 +1758,13 @@ private func replaceItem(at destination: URL, withItemAt temp: URL) throws {
             )
         }
     #else
+        // On Darwin, `replaceItemAt` fails for any link.
+        guard !isLocalLink(destination) else {
+            guard rename(temp.path, destination.path) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            return
+        }
         _ = try FileManager.default.replaceItemAt(destination, withItemAt: temp)
     #endif
 }

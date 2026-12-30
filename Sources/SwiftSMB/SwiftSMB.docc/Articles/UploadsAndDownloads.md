@@ -92,6 +92,10 @@ so other clients always find a file at the destination. When the server refuses,
 file open, the upload moves the old file out of the way first, and other clients may find it missing for a moment. If
 that fails too, the upload throws and leaves the old file in place.
 
+A local symbolic link at the destination of a download counts as an existing file, even if it leads nowhere. With
+`overwrite: true`, an atomic download replaces the link itself, and one with `atomic: false` writes to the link's target,
+which it creates if needed. If the target can't be created, the link is replaced once the download is complete.
+
 ## Stopping and resuming a transfer
 
 Return `false` from the progress closure to stop a transfer, which then throws
