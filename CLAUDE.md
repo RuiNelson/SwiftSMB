@@ -34,8 +34,9 @@ zsh asan.sh --filter SMBNotify                     # AddressSanitizer, macOS; ar
 - `SWIFTSMB_INTEGRATION_PARALLELISM=1` runs the integration tests one at a time (default 4).
 - Cache fuzz tests: `SWIFTSMB_CACHE_FUZZ_SEED=<seed>` replays a failure, `SWIFTSMB_CACHE_FUZZ_SCALE=<n>` runs longer,
   `SWIFTSMB_CACHE_FUZZ_LOG_LINES=<n>` lists more steps.
-- CI (macOS, Linux, Windows, Android build) runs on push, and skips when every commit is `docs:`, `style:` or marked
-  `[skip-ci]`. Integration tests run only by hand, from `integration.yml`.
+- CI (Linux, Windows, Android build) runs on push, and skips when every commit is `docs:`, `style:` or marked
+  `[skip-ci]`. It has no macOS job, so run the unit tests locally on macOS. Integration tests run only by hand, from
+  `integration.yml`.
 
 ## Architecture
 
